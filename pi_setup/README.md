@@ -47,4 +47,4 @@ Do these on the master Pi before taking the image, so all 10 units get them:
 3. Make sure no half-finished update is on the image:
    `rm -rf ~/.atlas_update/backup ~/.atlas_update/pending ~/.atlas_update/attempts`.
 4. Passwordless sudo for `atlasmini` must stay (`/etc/sudoers.d/011_atlasmini`): the updater uses it to
-   restart `atlas.service` and to mount the USB stick.
+   restart `atlas.service`.
