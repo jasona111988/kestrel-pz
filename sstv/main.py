@@ -310,7 +310,7 @@ FS_DEFAULTS = {'color': 'CLR', 'quality': 'SHARP', 'length': 5, 'sound': 'VOICE'
 # LO-FI (2x squeeze) taken off the SOUND row (Jase, 2026-12-03); clips sent
 # with it by other sets still decode (fastscan keeps it)
 SOUND_CHOICES = ('', 'VOICE')
-SOUND_LABEL = {'': "SOUND OFF", 'VOICE': "VOICE", 'LOFI': "LO-FI"}
+SOUND_LABEL = {'': "SOUND OFF", 'VOICE': "SOUND ON", 'LOFI': "SOUND ON"}   # just on/off (Jase 2026-12-03)
 STD_DEFAULTS = {'bw': False, 'view': 'FULL', 'enhance': 'OFF'}
 ENHANCE_LEVELS = ('OFF', 'LIGHT', 'STRONG')
 
