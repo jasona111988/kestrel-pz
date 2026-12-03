@@ -13,9 +13,9 @@ The Bluetooth pin file `/etc/bluetooth/atlas-pins` is not copied here.
 Code: `common/updater.py` (logic), `screens/settings.py` (UPDATE group), `main.py` (confirm timer).
 
 - **CHECK FOR UPDATES**: over Wi-Fi, asks GitHub for the newest *release* of
-  `jasona111988/atlas-mini` and offers it if its tag differs from the installed one.
+  `jasona111988/kestrel-pz` (renamed from atlas-mini 2026-12-03) and offers it if its tag differs from the installed one.
 - **UPDATE FROM USB**: looks on a USB stick (root or one folder down) for the release's
-  `Source code (tar.gz)` or `(zip)` file, e.g. `atlas-mini-1.3.tar.gz`. The version is read from the file name.
+  `Source code (tar.gz)` or `(zip)` file, e.g. `kestrel-pz-1.3.tar.gz`. The version is read from the file name.
 - **RESTORE PREVIOUS** (only shown when a backup exists): puts the version before the last update back.
 - Never runs while SSTV/Teletype audio is in use or the mesh radio is sending.
 - Only files that differ are replaced; each one is backed up first to `~/.atlas_update/backup`.

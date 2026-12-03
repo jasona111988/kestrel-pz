@@ -38,7 +38,8 @@ import zipfile
 
 # The ONE place the GitHub repo is named. If the repo is renamed, change this
 # line and publish a release; GitHub also redirects the old name for a while.
-REPO = 'jasona111988/atlas-mini'
+REPO = 'jasona111988/kestrel-pz'      # was atlas-mini (renamed 2026-12-03)
+REPO_NAME = REPO.split('/')[-1]
 API_BASE = os.environ.get('ATLAS_UPDATE_API', 'https://api.github.com')
 
 APP_DIR = os.environ.get('ATLAS_APP_DIR') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -293,7 +294,7 @@ def _usb_partitions():
 
 def _is_update_name(name):
     n = name.lower()
-    return 'atlas' in n and (n.endswith('.tar.gz') or n.endswith('.tgz') or n.endswith('.zip'))
+    return ('atlas' in n or REPO_NAME.lower() in n) and (n.endswith('.tar.gz') or n.endswith('.tgz') or n.endswith('.zip'))
 
 
 def _tag_from_name(name):
@@ -301,7 +302,7 @@ def _tag_from_name(name):
     for ext in ('.tar.gz', '.tgz', '.zip'):
         if n.lower().endswith(ext):
             n = n[:-len(ext)]
-    for pre in ('atlas-mini-', 'atlas_mini-', 'atlas-mini_', 'atlas_mini_'):
+    for pre in (REPO_NAME.lower() + '-', 'atlas-mini-', 'atlas_mini-', 'atlas-mini_', 'atlas_mini_'):
         if n.lower().startswith(pre):
             return n[len(pre):]
     return n
