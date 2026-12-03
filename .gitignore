@@ -35,3 +35,6 @@ buzzer.mp3
 .env
 secrets*
 *credentials*
+update_token
+*.token
+.atlas_update/
