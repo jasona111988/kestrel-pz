@@ -1,0 +1,267 @@
+{
+  "batch": 3,
+  "region": "abdomen",
+  "source_documents": [
+    "BSA Wilderness First Aid Curriculum and Doctrine Guidelines (680-008)",
+    "American Red Cross Wilderness and Remote First Aid Emergency Reference Guide",
+    "Where There Is No Doctor (Werner et al., Hesperian, 2010 ed.) — diagrams under CC BY-NC-SA 3.0; medical content paraphrased"
+  ],
+  "conditions": [
+    {
+      "condition_id": "abd_001",
+      "region": "abdomen",
+      "category": "illness",
+      "condition_name": "Stomachache (Gastroenteritis)",
+      "treatment_steps": [
+        "1. Keep the person well hydrated with small, frequent sips of water.",
+        "2. If the person is not vomiting, offer a bland diet: rice, grains, bananas, oats, potatoes.",
+        "3. Avoid fats, dairy products, caffeine, and alcohol.",
+        "4. Maintain good personal and group hygiene — wash hands with soap and water or hand sanitizer before food preparation and after using the bathroom.",
+        "5. Do not share personal items like spoons, cups, water bottles, or lip balm.",
+        "6. Monitor for signs that the condition is becoming serious: pain lasting more than 12 hours, fever above 102°F, blood in vomit or stool, or inability to stay hydrated."
+      ],
+      "resources_standard": ["water", "oral rehydration salts", "bland food"],
+      "resources_wilderness": ["clean water", "rice or grains from camp supplies", "salt and sugar for homemade rehydration solution"],
+      "escalation_warning": "If vomiting or diarrhea persists more than 24 hours, or the person cannot stay hydrated, or fever develops above 102°F, evacuate.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "abd_002",
+      "region": "abdomen",
+      "category": "illness",
+      "condition_name": "Diarrhea",
+      "treatment_steps": [
+        "1. For mild diarrhea: give water, diluted clear non-citrus fruit juice, or sports drinks.",
+        "2. If the person can eat, offer bland foods: rice, grains, bananas, potatoes, oats.",
+        "3. Avoid fats, dairy, caffeine, and alcohol.",
+        "4. For persistent diarrhea: make an oral rehydration solution: 1 liter (about 1 quart) of clean water + 6 level teaspoons sugar + 1/2 level teaspoon salt. Stir until dissolved.",
+        "5. Have the person drink about 1/4 of the rehydration solution every hour, plus as much plain water as tolerated.",
+        "6. Over-the-counter anti-diarrhea medication may be used if available and the person has no contraindications. Do NOT use it if there is blood in the stool or a fever (see Dysentery).",
+        "7. Continue monitoring hydration — watch for decreased urine output, dry mouth, dizziness, or dark urine."
+      ],
+      "resources_standard": ["oral rehydration salts or sports drinks", "anti-diarrhea medication", "clean water"],
+      "resources_wilderness": ["clean water", "salt and sugar from camp supplies (1/2 tsp salt + 6 level tsp sugar per liter of water)"],
+      "escalation_warning": "If diarrhea persists more than 24 hours, the person cannot stay hydrated, there is blood in the stool (black tarry appearance), or signs of shock develop, evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "abd_003",
+      "region": "abdomen",
+      "category": "illness",
+      "condition_name": "Serious Abdominal Pain",
+      "treatment_steps": [
+        "1. Manage airway, breathing, and circulation (ABCDEs).",
+        "2. Watch for and care for shock: keep the person calm, lying down, and protected from heat loss.",
+        "3. Give nothing by mouth unless evacuation will be delayed more than a few hours — in that case, give only small sips of water or ice chips if tolerated.",
+        "4. Gently press on the four quadrants of the abdomen with a flattened hand. Note which quadrant has the most pain and whether the abdomen feels rigid or distended.",
+        "5. Record findings and note changes over time — worsening localized pain, increasing rigidity, or spreading tenderness are serious signs.",
+        "6. If evacuation will be long, acetaminophen may be given for comfort with a small sip of water. Pain relief does not hide the warning signs. Avoid ibuprofen and aspirin, which can worsen bleeding."
+      ],
+      "resources_standard": ["pen and paper for recording observations", "watch or timer for monitoring"],
+      "resources_wilderness": ["same — observation and recording are the primary tools"],
+      "escalation_warning": "Evacuate rapidly if: pain persists more than 12 hours (especially constant pain), pain localizes to one area, abdomen is rigid or distended, blood appears in vomit (coffee grounds), stool (black tar), or urine (reddish), fever above 102°F, or signs of shock develop.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "abd_004",
+      "region": "abdomen",
+      "category": "illness",
+      "condition_name": "Giardia (Parasitic Infection)",
+      "treatment_steps": [
+        "1. Recognize the pattern: diarrhea lasting 10 or more days, foul-smelling stools and gas, fatigue, and abdominal swelling suggest giardia.",
+        "2. Care for persistent diarrhea: replace fluids and electrolytes using oral rehydration solution (1/2 tsp salt + 6 level tsp sugar per liter of water).",
+        "3. Offer bland diet if the person can eat: rice, grains, bananas.",
+        "4. Maintain strict hygiene to prevent spreading to others in the group.",
+        "5. The person needs to be examined by a health care provider — giardia requires prescription medication (antiparasitic drugs) to clear.",
+        "6. Prevention: disinfect ALL drinking water by boiling to a rolling boil, using chlorine dioxide, filtration plus chemical treatment, or a UV purification device."
+      ],
+      "resources_standard": ["oral rehydration solution", "water purification method", "bland food"],
+      "resources_wilderness": ["clean water", "salt and sugar for rehydration", "water filter or purification tablets"],
+      "escalation_warning": "The person needs prescription medication. Evacuate slowly for medical evaluation. Evacuate rapidly if unable to stay hydrated or signs of dehydration become severe.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "abd_005",
+      "region": "abdomen",
+      "category": "injury",
+      "condition_name": "Open Abdominal Injury (Protruding Organs)",
+      "treatment_steps": [
+        "1. Do NOT apply direct pressure to the wound.",
+        "2. Do NOT attempt to push intestines or organs back into the body cavity.",
+        "3. Remove clothing from around the wound.",
+        "4. Apply moist, sterile dressings loosely over the wound and exposed organs. Use sterile saline or clean water to keep dressings moist.",
+        "5. Cover the moist dressings loosely with plastic wrap to help retain moisture. Aluminum foil or a plastic bag will also work.",
+        "6. Give nothing by mouth — no food, no water.",
+        "7. Care for shock: keep the person calm, lying down, and protected from heat loss.",
+        "8. Monitor airway, breathing, and circulation continuously."
+      ],
+      "resources_standard": ["sterile dressings", "sterile saline or clean water", "plastic wrap", "disposable gloves"],
+      "resources_wilderness": ["cleanest cloth available", "clean water to keep dressing moist", "plastic bag or foil from camp supplies"],
+      "escalation_warning": "This is a life-threatening injury. Evacuate rapidly. The person must be carried. Keep dressings moist at all times.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "abd_006",
+      "region": "abdomen",
+      "category": "injury",
+      "condition_name": "Closed Abdominal Injury (Blunt Force)",
+      "treatment_steps": [
+        "1. Closely observe the person for signs of internal bleeding: bruising, abdominal rigidity or tenderness, gradually increasing pulse, pale skin, nausea, signs of shock.",
+        "2. Carefully position the person on their back with knees bent, if this does not cause more pain.",
+        "3. Care for shock: keep the person calm, lying down, protected from heat loss.",
+        "4. Note which quadrant of the abdomen has the most pain. Mark the time and location.",
+        "5. Monitor for changes — worsening pain, increasing rigidity, faster pulse, or developing signs of shock indicate internal bleeding.",
+        "6. Give nothing by mouth if shock is suspected. If evacuation is significantly delayed and the person is alert with no signs of shock, small sips of water may be given.",
+        "7. Evacuate as soon as possible."
+      ],
+      "resources_standard": ["pen and paper for monitoring", "blanket or sleeping pad for warmth"],
+      "resources_wilderness": ["same — observation and shock management are the primary tools"],
+      "escalation_warning": "Internal bleeding can be life-threatening and is not treatable in the field. If signs of shock develop or worsen (increasing pulse, pale/cool/clammy skin, decreasing consciousness), evacuate rapidly. The person must be carried.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "abd_007",
+      "region": "abdomen",
+      "category": "illness",
+      "condition_name": "Dehydration — Recognition and Field Care",
+      "treatment_steps": [
+        "1. Recognize early signs: thirst, dry mouth, less urine than normal, urine dark yellow, mild tiredness.",
+        "2. Recognize moderate to severe dehydration: little or no urine, sunken eyes, dry mouth and tongue, fast weak pulse, fast breathing, skin that stays tented when pinched on the back of the hand or belly, lethargy or restlessness, low blood pressure.",
+        "3. In an infant: also look for sunken soft spot on the head, no tears when crying.",
+        "4. Mild to moderate dehydration is treated with oral rehydration solution (ORS). The simple recipe: 1 liter of clean water, 6 level teaspoons of sugar, half a level teaspoon of salt. Stir until dissolved.",
+        "5. Have the person sip the solution slowly and steadily. Aim for half a cup every 15 minutes for an adult, smaller more frequent amounts for a child.",
+        "6. If the person is vomiting, give very small sips frequently — even a teaspoon every minute — to keep something going down.",
+        "7. Continue ORS until urine returns to normal pale yellow color and the person is producing urine regularly.",
+        "8. Continue to feed the person normally as soon as they can tolerate it. Breastfeed infants frequently throughout. Salty snacks help if the person can eat.",
+        "9. Severe dehydration with shock signs requires intravenous fluids — evacuate.",
+        "10. Prevent further dehydration: cover the head and neck from sun, rest in shade, don't drink alcohol, drink before you feel thirsty. Carry enough water and disinfect all water sources."
+      ],
+      "resources_standard": ["clean water", "sugar", "salt", "measuring teaspoon", "container"],
+      "resources_wilderness": ["any disinfected water", "any sweet starch (sugar, honey, fruit juice diluted)", "salt"],
+      "escalation_warning": "If the person cannot keep fluids down, has reduced consciousness, weak rapid pulse with low blood pressure, or no urine for many hours, this is severe dehydration. Field ORS may not be enough — evacuate rapidly for IV fluids.",
+      "evacuation": "go_slow",
+      "wtnid_source": "WTNID 2010, p.151",
+      "illustrations": [
+        {
+          "file": "dehydration_signs.png",
+          "caption": "Sunken eyes, listless posture, and skin that stays tented after pinching",
+          "step": 2
+        }
+      ]
+    },
+    {
+      "condition_id": "abd_008",
+      "region": "abdomen",
+      "category": "illness",
+      "condition_name": "Dysentery (Bloody Diarrhea)",
+      "treatment_steps": [
+        "1. Recognize: diarrhea that contains visible blood and/or mucus, often with cramping belly pain, fever, and a feeling of needing to pass stool urgently and repeatedly.",
+        "2. Two main causes: amebic (gradual onset, usually no fever, may have liver pain) and bacillary/bacterial (sudden, with fever and worse general illness). Field treatment differs slightly but rehydration is the same for both.",
+        "3. Begin oral rehydration solution (see Dehydration). This is the most important step — bloody diarrhea kills through dehydration, not through the infection itself.",
+        "4. Continue feeding. Restricting food prolongs illness. Easy starches and protein (rice, banana, cooked egg) are tolerated best.",
+        "5. Avoid anti-diarrhea medicines that slow the bowel (loperamide/Imodium). Slowing the bowel keeps the infection inside longer and worsens dysentery.",
+        "6. If antibiotics are available and the user is trained: bacterial dysentery responds to ciprofloxacin or azithromycin; amebic dysentery responds to metronidazole. The wrong antibiotic does little — sometimes the right call is to wait and rehydrate.",
+        "7. Strict hygiene: wash hands rigorously after every bowel movement and before eating; do not let the affected person prepare food for others; safely dispose of stool away from water sources."
+      ],
+      "resources_standard": ["ORS materials (water, sugar, salt)", "soap", "antibiotics if trained"],
+      "resources_wilderness": ["disinfected water, sugar, salt for ORS", "any soap or ash for hand washing"],
+      "escalation_warning": "Bloody diarrhea with high fever, severe abdominal pain that is fixed in one spot, signs of severe dehydration, or symptoms lasting beyond a few days requires medical evaluation. Children and the elderly can deteriorate rapidly — evacuate sooner.",
+      "evacuation": "go_slow",
+      "wtnid_source": "WTNID 2010, p.153",
+      "illustrations": [
+        {
+          "file": "diarrhea_dehydrated.png",
+          "caption": "Diarrhea quickly causes dangerous dehydration, especially in children",
+          "step": 1
+        }
+      ]
+    },
+    {
+      "condition_id": "abd_009",
+      "region": "abdomen",
+      "category": "illness",
+      "condition_name": "Vomiting — Field Care",
+      "treatment_steps": [
+        "1. Vomiting itself is usually a symptom, not a disease. Look for the cause: bad food, infection, head injury, motion sickness, pregnancy, a serious abdominal problem.",
+        "2. Stop solid food for 1 to 2 hours after vomiting starts. Then offer simple sips of clear fluid: oral rehydration solution, weak tea, broth, watered fruit juice.",
+        "3. Sip slowly: a teaspoon every few minutes. Drinking too much at once triggers more vomiting.",
+        "4. As tolerance returns, advance to bland easy starches: rice, plain bread, banana, applesauce, cooked potato.",
+        "5. Position the person on their side if they are drowsy or unconscious to keep the airway clear.",
+        "6. Watch for signs of dehydration. Even a few hours of vomiting can dehydrate a child rapidly.",
+        "7. Keep a log of how often and how much the person vomits. Pattern matters for diagnosis.",
+        "8. Avoid medicines and food smells. Both can trigger more vomiting.",
+        "9. If the person cannot keep down even small sips of fluid for more than a few hours, IV fluids may be needed — begin evacuation arrangements."
+      ],
+      "resources_standard": ["clear fluids", "ORS materials", "container", "bland foods"],
+      "resources_wilderness": ["disinfected water with a little sugar and salt", "rice or other bland starch when tolerated"],
+      "escalation_warning": "Vomit with blood, vomit that looks like coffee grounds, vomiting after a head injury, vomiting plus severe abdominal pain, vomiting plus a stiff neck and fever, or repeated vomiting in someone who is becoming confused or weak — all require rapid evacuation.",
+      "evacuation": "not_required",
+      "wtnid_source": "WTNID 2010, p.161",
+      "illustrations": [
+        {
+          "file": "vomiting_figure.png",
+          "caption": "Position the person to clear the airway during vomiting",
+          "step": 5
+        }
+      ]
+    },
+    {
+      "condition_id": "abd_010",
+      "region": "abdomen",
+      "category": "illness",
+      "condition_name": "Appendicitis Recognition",
+      "treatment_steps": [
+        "1. Recognize the classic pattern: pain that begins around the belly button (vague, cramping), then over hours moves to the lower right side of the belly and becomes constant and sharper.",
+        "2. Other signs: loss of appetite (very common), low-grade fever, mild nausea, sometimes vomiting after the pain starts.",
+        "3. Tenderness test: gently press on the lower right belly about a third of the way between the hip bone and the belly button. Press slowly and deeply, then quickly release. Sharp pain on release (rebound tenderness) strongly suggests appendicitis or peritonitis.",
+        "4. The person often does not want to walk, and walks slightly bent over. Bumps in the road during evacuation hurt. Coughing makes the lower right pain worse.",
+        "5. Once suspected, give NOTHING by mouth — no food, no water, no medicine. Surgery may be needed and a full stomach makes anesthesia dangerous.",
+        "6. Place the person in the most comfortable position — usually with knees drawn up.",
+        "7. Begin evacuation. Untreated appendicitis ruptures, leading to peritonitis (see next condition), which is life-threatening.",
+        "8. If antibiotics are available and the person is trained, broad-spectrum antibiotics may slow the progression while evacuating. They do not cure appendicitis."
+      ],
+      "resources_standard": ["antibiotics if trained", "evacuation plan"],
+      "resources_wilderness": ["any way to keep the person comfortable and still during transport"],
+      "escalation_warning": "Sudden relief of pain followed by a return of pain that is now spread across the whole belly with fever and a hard rigid belly means the appendix has burst. This is peritonitis — life-threatening. Evacuate by the fastest available means.",
+      "evacuation": "go_fast",
+      "wtnid_source": "WTNID 2010, p.94",
+      "illustrations": [
+        {
+          "file": "appendix_anatomy.png",
+          "caption": "The appendix sits in the lower right belly",
+          "step": 1
+        }
+      ]
+    },
+    {
+      "condition_id": "abd_011",
+      "region": "abdomen",
+      "category": "illness",
+      "condition_name": "Peritonitis (Inflammation of the Belly Lining)",
+      "treatment_steps": [
+        "1. Recognize: severe constant pain across the whole belly (not just one spot), high fever, the belly feels rigid like a board to gentle pressure, person lies very still because any movement causes severe pain.",
+        "2. Other signs: rapid weak pulse, shallow breathing, vomiting, very ill appearance, sometimes the person has fallen unconscious.",
+        "3. Causes include burst appendix, perforated stomach ulcer, infected abdominal injury, and complications of pregnancy. The specific cause matters less than getting the person to surgery.",
+        "4. Peritonitis is fatal in the field if untreated. Begin evacuation immediately.",
+        "5. Give NOTHING by mouth — no food, no water, no medicine.",
+        "6. Place the person in the most comfortable position. Knees bent often eases the abdominal wall.",
+        "7. If antibiotics are available and the person is trained, broad-spectrum antibiotics slow the progression. They do not cure the underlying cause.",
+        "8. Treat for shock: keep the person from getting chilled, lying down, calm.",
+        "9. The person must be carried — no walking. Even careful walking worsens the inflammation.",
+        "10. Reach surgical care as fast as possible."
+      ],
+      "resources_standard": ["antibiotics if trained", "stretcher or improvised carry method", "blanket"],
+      "resources_wilderness": ["any way to carry the person", "any insulation for warmth"],
+      "escalation_warning": "Peritonitis is a surgical emergency with high mortality without timely surgery. Every hour of delay matters. Evacuate by the fastest available means and prepare for the person's condition to worsen during transport.",
+      "evacuation": "go_fast",
+      "wtnid_source": "WTNID 2010, p.94",
+      "illustrations": [
+        {
+          "file": "abdominal_pain_figure.png",
+          "caption": "Severe constant pain, rigid belly, fever — life-threatening",
+          "step": 1
+        }
+      ]
+    }
+  ]
+}

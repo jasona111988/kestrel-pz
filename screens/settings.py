@@ -1,0 +1,1044 @@
+"""
+ATLAS Master Settings Screen
+Controls shared settings: CRT effects, transitions, colour theme, plus
+WIFI (scan / pick / password / connect) and DEVICE INFO.
+
+Layout (Jase, 2026-11-28): big outlined title, then a rolodex list that wraps
+around forever. The selected row always sits on the centre line, larger, with
+the main menu's lettering and render-in effect; every value sits to the right
+of its name on the same line.
+"""
+import pygame
+import math
+import time
+import threading
+from .base_screen import BaseScreen
+from ..common import config
+from ..common import netinfo
+from .main_menu import MainMenuScreen
+
+try:  # colour theme (AMBER / GREEN / B/W), see common/theme.py
+    from ..common.theme import c as _tc
+except ImportError:
+    def _tc(rgb):
+        return rgb
+
+
+VIEW_LIST, VIEW_WIFI, VIEW_WIFI_PW, VIEW_WIFI_MSG, VIEW_INFO, VIEW_PROC, VIEW_BT, VIEW_BT_MSG, VIEW_BT_DEV, VIEW_BT_ASK, VIEW_LOCK_CODE = range(11)
+
+
+class SettingsScreen(BaseScreen):
+    """Master settings editor"""
+
+    TITLE_Y = 78
+    LIST_TOP = 112
+    LIST_BOTTOM = 408
+    FOOTER_Y = 428
+    CENTER_OFFSET = 18      # centre line of the list (below the title)
+    ROW_SPACING = 42
+    SELECTED_GAP = 8        # extra room above/below the bigger selected row
+    ROW_HALF_MAX = 175      # half width of a row at the widest part of the circle
+
+    # Setting definitions: (key, display_name, type, options_or_range)
+    # Top level (Jase, 2026-12-01): VOLUME, then groups that open their own
+    # list (same rolling list). Every setting kept, just one click deeper.
+    SETTING_DEFS = [
+        ('volume', 'VOLUME', 'range', (0, 100, 10)),
+        ('_g_display', 'DISPLAY', 'group', None),
+        ('_g_spfx', 'SPFX', 'group', None),
+        ('_g_bt', 'BLUETOOTH', 'group', None),
+        ('_g_security', 'SECURITY', 'group', None),
+        ('_g_sstv', 'SSTV', 'group', None),
+        ('_g_network', 'NETWORK', 'group', None),
+        # KNOB row removed (Jase, 2026-12-01): knob type is fixed in
+        # common/input_handler.py KNOB_MODE, not a setting
+    ]
+
+    # Setting definitions: (key, display_name, type, options_or_range)
+    GROUPS = {
+        '_g_display': ('DISPLAY', [
+            ('color_scheme', 'THEME', 'cycle', ['amber', 'green', 'bw']),
+            # HDMI off after this long with no input, any key wakes (battery), Jase 2026-11-29
+            ('screen_sleep', 'SCREEN SLEEP', 'cycle', ['off', '30 sec', '1 min', '2 min', '5 min', '10 min', '30 min']),
+            ('transition_effect', 'TRANSITIONS', 'cycle', ['off', 'on']),
+            ('intro_on_boot', 'INTRO ON BOOT', 'toggle', None),
+        ]),
+        '_g_spfx': ('SPFX', [
+            ('crt_enabled', 'CRT EFFECTS', 'toggle', None),
+            ('crt_on_images', 'EFFECTS ON IMAGES', 'toggle', None),
+            # what moves down the screen: scan line or hum bar, Jase 2026-12-01
+            ('crt_scan_style', 'SCAN EFFECT', 'cycle', ['scan line', 'hum bar']),
+            # intensity / width / speed of whichever it is, in its own submenu
+            # named after it (SCAN LINE or HUM BAR), Jase 2026-12-01
+            ('_g_scan', 'SCAN LINE', 'group', None),
+            ('crt_snow_intensity', 'STATIC INTENSITY', 'range_float', (0.0, 0.05, 0.005)),
+            # how often a bar flashes across, in words (was a bare 0.00-0.50 chance), Jase 2026-12-01
+            ('crt_bar_rate', 'INTERFERENCE BARS', 'cycle', ['off', 'rare', 'sometimes', 'often', 'constant']),
+            # CRT faults fixed by smacking the shock sensor (common/malfunction.py),
+            # FREQUENCY / SEVERITY shown only when ON, Jase 2026-12-01
+            ('malfunction', 'MALFUNCTION', 'cycle', ['off', 'on']),
+            ('malfunction_freq', 'FREQUENCY', 'cycle', ['rare', 'occasional', 'frequent', 'demo']),
+            ('malfunction_severity', 'SEVERITY', 'cycle', ['light', 'medium', 'heavy', 'escalating']),
+            # each fault on/off in its own submenu (Jase, 2026-12-01)
+            ('_g_faults', 'FAULT TYPES', 'group', None),
+        ]),
+        # opened from SPFX > SCAN LINE / HUM BAR; names follow SCAN EFFECT (_scan_name)
+        '_g_scan': ('SCAN LINE', [
+            ('crt_scanline_alpha', 'INTENSITY', 'range', (0, 80, 10)),
+            ('crt_scanline_height', 'WIDTH', 'range', (2, 40, 2)),
+            ('crt_scanline_speed', 'SPEED', 'range_float', (0.5, 6.0, 0.5)),
+        ]),
+        # opened from SPFX > FAULT TYPES (a group inside a group)
+        '_g_faults': ('FAULT TYPES', [
+            ('mf_roll', 'VERTICAL HOLD', 'cycle', ['on', 'off']),
+            ('mf_collapse', 'VERT COLLAPSE', 'cycle', ['on', 'off']),
+            ('mf_ghost', 'GHOSTING', 'cycle', ['on', 'off']),
+            ('mf_jitter', 'SYNC JITTER', 'cycle', ['on', 'off']),
+            ('mf_humbar', 'HUM BAR', 'cycle', ['on', 'off']),
+            ('mf_bright', 'BRIGHTNESS', 'cycle', ['on', 'off']),
+            ('mf_arc', 'FLYBACK ARC', 'cycle', ['on', 'off']),
+            ('mf_dropout', 'SIGNAL DROPOUT', 'cycle', ['on', 'off']),
+        ]),
+        # Bluetooth radio + device pairing (BT DEVICE shown only when ON), Jase 2026-11-29
+        '_g_bt': ('BLUETOOTH', [
+            ('bluetooth', 'BLUETOOTH', 'cycle', ['off', 'on']),
+            ('_bt', 'BT DEVICE', 'action', None),
+        ]),
+        # Lock screen (CODE / LOCK AFTER shown only when ON), Jase 2026-11-30
+        '_g_security': ('SECURITY', [
+            ('lock_screen', 'LOCK SCREEN', 'cycle', ['off', 'on']),
+            ('_lock_code', 'LOCK CODE', 'action', None),
+            ('lock_after', 'LOCK AFTER', 'cycle', ['manual', '1 min', '2 min', '5 min', '10 min', '30 min']),
+        ]),
+        # SSTV picture processing master switch; its settings show only when ON
+        '_g_sstv': ('SSTV', [
+            ('rx_adv_proc', 'ADV PICTURE PROC', 'cycle', ['on', 'off']),
+            # SSTV receive picture sharpness (decoder pixel smoothing), Jase 2026-11-29
+            ('rx_sharpness', 'RX SHARPNESS', 'cycle', ['max', 'high', 'normal', 'soft']),
+            # Robot 36 colour cleanup at the end of each picture (raw = off), Jase 2026-11-29
+            ('rx_color', 'RX COLOR', 'cycle', ['clean', 'raw']),
+            # Robot 36 line timing: new (end-of-sync reference + offset fix) or old, Jase 2026-11-30
+            ('rx_timing', 'RX TIMING', 'cycle', ['new', 'old']),
+        ]),
+        '_g_network': ('NETWORK', [
+            ('_wifi', 'WIFI', 'action', None),
+            ('_device', 'DEVICE INFO', 'action', None),
+        ]),
+    }
+
+    def _group_defs(self):
+        """Rows of the open group, hiding rows whose master switch is off."""
+        hide = set()
+        if str(self.settings.get('rx_adv_proc', 'on')).lower() != 'on':
+            hide.update(('rx_sharpness', 'rx_color', 'rx_timing'))
+        if str(self.settings.get('bluetooth', 'off')).lower() != 'on':
+            hide.add('_bt')
+        if str(self.settings.get('lock_screen', 'off')).lower() != 'on':
+            hide.update(('_lock_code', 'lock_after'))
+        if str(self.settings.get('malfunction', 'off')).lower() != 'on':
+            hide.update(('malfunction_freq', 'malfunction_severity', '_g_faults'))
+        _, defs = self.GROUPS.get(self.group, ('', []))
+        return [self._scan_label(d) for d in defs if d[0] not in hide]
+
+    def _scan_name(self):
+        """'SCAN LINE' or 'HUM BAR', whichever SCAN EFFECT is set to."""
+        return 'HUM BAR' if str(self.settings.get('crt_scan_style', 'scan line')).lower() == 'hum bar' else 'SCAN LINE'
+
+    def _scan_label(self, d):
+        """Row names that follow SCAN EFFECT (Jase): the submenu row is called
+        SCAN LINE or HUM BAR, and so are its rows (HUM BAR SPEED ...)."""
+        key, name, stype, opts = d
+        if key == '_g_scan':
+            return (key, self._scan_name(), stype, opts)
+        if key in ('crt_scanline_alpha', 'crt_scanline_height', 'crt_scanline_speed'):
+            return (key, f"{self._scan_name()} {name}", stype, opts)
+        return d
+
+    def _group_title(self):
+        if self.group == '_g_scan':
+            return self._scan_name()
+        return self.GROUPS.get(self.group, ('SETTINGS', []))[0]
+
+    ROLODEX_WRAP_MIN = 7     # lists this long show repeating rows as they wrap
+
+    def _proc_anchor(self):
+        """Keep the group selection valid after the list changed length,
+        without the wrapped scroll position jumping."""
+        n = max(1, len(self._group_defs()))
+        sel = max(0, min(self.proc_sel, n - 1))
+        shift = sel - self.proc_target
+        self.proc_sel = sel
+        self.proc_target = sel
+        self.proc_scroll += shift
+
+    def _back_to_group(self):
+        self.view = VIEW_PROC if self.group else VIEW_LIST
+
+    def _defs(self):
+        if self.view == VIEW_PROC:
+            return self._group_defs()
+        return self.SETTING_DEFS
+
+    def __init__(self, screen, master_settings=None):
+        super().__init__(screen, master_settings)
+
+        # Copy settings so we can edit without saving immediately
+        self.settings = dict(master_settings) if master_settings else dict(config.DEFAULT_MASTER_SETTINGS)
+        self.selected_index = 0
+        self.target = 0          # unwrapped position (the list wraps around)
+        self.pulse_time = 0
+        self.dirty = False  # Track if settings changed
+        self._theme_at_open = self.settings.get('color_scheme', 'amber')
+
+        self.font_title_big = pygame.font.Font(None, 48)
+        self.font_value = pygame.font.Font(None, 28)
+        self.font_row = pygame.font.Font(None, 25)
+        self._sel_fonts = {}
+        self.scroll = 0.0
+        self.letter_spacing = 2
+        self.box_pad_x = 14
+        self.box_pad_y = 6
+        self.outline_color = _tc((150, 90, 0))
+        self.fill_color = config.COLOR_TEXT
+        self.fill_alpha = 160
+        self.pulse_speed = 6.8
+        self.pulse_amount = 0.10
+        self.render_in_time = 0.0
+        self.render_in_duration = 0.75
+        self.render_in_active = False
+
+        # sub views (WIFI, DEVICE INFO)
+        self.view = VIEW_LIST
+        self.group = None            # open group (key in GROUPS)
+        self.proc_sel = 0            # selection inside the open group
+        self.proc_target = 0         # unwrapped position (the group list wraps too)
+        self.group_stack = []        # parent groups of a nested group (FAULT TYPES)
+        self.proc_scroll = 0.0
+        self.wants_text = False      # main.py sends raw key events while True
+        self.net = {'ssid': None, 'ip': None, 'host': netinfo.hostname(),
+                    'user': netinfo.username()}
+        self.networks = []
+        self.scanning = False
+        self.wifi_sel = 0
+        self.wifi_scroll = 0.0
+        self.pw_ssid = ''
+        self.pw_text = ''
+        self.msg = ''
+        self.busy = False
+        self._last_net = 0.0
+        self._refresh_net()
+        # Bluetooth (common/bt_audio.py)
+        self.bt_devices = []
+        self.bt_pcms = {}
+        self.bt_scanning = False
+        self.bt_sel = 0
+        self.bt_dev = None           # device whose CONNECT / FORGET menu is open
+        self.bt_dev_sel = 0
+        self.bt_ask_sel = 0
+        self.bt_scroll = 0.0
+        self.bt_busy = False
+        self.bt_msg = ''
+        self._last_bt = 0.0
+        if str(self.settings.get('bluetooth', 'off')).lower() == 'on':
+            self._refresh_bt()
+
+    # ─── background helpers ─────────────────────────────────────────────────
+
+    def _bg(self, fn):
+        threading.Thread(target=fn, daemon=True).start()
+
+    def _refresh_net(self):
+        self._last_net = time.time()
+
+        def work():
+            self.net['ssid'] = netinfo.current_ssid()
+            self.net['ip'] = netinfo.ip_address()
+        self._bg(work)
+
+    def _start_scan(self):
+        if self.scanning:
+            return
+        self.scanning = True
+
+        def work():
+            self.networks = netinfo.scan()
+            self.scanning = False
+            self.wifi_sel = min(self.wifi_sel, len(self.networks))
+        self._bg(work)
+
+    def _connect(self, ssid, password):
+        self.view = VIEW_WIFI_MSG
+        self.wants_text = False
+        self.busy = True
+        self.msg = f"CONNECTING TO {ssid}..."
+
+        def work():
+            ok, m = netinfo.connect(ssid, password)
+            self.msg = m if not ok else f"CONNECTED TO {ssid}"
+            self.busy = False
+            self._refresh_net()
+        self._bg(work)
+
+    def _refresh_bt(self, trust=False):
+        self._last_bt = time.time()
+
+        def work():
+            from ..common import bt_audio
+            if trust:
+                bt_audio.trust_new()
+            self.bt_devices = bt_audio.devices()
+            self.bt_pcms = bt_audio.pcms(max_age=0)
+            self.bt_sel = min(self.bt_sel, len(self.bt_devices))
+        self._bg(work)
+
+    def _bt_scan(self):
+        if self.bt_scanning:
+            return
+        self.bt_scanning = True
+
+        def work():
+            from ..common import bt_audio
+            self.bt_devices = bt_audio.scan(10)
+            self.bt_scanning = False
+            self.bt_sel = min(self.bt_sel, len(self.bt_devices))
+        self._bg(work)
+
+    def _bt_actions(self):
+        d = self.bt_dev or {}
+        acts = [('_conn', 'DISCONNECT' if d.get('connected') else 'CONNECT')]
+        dual = self._bt_is_dual(d)
+        if d.get('paired') or d.get('connected') or dual:
+            acts.append(('_dual', '2-SIDED: ' + ('YES' if dual else 'NO')))
+            acts.append(('_forget', 'FORGET'))
+        # (no BACK row: holding the knob goes back, Jase 2026-12-02)
+        return acts
+
+    @staticmethod
+    def _bt_is_dual(d):
+        try:
+            from ..common import bt_audio
+            return bt_audio.is_dual(d.get('mac', ''))
+        except Exception:
+            return False
+
+    # "2-SIDED DEVICE?" asked when pairing a NEW device (Jase 2026-11-30):
+    # YES = one address with two sides that pair separately (QFX RETRO-1980)
+    ASK_ITEMS = [('_no', 'NO'), ('_yes', 'YES')]     # BACK row removed (Jase, 2026-12-02)
+
+    def _bt_set_dual(self, d, on):
+        from ..common import bt_audio
+        bt_audio.set_dual(d['mac'], d.get('name', ''), on)
+
+    def _bt_forget(self, dev):
+        """Unpair a device so it can be paired fresh (or not at all)."""
+        self.view = VIEW_BT_MSG
+        self.bt_busy = True
+        name = dev['label'][:18].upper()
+        self.bt_msg = f"FORGETTING {name}..."
+
+        def work():
+            from ..common import bt_audio
+            ok = bt_audio.forget(dev['mac'])
+            self.bt_msg = f"FORGOT {name}" if ok else "FORGET FAILED"
+            self.bt_busy = False
+            self._refresh_bt()
+        self._bg(work)
+
+    @staticmethod
+    def _bt_role_note(dev):
+        """What the device does for Atlas, in the QFX's own switch words too."""
+        role = dev.get('role')
+        if role == 'tx':
+            return "RX: ATLAS SENDS TO IT (QFX BLUE)"
+        if role == 'rx':
+            return "TX: IT SENDS TO ATLAS (QFX GREEN)"
+        return ""
+
+    def _bt_pick(self, dev):
+        """Connect (pairing first if needed) or disconnect a device."""
+        self.view = VIEW_BT_MSG
+        self.bt_busy = True
+        name = dev['name'][:16].upper()
+        self.bt_msg = (f"DISCONNECTING {name}..." if dev['connected']
+                       else f"CONNECTING TO {name}...")
+
+        def work():
+            from ..common import bt_audio
+            if dev['connected']:
+                bt_audio.disconnect(dev['mac'])
+                self.bt_msg = f"DISCONNECTED {name}"
+            else:
+                ok, m = bt_audio.connect(dev['mac'])
+                self.bt_msg = f"{m} {name}" if ok else m
+            self.bt_busy = False
+            self._refresh_bt()
+        self._bg(work)
+
+    # Labels follow the DEVICE's own switch names (Jase, 2026-11-29), the
+    # reverse of Atlas's direction: TX = the device transmits to Atlas
+    # (Atlas receives; QFX TX/green), RX = the device receives from Atlas
+    # (Atlas sends; QFX RX/blue). Label only, routing is unchanged.
+    _ROLE_LABEL = {'rx': 'TX', 'tx': 'RX'}
+
+    def _bt_dir(self, mac):
+        """TX (device sends audio to Atlas), RX (Atlas plays into it) or ''."""
+        p = self.bt_pcms or {}
+        if p.get('capture_mac') == mac:
+            return 'TX'
+        if p.get('playback_mac') == mac:
+            return 'RX'
+        return ''
+
+    def _bt_tag(self, d):
+        return self._bt_dir(d['mac']) or self._ROLE_LABEL.get(d.get('role') or '', '')
+
+    def _bt_idle_hint(self):
+        """Nothing connected. With a two-sided player (QFX) known, say what
+        each switch position needs: TX connects by itself, RX needs CONNECT."""
+        try:
+            from ..common import bt_audio
+            if bt_audio._dual():
+                return "TX: AUTO   RX: PRESS CONNECT"
+        except Exception:
+            pass
+        return "NOT CONNECTED"
+
+    def _bt_connected_label(self):
+        for d in self.bt_devices:
+            if d['connected']:
+                tag = self._bt_tag(d)
+                return (d['name'][:10] + (' ' + tag if tag else '')).upper()
+        return 'NONE'
+
+    # ─── input ──────────────────────────────────────────────────────────────
+
+    def handle_rotary(self, direction):
+        if self.view == VIEW_LIST:
+            self.target += direction
+            self.selected_index = self.target % len(self._defs())
+            self.render_in_time = time.time()
+            self.render_in_active = True
+        elif self.view == VIEW_PROC:
+            # every list wraps around (Jase, 2026-12-01)
+            n = max(1, len(self._group_defs()))
+            self.proc_target += direction
+            self.proc_sel = self.proc_target % n
+            if n < self.ROLODEX_WRAP_MIN and not 0 <= self.proc_target < n:
+                # short list (no repeating rows on screen): come round from
+                # the other end, sliding in from beyond it
+                self.proc_target = self.proc_sel
+                self.proc_scroll = float(self.proc_sel - direction)
+            self.render_in_time = time.time()
+            self.render_in_active = True
+        elif self.view == VIEW_WIFI:
+            n = len(self.networks) + 1          # +1 = RESCAN
+            self.wifi_sel = (self.wifi_sel + direction) % n
+        elif self.view == VIEW_BT:
+            n = len(self.bt_devices) + 1        # +1 = SCAN
+            self.bt_sel = (self.bt_sel + direction) % n
+        elif self.view == VIEW_BT_DEV:
+            self.bt_dev_sel = (self.bt_dev_sel + direction) % len(self._bt_actions())
+        elif self.view == VIEW_BT_ASK:
+            self.bt_ask_sel = (self.bt_ask_sel + direction) % len(self.ASK_ITEMS)
+
+    def handle_select(self):
+        if self.view == VIEW_WIFI:
+            if self.wifi_sel == 0:
+                self._start_scan()
+                return
+            if self.wifi_sel - 1 < len(self.networks):
+                ssid, _, secured = self.networks[self.wifi_sel - 1]
+                if secured:
+                    self.pw_ssid, self.pw_text = ssid, ''
+                    self.view = VIEW_WIFI_PW
+                    self.wants_text = True
+                    self._open_pw_ring()
+                else:
+                    self._connect(ssid, None)
+            return
+        if self.view == VIEW_WIFI_MSG:
+            if not self.busy:
+                self.view = VIEW_WIFI
+            return
+        if self.view == VIEW_BT:
+            if self.bt_sel == 0:
+                self._bt_scan()
+            elif self.bt_sel - 1 < len(self.bt_devices):
+                # device menu: CONNECT / DISCONNECT, FORGET, BACK
+                self.bt_dev = dict(self.bt_devices[self.bt_sel - 1])
+                self.bt_dev_sel = 0
+                self.view = VIEW_BT_DEV
+            return
+        if self.view == VIEW_BT_DEV:
+            act = self._bt_actions()[self.bt_dev_sel % len(self._bt_actions())][0]
+            d = self.bt_dev or {}
+            if (act == '_conn' and not d.get('connected') and not d.get('paired')
+                    and not self._bt_is_dual(d)):
+                # new device: ask once whether it is 2-sided
+                self.bt_ask_sel = 0
+                self.view = VIEW_BT_ASK
+            elif act == '_conn':
+                self._bt_pick(self.bt_dev)
+            elif act == '_dual':
+                self._bt_set_dual(d, not self._bt_is_dual(d))
+            elif act == '_forget':
+                self._bt_forget(self.bt_dev)
+            else:
+                self.view = VIEW_BT
+            return
+        if self.view == VIEW_BT_MSG:
+            if not self.bt_busy:
+                self.view = VIEW_BT
+            return
+        if self.view == VIEW_BT_ASK:
+            act = self.ASK_ITEMS[self.bt_ask_sel % len(self.ASK_ITEMS)][0]
+            if act == '_back':
+                self.view = VIEW_BT_DEV
+                return
+            self._bt_set_dual(self.bt_dev, act == '_yes')
+            self._bt_pick(self.bt_dev)
+            return
+        if self.view == VIEW_INFO:
+            self._back_to_group()
+            return
+
+        if self.view == VIEW_PROC:
+            gdefs = self._group_defs()
+            self._proc_anchor()
+            key, _, stype, options = gdefs[self.proc_sel]
+        else:
+            defs = self._defs()
+            self.selected_index %= len(defs)
+            key, _, stype, options = defs[self.selected_index]
+
+        if stype == 'group':
+            if self.view == VIEW_PROC and self.group:
+                # a group inside a group: remember where to come back to
+                self.group_stack.append((self.group, self.proc_sel))
+            self.group = key
+            self.proc_sel = 0
+            self.proc_target = 0
+            self.proc_scroll = 0.0
+            self.view = VIEW_PROC
+            self.render_in_time = time.time()
+            self.render_in_active = True
+            return
+
+        if stype == 'action':
+            if key == '_lock_code':
+                from ..common.lock_screen import LockPad
+                self.lock_pad = LockPad(mode='set', y=250)
+                self.lock_pad.show()
+                self.view = VIEW_LOCK_CODE
+                self.wants_text = True        # raw keys + dial pulses come here
+                return
+            if key == '_bt':
+                from ..common import bt_audio
+                self.view = VIEW_BT
+                self.bt_sel = 0
+                bt_audio.set_discoverable(True)   # so the player can find Atlas too
+                self._refresh_bt()
+                if not self.bt_devices:
+                    self._bt_scan()
+                return
+            if key == '_wifi':
+                self.view = VIEW_WIFI
+                self.wifi_sel = 0
+                self._preload_ring_frames()
+                self._refresh_net()
+                if not self.networks:
+                    self._start_scan()
+            elif key == '_device':
+                self.view = VIEW_INFO
+                self._refresh_net()
+            return
+
+        if stype == 'toggle':
+            self.settings[key] = not self.settings.get(key, False)
+            self.dirty = True
+
+        elif stype == 'cycle':
+            current = self.settings.get(key, options[0])
+            idx = options.index(current) if current in options else 0
+            self.settings[key] = options[(idx + 1) % len(options)]
+            self.dirty = True
+            if self.view == VIEW_PROC:
+                # the group list grows/shrinks with its master switch
+                self._proc_anchor()
+            if key in ('bluetooth', 'rx_adv_proc', 'lock_screen') and self.view == VIEW_LIST:
+                # the list grows/shrinks (BT DEVICE / SSTV PICTURE PROC rows):
+                # re-anchor the wrapped position so the knob keeps its place
+                shift = self.selected_index - self.target
+                self.target += shift
+                self.scroll += shift
+            if key == 'bluetooth':
+                from ..common import bt_audio
+                bt_audio.set_enabled(self.settings[key] == 'on')
+                self.bt_devices, self.bt_pcms = [], {}
+                if self.settings[key] == 'on':
+                    self._refresh_bt()
+            if key == 'color_scheme':
+                from ..common import theme
+                theme.set_theme(self.settings[key])   # preview right away
+
+        elif stype == 'range':
+            lo, hi, step = options
+            current = self.settings.get(key, lo)
+            new_val = current + step
+            if new_val > hi:
+                new_val = lo
+            self.settings[key] = new_val
+            self.dirty = True
+
+        elif stype == 'range_float':
+            lo, hi, step = options
+            current = self.settings.get(key, lo)
+            new_val = round(current + step, 4)
+            if new_val > hi:
+                new_val = lo
+            self.settings[key] = new_val
+            self.dirty = True
+        self._preview()
+
+    # ─── T9 ring for the Wi-Fi password (Jase, 2026-11-30) ──────────────────
+    # The same ring as Comm / Teletype (comm_terminal/lora/screens/t9_ring.py),
+    # SEND labelled DONE = connect, CNCL = back to the network list. Typing a
+    # letter on a USB keyboard switches to the plain keyboard box as before.
+
+    def _preload_ring_frames(self):
+        def work():
+            try:
+                from ..teletype import t9_draft
+                self._ring_frames = t9_draft.preload_frames(self.screen)
+            except Exception as e:
+                print(f"[SETTINGS] T9 ring preload failed: {e}")
+        if not getattr(self, '_ring_frames', None):
+            self._bg(work)
+
+    def _open_pw_ring(self):
+        self.pw_ring_open = False
+        try:
+            if getattr(self, 'pw_ring', None) is None:
+                from ..teletype.t9_draft import DraftRing
+                self.pw_ring = DraftRing(self.screen, self._pw_ring_done, self._pw_ring_cancel)
+            self.pw_ring.use_frames(getattr(self, '_ring_frames', None))
+            self.pw_ring.open(self.pw_text)
+            self.pw_ring_open = True
+        except Exception as e:           # ring unavailable: keyboard only
+            print(f"[SETTINGS] T9 ring unavailable: {e}")
+
+    def _pw_ring_done(self, text):
+        self.pw_ring_open = False
+        self.pw_text = text
+        self._connect(self.pw_ssid, self.pw_text)
+
+    def _pw_ring_cancel(self):
+        self.pw_ring_open = False
+        self.view = VIEW_WIFI
+        self.wants_text = False
+
+    def _pw_ring_event(self, event):
+        from ..common.input_handler import remap_arrows
+        ring = self.pw_ring
+        event = remap_arrows(event, vertical=True)
+        if event.type == pygame.KEYUP:
+            ring.handle_keyup(event)
+            return
+        if event.type != pygame.KEYDOWN:
+            return
+        ch = getattr(event, 'unicode', '') or ''
+        if getattr(event, 'dial', False) and len(ch) == 1:
+            ring.type_char(ch)              # rotary dial digit
+            return
+        if (len(ch) == 1 and ch.isprintable() and ch != ' '
+                and event.key not in (pygame.K_RETURN, pygame.K_KP_ENTER)):
+            # a USB keyboard is being used: carry on in the keyboard box
+            self.pw_text = ring.text_so_far() + ch
+            self.pw_ring_open = False
+            return
+        if event.key == pygame.K_BACKSPACE:
+            ring.delete()
+            return
+        ring.handle_key(event)
+
+    def handle_text_event(self, event):
+        """Raw keyboard events while typing a Wi-Fi password (or the dial /
+        keys while setting the LOCK CODE)."""
+        if self.view == VIEW_LOCK_CODE:
+            pad = self.lock_pad
+            if (event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE)
+                    and not pad.digits and pad.anim is None and pad.live is None):
+                self._back_to_group()          # nothing entered: code unchanged
+                self.wants_text = False
+                return
+            pad.handle_event(event)
+            return
+        if self.view == VIEW_WIFI_PW and getattr(self, 'pw_ring_open', False):
+            self._pw_ring_event(event)
+            return
+        if event.type != pygame.KEYDOWN:
+            return
+        if event.key == pygame.K_ESCAPE:
+            self.view = VIEW_WIFI
+            self.wants_text = False
+        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self._connect(self.pw_ssid, self.pw_text)
+        elif event.key == pygame.K_BACKSPACE:
+            self.pw_text = self.pw_text[:-1]
+        else:
+            ch = getattr(event, 'unicode', '') or ''
+            if len(ch) == 1 and ch.isprintable() and len(self.pw_text) < 63:
+                self.pw_text += ch
+
+    def _preview(self):
+        """Show CRT changes right away, here and in every program."""
+        if self.view == VIEW_LIST and self._defs()[self.selected_index % len(self._defs())][0] == 'volume':
+            from ..common import bootsound
+            self._bg(lambda: bootsound.set_volume(self.settings.get('volume', 100)))
+        from ..common import theme
+        theme.apply_crt(self.settings)
+        try:
+            from ..common import screen_power
+            screen_power.apply_settings(self.settings)
+        except Exception:
+            pass
+        try:
+            from ..common import lock_screen
+            lock_screen.apply_settings(self.settings)
+        except Exception:
+            pass
+        try:
+            from ..common import malfunction
+            malfunction.apply_settings(self.settings)
+        except Exception:
+            pass
+        if hasattr(self, 'crt') and hasattr(self.crt, 'update_settings'):
+            self.crt.update_settings(self.settings)
+
+    def handle_back(self):
+        if self.view == VIEW_PROC and self.group_stack:
+            self.group, self.proc_sel = self.group_stack.pop()   # back to SPFX
+            self.proc_target = self.proc_sel
+            self.proc_scroll = float(self.proc_sel)
+            self.render_in_time = time.time()
+            self.render_in_active = True
+            return
+        if self.view == VIEW_PROC:
+            self.view = VIEW_LIST          # back to Settings at the same row
+            self.group = None
+            return
+        if self.view in (VIEW_WIFI, VIEW_INFO):
+            self._back_to_group()
+            return
+        if self.view == VIEW_BT:
+            from ..common import bt_audio
+            bt_audio.set_discoverable(False)
+            self._back_to_group()
+            return
+        if self.view == VIEW_BT_MSG:
+            if not self.bt_busy:
+                self.view = VIEW_BT
+            return
+        if self.view == VIEW_BT_DEV:
+            self.view = VIEW_BT
+            return
+        if self.view == VIEW_BT_ASK:
+            self.view = VIEW_BT_DEV
+            return
+        if self.view == VIEW_WIFI_MSG:
+            if not self.busy:
+                self.view = VIEW_WIFI
+            return
+        if self.view == VIEW_WIFI_PW:
+            self.view = VIEW_WIFI
+            self.wants_text = False
+            return
+        """Return to main menu, saving if changed"""
+        if self.dirty:
+            config.save_master_settings(self.settings)
+            if self.settings.get('color_scheme') != self._theme_at_open:
+                self._switch_boot_static(self.settings.get('color_scheme', 'amber'))
+        self.transition_data = {'_settings_updated': True, '_new_settings': self.settings}
+        self.next_state = config.STATE_MAIN_MENU
+
+    def _switch_boot_static(self, theme_name):
+        """The power-on static matches THEME. Rebuilding the boot image takes
+        a minute or two on the Pi, so it runs in the background."""
+        import os
+        import subprocess
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              'boot', 'apply_boot_theme.sh')
+        if not os.path.exists(script):
+            return
+        try:
+            subprocess.Popen(['sudo', '-n', script, theme_name], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except Exception as e:
+            print(f"[SETTINGS] boot static switch failed: {e}")
+
+    def get_settings(self):
+        """Return current settings dict"""
+        return self.settings
+
+    def update(self, dt):
+        self.pulse_time += dt
+        if self.view == VIEW_LOCK_CODE and self.lock_pad.update() == 'done':
+            self.settings['lock_code'] = self.lock_pad.entered
+            self.dirty = True
+            self._back_to_group()
+            self.wants_text = False
+            self._preview()
+        k = min(1.0, dt * 12.0)
+        self.scroll += (self.target - self.scroll) * k
+        if abs(self.target - self.scroll) < 0.01:
+            self.scroll = float(self.target)
+        self.wifi_scroll += (self.wifi_sel - self.wifi_scroll) * k
+        self.proc_scroll += (self.proc_target - self.proc_scroll) * k
+        self.bt_scroll += (self.bt_sel - self.bt_scroll) * k
+        if (self.view in (VIEW_LIST, VIEW_PROC, VIEW_BT) and not self.bt_scanning and not self.bt_busy
+                and str(self.settings.get('bluetooth', 'off')).lower() == 'on'
+                and time.time() - self._last_bt > 3.0):
+            self._refresh_bt(trust=self.view == VIEW_BT)
+        if self.render_in_active and time.time() - self.render_in_time > self.render_in_duration:
+            self.render_in_active = False
+        if time.time() - self._last_net > 6.0 and self.view in (VIEW_LIST, VIEW_PROC, VIEW_INFO, VIEW_WIFI):
+            self._refresh_net()
+
+    # Main menu look (outlined spaced letters + CRT render-in on the selected
+    # row), borrowed from MainMenuScreen so both screens match.
+    _draw_outlined_text = MainMenuScreen._draw_outlined_text
+    _draw_render_in_text = MainMenuScreen._draw_render_in_text
+    _spaced_text_width = MainMenuScreen._spaced_text_width
+    _line_pulse = MainMenuScreen._line_pulse
+    _pulsed_fill = MainMenuScreen._pulsed_fill
+
+    # ─── drawing ────────────────────────────────────────────────────────────
+
+    def _value_str(self, key, stype, value):
+        if key == '_wifi':
+            return (self.net.get('ssid') or 'OFF')[:14].upper()
+        if key == '_device':
+            return self.net.get('ip') or 'NO IP'
+        if key == '_bt':
+            return self._bt_connected_label()
+        if stype == 'group':
+            return '>'
+        if key == '_lock_code':
+            return '****'
+        if stype == 'toggle':
+            return "ON" if value else "OFF"
+        if key == 'color_scheme':
+            return {'amber': 'AMBER', 'green': 'GREEN', 'bw': 'B/W'}.get(value, str(value).upper())
+        if stype == 'cycle':
+            return str(value).upper()
+        if key == 'volume':
+            return f"{int(value)}%"
+        if stype == 'range':
+            return str(int(value))
+        if key == 'crt_scanline_speed':
+            return f"{float(value):.1f}"
+        if stype == 'range_float':
+            return f"{value:.3f}"
+        return str(value)
+
+    def _sel_font(self, size):
+        f = self._sel_fonts.get(size)
+        if f is None:
+            f = self._sel_fonts[size] = pygame.font.Font(None, size)
+        return f
+
+    def _half_width(self, y):
+        return min(self.ROW_HALF_MAX, int(math.sqrt(max(0, 232 ** 2 - (y - self.center_y) ** 2))) - 28)
+
+    def _draw_title(self, text, font=None):
+        self._draw_outlined_text(text, self.center_x, self.TITLE_Y, font or self.font_title_big,
+                                 pulse=self._line_pulse(0), spaced=True)
+
+    def _draw_rolodex(self, items, scroll, selected, render_in=False):
+        """items: [(name, value)]; scroll: float position; selected: index.
+        Wraps around when there are enough items to fill the window."""
+        n = len(items)
+        if n == 0:
+            return
+        cy = self.center_y + self.CENTER_OFFSET
+        wrap = n >= self.ROLODEX_WRAP_MIN
+        base = int(math.floor(scroll))
+        for k in range(base - 4, base + 6):
+            if wrap:
+                i = k % n
+            elif 0 <= k < n:
+                i = k
+            else:
+                continue
+            d = k - scroll
+            y = cy + d * self.ROW_SPACING + self.SELECTED_GAP * max(-1.0, min(1.0, d))
+            name, value = items[i]
+            half = self._half_width(y)
+            if i == selected and abs(d) < 0.5:
+                # selected row: big outlined name on the left, value on the right
+                vs = self.font_value.render(value, True, config.COLOR_BRIGHT)
+                room = 2 * half - vs.get_width() - 24
+                size = 30
+                while size > 20 and self._spaced_text_width(name, self._sel_font(size)) > room:
+                    size -= 2
+                font = self._sel_font(size)
+                w = self._spaced_text_width(name, font)
+                h = font.get_height()
+                name_cx = self.center_x - half + w // 2
+                if render_in and self.render_in_active:
+                    self._draw_render_in_text(name, name_cx, int(y), font,
+                                              w + self.box_pad_x * 2, h + self.box_pad_y * 2)
+                else:
+                    self._draw_outlined_text(name, name_cx, int(y), font,
+                                             pulse=self._line_pulse(i + 1), spaced=True)
+                self.screen.blit(vs, vs.get_rect(midright=(self.center_x + half, int(y))))
+                box = pygame.Rect(self.center_x - half - self.box_pad_x, int(y) - h // 2 - self.box_pad_y,
+                                  2 * half + 2 * self.box_pad_x, h + 2 * self.box_pad_y)
+                pygame.draw.rect(self.screen, self.outline_color, box, 1)
+                continue
+            fade = max(0.35, 1.0 - 0.22 * abs(d))
+            edge = min((y - 12 - self.LIST_TOP) / 26.0, (self.LIST_BOTTOM - y - 12) / 26.0)
+            if edge <= 0:
+                continue
+            fade *= min(1.0, edge)
+            name_c = tuple(int(c * fade) for c in config.COLOR_DIM)
+            val_c = tuple(int(c * fade) for c in config.COLOR_TEXT)
+            ns = self.font_row.render(name, True, name_c)
+            vs = self.font_row.render(value, True, val_c)
+            self.screen.blit(ns, ns.get_rect(midleft=(self.center_x - half, int(y))))
+            self.screen.blit(vs, vs.get_rect(midright=(self.center_x + half, int(y))))
+
+    def _footer(self, text):
+        return   # (on-screen instructions removed, Jase 2026-11-29)
+
+    def render(self):
+        self.screen.fill(config.COLOR_BG)
+        self.fill_color = config.COLOR_TEXT
+        self.outline_color = _tc((150, 90, 0))
+
+        if self.view == VIEW_LIST:
+            self._draw_title("SETTINGS")
+            defs = self._defs()
+            items = [(name, self._value_str(key, stype, self.settings.get(key)))
+                     for key, name, stype, _ in defs]
+            self.screen.set_clip(pygame.Rect(0, self.LIST_TOP, self.width, self.LIST_BOTTOM - self.LIST_TOP))
+            self._draw_rolodex(items, self.scroll, self.selected_index % len(defs), render_in=True)
+            self.screen.set_clip(None)
+            self._footer("SELECT: CHANGE  |  BACK: SAVE & EXIT")
+        elif self.view == VIEW_LOCK_CODE:
+            self._draw_title("LOCK CODE")
+            self.lock_pad.draw(self.screen)
+        elif self.view == VIEW_PROC:
+            self._draw_title(self._group_title())
+            items = [(name, self._value_str(key, stype, self.settings.get(key, (opts or [''])[0])))
+                     for key, name, stype, opts in self._group_defs()]
+            self.screen.set_clip(pygame.Rect(0, self.LIST_TOP, self.width, self.LIST_BOTTOM - self.LIST_TOP))
+            self._draw_rolodex(items, self.proc_scroll, self.proc_sel, render_in=True)
+            self.screen.set_clip(None)
+        elif self.view == VIEW_WIFI:
+            self._draw_title("WIFI")
+            cur = self.net.get('ssid')
+            status = f"CONNECTED: {cur}" if cur else "NOT CONNECTED"
+            if self.scanning:
+                status = "SCANNING..."
+            s = self.font_row.render(status, True, config.COLOR_DIM)
+            self.screen.blit(s, s.get_rect(center=(self.center_x, 112)))
+            items = [("RESCAN", "")]
+            for ssid, sig, secured in self.networks:
+                mark = '*' if ssid == cur else ''
+                items.append((mark + ssid[:18], f"{sig}%{' L' if secured else ''}"))
+            self.screen.set_clip(pygame.Rect(0, 128, self.width, self.LIST_BOTTOM - 128))
+            self._draw_rolodex(items, self.wifi_scroll, self.wifi_sel)
+            self.screen.set_clip(None)
+            self._footer("SELECT: JOIN  |  L = LOCKED  |  BACK")
+        elif self.view == VIEW_BT:
+            self._draw_title("BLUETOOTH")
+            conn = self._bt_connected_label()
+            status = "SCANNING..." if self.bt_scanning else (
+                "CONNECTED: " + conn if conn != 'NONE' else self._bt_idle_hint())
+            s = self.font_row.render(status, True, config.COLOR_DIM)
+            self.screen.blit(s, s.get_rect(center=(self.center_x, 112)))
+            items = [("SCAN", "")]
+            for d in self.bt_devices:
+                # value: the device's own side (TX = it sends to Atlas,
+                # RX = Atlas plays into it) + connected / paired
+                role = self._bt_tag(d)
+                state = 'ON' if d['connected'] else ('PAIRED' if d['paired'] else '')
+                items.append((d['label'][:19].upper(), ' '.join(x for x in (role, state) if x)))
+            self.screen.set_clip(pygame.Rect(0, 128, self.width, self.LIST_BOTTOM - 128))
+            self._draw_rolodex(items, self.bt_scroll, self.bt_sel)
+            self.screen.set_clip(None)
+        elif self.view == VIEW_BT_DEV:
+            d = self.bt_dev or {}
+            self._draw_title("BLUETOOTH")
+            self._text_c(d.get('label', '')[:22].upper(), 118, self.font_value, config.COLOR_BRIGHT)
+            note = self._bt_role_note(d)
+            if note:
+                self._text_c(note, 146, self.font_small, config.COLOR_DIM)
+            items = [(name, '') for _, name in self._bt_actions()]
+            self.screen.set_clip(pygame.Rect(0, 160, self.width, self.LIST_BOTTOM - 160))
+            self._draw_rolodex(items, float(self.bt_dev_sel), self.bt_dev_sel)
+            self.screen.set_clip(None)
+        elif self.view == VIEW_BT_ASK:
+            d = self.bt_dev or {}
+            self._draw_title("2-SIDED DEVICE?", self._sel_font(40))
+            self._text_c(d.get('label', '')[:22].upper(), 118, self.font_value, config.COLOR_BRIGHT)
+            items = [(name, '') for _, name in self.ASK_ITEMS]
+            self.screen.set_clip(pygame.Rect(0, 160, self.width, self.LIST_BOTTOM - 160))
+            self._draw_rolodex(items, float(self.bt_ask_sel), self.bt_ask_sel)
+            self.screen.set_clip(None)
+        elif self.view == VIEW_BT_MSG:
+            self._draw_title("BLUETOOTH")
+            col = config.COLOR_HIGHLIGHT if self.bt_busy else config.COLOR_BRIGHT
+            self._text_c(self.bt_msg, 240, self.font_value, col)
+        elif self.view == VIEW_WIFI_PW and getattr(self, 'pw_ring_open', False):
+            ring = self.pw_ring
+            if ring.needs_background():
+                # password screen frozen behind the ring
+                self.pw_ring_open = False
+                self.render()
+                self.pw_ring_open = True
+                ring.set_background(self.screen.copy())
+            ring.draw()
+        elif self.view == VIEW_WIFI_PW:
+            self._draw_title("WIFI")
+            self._text_c(f"PASSWORD FOR {self.pw_ssid[:20]}", 160, self.font_row, config.COLOR_DIM)
+            box = pygame.Rect(self.center_x - 170, 195, 340, 50)
+            pygame.draw.rect(self.screen, (0, 0, 0), box)
+            pygame.draw.rect(self.screen, self.outline_color, box, 1)
+            shown = self.pw_text[-24:]
+            t = self.font_value.render(shown, True, config.COLOR_BRIGHT)
+            self.screen.blit(t, t.get_rect(midleft=(box.x + 10, box.centery)))
+            if int(self.pulse_time * 2.5) % 2 == 0:
+                pygame.draw.rect(self.screen, config.COLOR_BRIGHT,
+                                 (box.x + 12 + t.get_width(), box.centery - 9, 8, 18))
+            if getattr(self, 'pw_ring', None) is None or not self.pw_ring.needs_background():
+                self._text_c("TYPE ON THE KEYBOARD", 280, self.font_small, config.COLOR_FAINT)
+            self._footer("ENTER: CONNECT  |  ESC: CANCEL")
+        elif self.view == VIEW_WIFI_MSG:
+            self._draw_title("WIFI")
+            col = config.COLOR_HIGHLIGHT if self.busy else config.COLOR_BRIGHT
+            self._text_c(self.msg, 240, self.font_value, col)
+            if not self.busy:
+                self._footer("SELECT OR BACK: CONTINUE")
+        elif self.view == VIEW_INFO:
+            self._draw_title("DEVICE INFO")
+            rows = [("DEVICE NAME", self.net.get('host') or '?'),
+                    ("USER", self.net.get('user') or '?'),
+                    ("IP ADDRESS", self.net.get('ip') or 'NO IP'),
+                    ("WIFI", self.net.get('ssid') or 'OFF')]
+            y = 160
+            for name, value in rows:
+                half = self._half_width(y)
+                ns = self.font_row.render(name, True, config.COLOR_DIM)
+                vs = self.font_value.render(str(value)[:18], True, config.COLOR_BRIGHT)
+                self.screen.blit(ns, ns.get_rect(midleft=(self.center_x - half, y)))
+                self.screen.blit(vs, vs.get_rect(midright=(self.center_x + half, y)))
+                y += 52
+            self._footer("BACK: SETTINGS")
+
+        self.apply_crt_and_mask()
+
+    def _text_c(self, text, y, font, color):
+        s = font.render(text, True, color)
+        self.screen.blit(s, s.get_rect(center=(self.center_x, y)))

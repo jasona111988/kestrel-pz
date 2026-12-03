@@ -1,0 +1,218 @@
+{
+  "batch": 5,
+  "region": "upper_extremities",
+  "source_documents": [
+    "BSA Wilderness First Aid Curriculum and Doctrine Guidelines (680-008)",
+    "American Red Cross Wilderness and Remote First Aid Emergency Reference Guide",
+    "Where There Is No Doctor (Werner et al., Hesperian, 2010 ed.) — diagrams under CC BY-NC-SA 3.0; medical content paraphrased"
+  ],
+  "conditions": [
+    {
+      "condition_id": "upper_001",
+      "region": "upper_extremities",
+      "category": "injury",
+      "condition_name": "Sprain or Strain (Arm, Wrist, Elbow)",
+      "treatment_steps": [
+        "1. Have the person rest the injured area. Avoid any movement that causes pain.",
+        "2. Apply the RICE method:",
+        "3. R — Rest. Stop using the injured part.",
+        "4. I — Immobilize. Stabilize the injured area with a splint or sling if needed for movement.",
+        "5. C — Cold. Apply a cold pack or ice-and-water mixture in a bag wrapped in cloth to the area for about 20 minutes. DO NOT place ice directly on skin.",
+        "6. E — Elevate. Raise the injured area above heart level if possible.",
+        "7. After 20 minutes of cold, remove and let the area warm naturally for 10 to 15 minutes.",
+        "8. Test carefully — have the person try to use the joint. If movement causes pain, splint it.",
+        "9. Repeat RICE 3 to 4 times a day until pain and swelling subside.",
+        "10. If the person cannot use the injured part without pain, apply a sling for arm/wrist injuries."
+      ],
+      "resources_standard": ["cold pack or ice", "elastic bandage", "sling (triangular bandage)", "splint if needed"],
+      "resources_wilderness": ["cold stream water in bag or bottle", "cloth strips for wrapping", "bandana or clothing for sling"],
+      "escalation_warning": "If the person cannot use the injured part at all, if there is obvious deformity, or if circulation is impaired (numbness, tingling, cold or blue fingers), treat as a possible fracture. Evacuate slowly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "upper_002",
+      "region": "upper_extremities",
+      "category": "injury",
+      "condition_name": "Collarbone Fracture",
+      "treatment_steps": [
+        "1. Check circulation, sensation, and motion (CSM) in the hand on the injured side — feel for pulse at the wrist, check warmth and color of fingers, ask if the person can feel and move fingers.",
+        "2. Secure the arm on the injured side in a sling-and-swathe. The sling should lift the elbow to take pressure off the shoulder.",
+        "3. To make a sling: place a triangular bandage under the injured arm and over the uninjured shoulder, keeping the wrist higher than the elbow. Tie the ends at the side of the neck with padding under the knot.",
+        "4. If no bandage is available, improvise by lifting the tail of the person's shirt up over the arm on the injured side and pinning it in place.",
+        "5. Bind the injured arm to the chest with a folded triangular bandage (the swathe).",
+        "6. Recheck CSM in the hand after applying the sling.",
+        "7. The person may be able to walk out if pain is manageable."
+      ],
+      "resources_standard": ["triangular bandage for sling", "second triangular bandage for swathe", "safety pins", "padding"],
+      "resources_wilderness": ["shirt tail pinned up as sling", "belt or strip of clothing for swathe"],
+      "escalation_warning": "If there is loss of circulation, sensation, or motion in the hand (numbness, cold, blue fingers), loosen the sling and reposition. If CSM does not return, evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "upper_003",
+      "region": "upper_extremities",
+      "category": "injury",
+      "condition_name": "Upper Arm (Humerus) Fracture",
+      "treatment_steps": [
+        "1. Check CSM in the hand — pulse at wrist, finger warmth/color, sensation and movement.",
+        "2. Place the arm in a sling-and-swathe with the wrist higher than the elbow.",
+        "3. Secure the broken bone against the person's chest with a wide, soft wrap around the upper arm and torso.",
+        "4. Recheck CSM in the hand after splinting.",
+        "5. If the arm is severely angulated (bent at an abnormal angle), apply gentle in-line traction along the bone to straighten it before splinting. Pull slowly and gently. Stop if pain increases dramatically.",
+        "6. DO NOT use force to straighten.",
+        "7. Monitor for swelling — loosen wraps if fingers become numb, cold, or blue."
+      ],
+      "resources_standard": ["triangular bandage for sling", "swathe material", "wide soft wrap", "padding"],
+      "resources_wilderness": ["clothing strips for sling and swathe", "belt or bandana for securing arm to chest"],
+      "escalation_warning": "If angulated or open (bone visible), evacuate rapidly. If CSM is lost and does not return after repositioning, evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "upper_004",
+      "region": "upper_extremities",
+      "category": "injury",
+      "condition_name": "Forearm, Wrist, or Hand Fracture",
+      "treatment_steps": [
+        "1. Remove rings, bracelets, or watches from the injured hand/arm before swelling increases.",
+        "2. Check CSM in the fingers — pulse, warmth, color, sensation, movement.",
+        "3. Secure the injured part to a well-padded rigid splint. The splint should extend from below the elbow to past the fingertips.",
+        "4. Place a soft roll (gauze roll, sock, or small cloth) in the palm to keep the hand in a position of function (natural curve, as if holding a can).",
+        "5. If bones of the hand are damaged, secure the hand to the splint with extra padding.",
+        "6. Place the splinted arm in a sling-and-swathe with the wrist higher than the elbow.",
+        "7. Recheck CSM in the fingers after splinting. If circulation is impaired, loosen and reposition."
+      ],
+      "resources_standard": ["rigid splint (SAM splint or padded board)", "padding", "gauze roll for palm", "triangular bandage for sling", "swathe"],
+      "resources_wilderness": ["straight stick, bark, or folded magazine/cardboard for splint", "soft cloth for padding and palm roll", "clothing for sling"],
+      "escalation_warning": "If this is an open fracture (bone visible) or angulated fracture, evacuate rapidly. If CSM is lost in the fingers and does not return after loosening the splint, evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "upper_005",
+      "region": "upper_extremities",
+      "category": "injury",
+      "condition_name": "Broken Finger",
+      "treatment_steps": [
+        "1. Check that the finger has circulation — it should be warm and have normal color at the tip.",
+        "2. Place a small piece of padding (gauze or cloth) between the broken finger and a neighboring uninjured finger.",
+        "3. Tape the broken finger to the neighboring finger (buddy taping). Use two pieces of tape — one above and one below the joint.",
+        "4. DO NOT tape directly over the joint itself.",
+        "5. Apply cold for 20 minutes to reduce swelling.",
+        "6. Recheck circulation in the fingertip after taping. If the finger becomes cold, blue, or numb, loosen the tape."
+      ],
+      "resources_standard": ["medical tape", "gauze padding", "cold pack"],
+      "resources_wilderness": ["duct tape or adhesive tape", "small cloth for padding", "cold water"],
+      "escalation_warning": "If the finger is severely angulated, an open fracture, or has lost circulation that does not return, evacuate. For outer finger joint injuries, evacuation may not be necessary if the person can manage the pain.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "upper_006",
+      "region": "upper_extremities",
+      "category": "injury",
+      "condition_name": "Shoulder Dislocation",
+      "treatment_steps": [
+        "1. Only attempt reduction if the shoulder came out during a low-force movement (reaching, throwing, rolling over) or the person has dislocated it before. After a hard fall or direct blow, assume a fracture: splint in the most comfortable position and evacuate.",
+        "2. Act quickly — the sooner a reduction is attempted, the easier it is. Encourage the person to relax.",
+        "3. Stimson technique (preferred): Position the person face-down across a firm surface (rock, log, table) with the injured arm hanging straight down.",
+        "4. Using a soft cloth, tie a weight of about 5 to 10 pounds to the dangling wrist (a stuff sack filled with rocks works well).",
+        "5. Help the person relax. Wait 20 to 30 minutes — gravity and the weight will slowly pull the shoulder back into place.",
+        "6. Alternative self-reduction: The person grips the wrist of the injured arm with the opposite hand and pulls the arm straight forward, away from the body.",
+        "7. Once the shoulder is back in place, immediately put the arm in a sling-and-swathe.",
+        "8. DO NOT fully bind the arm — the person may need to use it in an emergency.",
+        "9. If reduction fails (increasing pain, no movement), stop and splint in the most comfortable position."
+      ],
+      "resources_standard": ["sling and swathe material", "5-10 lb weight", "firm surface for Stimson technique"],
+      "resources_wilderness": ["stuff sack with rocks for weight", "rock or log for positioning", "clothing for sling"],
+      "escalation_warning": "If the shoulder cannot be reduced, or if this is a first-time dislocation, evacuate slowly. Stop the attempt immediately if pain increases dramatically.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "upper_007",
+      "region": "upper_extremities",
+      "category": "injury",
+      "condition_name": "Finger Dislocation",
+      "treatment_steps": [
+        "1. Work quickly but calmly. Encourage the person to relax the hand.",
+        "2. Keep the injured finger slightly bent (partially flexed).",
+        "3. With one hand, grip the end of the dislocated finger. With the other thumb, press gently against the dislocated joint.",
+        "4. Pull steadily on the fingertip while pushing the joint back into place with your thumb.",
+        "5. Stop if pain increases dramatically.",
+        "6. Once reduced, place a small gauze pad between the injured finger and a neighboring uninjured finger.",
+        "7. Buddy tape the injured finger to the neighbor — tape above and below the joint, not directly over it.",
+        "8. Apply cold for 20 minutes to reduce swelling."
+      ],
+      "resources_standard": ["gauze pad", "medical tape", "cold pack"],
+      "resources_wilderness": ["small cloth for padding", "duct tape or adhesive tape", "cold water"],
+      "escalation_warning": "If the joint cannot be put back into place, splint in the most comfortable position and evacuate slowly. Outer finger joint injuries may not require evacuation if manageable.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "upper_008",
+      "region": "upper_extremities",
+      "category": "injury",
+      "condition_name": "Amputation (Arm, Hand, or Finger)",
+      "treatment_steps": [
+        "1. Control bleeding immediately — apply direct pressure with sterile dressings. Use a tourniquet if bleeding is severe and cannot be controlled with pressure (see Severe Bleeding).",
+        "2. If the amputation is incomplete (part still attached), do NOT remove the remaining skin or tissue. Stabilize the part in position.",
+        "3. If the body part is completely severed and can be found:",
+        "4. Wrap the severed part in sterile gauze moistened with sterile saline or clean water.",
+        "5. Place the wrapped part in a plastic bag. Label the bag with the person's name, and the time and date.",
+        "6. Keep the bag cool by placing it in a larger bag or container with an ice-and-water slurry. Do NOT place directly on ice. Do NOT use dry ice.",
+        "7. Care for shock: keep the person calm, lying down, and protected from heat loss.",
+        "8. Bring the severed part with the person during evacuation."
+      ],
+      "resources_standard": ["sterile dressings", "tourniquet", "sterile saline", "plastic bags", "ice"],
+      "resources_wilderness": ["cleanest cloth available", "improvised tourniquet (3-inch wide soft band with windlass)", "plastic bag from camp supplies", "cold stream water for cooling"],
+      "escalation_warning": "This is a life-threatening emergency. Evacuate rapidly. Control bleeding as the first priority. Time matters for possible reattachment — the severed part must stay cool.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "upper_009",
+      "region": "upper_extremities",
+      "category": "injury",
+      "condition_name": "Angulated Fracture (Arm)",
+      "treatment_steps": [
+        "1. Check CSM beyond the fracture site — pulse, warmth, color, sensation, movement in the hand/fingers.",
+        "2. If the limb is severely deformed, the bones may be straightened through gentle in-line traction to reduce pain.",
+        "3. Pull with gentle, steady traction along the line of the bone. This relaxes the muscles and reduces pain.",
+        "4. Slowly and gently move the broken bone back toward normal alignment.",
+        "5. DO NOT use force. DO NOT continue if the person reports increasing pain.",
+        "6. Once aligned, splint the injury immediately to hold the position.",
+        "7. Recheck CSM after splinting.",
+        "8. For an open fracture (bone visible through skin): irrigate the wound, clean the bone ends without touching them, apply gentle traction to pull bone ends back under skin if care is more than 4 to 6 hours away, dress the wound, then splint."
+      ],
+      "resources_standard": ["rigid splint", "sterile dressings for open fractures", "irrigation syringe", "padding", "sling and swathe"],
+      "resources_wilderness": ["straight sticks for splint", "clean water for irrigation", "clean cloth for dressing", "clothing for sling"],
+      "escalation_warning": "All angulated and open fractures require evacuation rapidly. If CSM is lost beyond the fracture and does not return after realignment, this is a surgical emergency.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "upper_010",
+      "region": "upper_extremities",
+      "category": "injury",
+      "condition_name": "Manual Bone Setting (Field Reduction Technique)",
+      "treatment_steps": [
+        "1. Use this only when professional care is hours or days away and the deformity is severe enough to compromise circulation or makes splinting impossible. If care is reachable in under 4 hours, splint as-is and evacuate.",
+        "2. Have one person stabilize the bone above the break by holding firmly. The second person grasps the limb below the break.",
+        "3. Apply slow, steady, in-line traction — pull along the long axis of the bone. This relaxes the muscles that have spasmed around the broken ends.",
+        "4. Hold the traction for 30 to 60 seconds before attempting to realign. Patience here matters more than force.",
+        "5. While maintaining traction, slowly guide the broken end back toward its normal position. Use the uninjured side as a visual reference for what 'straight' looks like.",
+        "6. Stop immediately if the person screams, the pain spikes sharply, or you feel new grinding. These indicate you are causing damage.",
+        "7. Once the limb looks roughly straight, splint immediately to hold it. Do not release traction until the splint is in place.",
+        "8. Re-check sensation, color, warmth, and pulse below the break. If circulation is now restored where it was previously absent, the realignment is working.",
+        "9. Pad the splint generously. A swelling limb in a tight splint will lose circulation overnight."
+      ],
+      "resources_standard": ["rigid splint long enough to span both joints around the break", "padding", "wide bandages or strapping", "second responder for traction"],
+      "resources_wilderness": ["straight sticks of the right length", "spare clothing for padding", "torn cloth strips for ties"],
+      "escalation_warning": "If the bone end is dirty, the wound is open, or the skin tears during alignment, the fracture is now contaminated. Begin antibiotics if available and trained, and prioritize evacuation. Loss of pulse below the break that does not return after alignment is a surgical emergency — the person needs a hospital.",
+      "evacuation": "go_slow",
+      "wtnid_source": "WTNID 2010, p.98",
+      "illustrations": [
+        {
+          "file": "fracture_traction_setting.png",
+          "caption": "Two-person in-line traction with stabilization at the joint",
+          "step": 3
+        }
+      ]
+    }
+  ]
+}

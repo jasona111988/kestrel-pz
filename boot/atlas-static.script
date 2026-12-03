@@ -1,0 +1,14 @@
+# ATLAS boot static (Plymouth script theme). Frames: frames/static-NN.png
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+for (i = 0; i < 16; i++)
+  frames[i] = Image("static-" + i + ".png");
+sprite = Sprite();
+sprite.SetX(Window.GetX() + Window.GetWidth() / 2 - frames[0].GetWidth() / 2);
+sprite.SetY(Window.GetY() + Window.GetHeight() / 2 - frames[0].GetHeight() / 2);
+counter = 0;
+fun refresh() {
+  sprite.SetImage(frames[Math.Int(counter / 3) % 16]);
+  counter++;
+}
+Plymouth.SetRefreshFunction(refresh);

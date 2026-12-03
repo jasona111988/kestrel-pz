@@ -1,0 +1,20 @@
+[Unit]
+Description=ATLAS RADIOVISION (starts at power-on, no waiting for Wi-Fi)
+DefaultDependencies=no
+After=local-fs.target sysinit.target
+Wants=sysinit.target
+
+[Service]
+Type=simple
+User=atlasmini
+Group=atlasmini
+SupplementaryGroups=video input render audio dialout gpio plugdev
+WorkingDirectory=/home/atlasmini
+ExecStart=/home/atlasmini/atlas_start.sh
+# Closing the app (hold Back on the intro) shows the normal Pi console login
+ExecStopPost=+/bin/systemctl --no-block start getty@tty1.service
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

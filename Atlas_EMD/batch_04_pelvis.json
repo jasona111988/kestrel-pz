@@ -1,0 +1,140 @@
+{
+  "batch": 4,
+  "region": "pelvis",
+  "source_documents": [
+    "BSA Wilderness First Aid Curriculum and Doctrine Guidelines (680-008)",
+    "American Red Cross Wilderness and Remote First Aid Emergency Reference Guide",
+    "Where There Is No Doctor (Werner et al., Hesperian, 2010 ed.) — diagrams under CC BY-NC-SA 3.0; medical content paraphrased"
+  ],
+  "conditions": [
+    {
+      "condition_id": "pelvis_001",
+      "region": "pelvis",
+      "category": "injury",
+      "condition_name": "Pelvis or Hip Fracture",
+      "treatment_steps": [
+        "1. Do NOT attempt to move the person until a rigid litter (stretcher) is prepared.",
+        "2. Place wide conforming wraps around the pelvis to provide support and compression — a folded sheet, blanket, or wide clothing works well. Tie snugly but not so tight it increases pain.",
+        "3. Secure the person's legs comfortably together with padding between the knees and ankles.",
+        "4. Secure the person on a rigid litter before attempting any carry-out.",
+        "5. Watch closely for signs and symptoms of shock — internal bleeding is common with pelvic fractures. Signs include: increasing pulse, pale/cool/clammy skin, anxiety, confusion, decreasing consciousness.",
+        "6. Care for shock: keep the person calm, lying down, insulated from the ground, and protected from heat loss.",
+        "7. Give nothing by mouth if shock is suspected. If evacuation is significantly delayed and the person is alert with no signs of shock, small sips of water may be given.",
+        "8. Check circulation, sensation, and motion (CSM) in both feet before and after any movement — feel for pulse, check if toes are warm and have color, ask if the person can feel and wiggle toes."
+      ],
+      "resources_standard": ["rigid litter/stretcher", "wide wraps or sheet for pelvic binder", "padding", "triangular bandages or straps"],
+      "resources_wilderness": ["improvised stretcher from poles and tarps/jackets", "blanket or clothing for pelvic wrap", "sleeping pad for ground insulation"],
+      "escalation_warning": "This is a serious injury with high risk of internal bleeding. Evacuate rapidly. The person must be carried on a rigid litter. If signs of shock develop, this is life-threatening.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "pelvis_002",
+      "region": "pelvis",
+      "category": "illness",
+      "condition_name": "Emergency Childbirth",
+      "treatment_steps": [
+        "1. Stay calm. Talk with the woman to help her stay calm.",
+        "2. Control the scene so the woman has privacy.",
+        "3. Place layers of clean material (towels, blankets, clothing) under the woman.",
+        "4. Position her on her back with knees bent, feet flat, and legs spread wide apart.",
+        "5. Do NOT hold her knees together — this will not slow the birth and may complicate it or harm the baby.",
+        "6. Do NOT let her get up or leave to find a bathroom, even if she feels the urge.",
+        "7. Be patient. The woman delivers the baby — let it happen naturally.",
+        "8. Do NOT place your fingers in the vagina for any reason.",
+        "9. Do NOT pull on the baby.",
+        "10. Once the baby is delivered, keep the baby warm — skin-to-skin contact with the mother and covered with dry cloth or blanket.",
+        "11. When you can get help, provide: the woman's name, age, expected due date, how long she has been having labor pains, and whether this is her first child."
+      ],
+      "resources_standard": ["clean towels or blankets", "sterile gloves", "clean scissors or clamp for umbilical cord", "warm blanket for baby"],
+      "resources_wilderness": ["cleanest available clothing or fabric", "warm dry covering for baby"],
+      "escalation_warning": "Evacuate slowly if possible after delivery. Evacuate rapidly if there is heavy bleeding that does not stop, the baby is not breathing, the cord is wrapped around the baby's neck, or the baby has not delivered after prolonged labor.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "pelvis_005",
+      "region": "pelvis",
+      "category": "illness",
+      "condition_name": "Childbirth: After the Baby Is Born",
+      "treatment_steps": [
+        "1. As the head comes out, feel whether the cord is around the baby's neck. If it is, gently slip the loop over the baby's head. If it is too tight to slip off, let the birth continue and support the baby as it comes.",
+        "2. Once the baby is out, dry it quickly with a clean cloth and place it skin-to-skin on the mother's chest. Cover both of them. Wet babies lose heat very fast.",
+        "3. Wipe mucus from the baby's mouth and nose with a clean cloth if needed.",
+        "4. Most babies cry or breathe within 30 seconds. If not: rub the back firmly and flick the soles of the feet.",
+        "5. If the baby is still not breathing after about 1 minute: lay it on its back on a firm surface, tilt the head slightly back (not too far), cover the baby's nose and mouth with your mouth, and give 5 gentle breaths, just enough to see the chest rise. Then start infant CPR (see CPR).",
+        "6. The cord: there is no rush to cut it. Wait at least 1 to 3 minutes. If you will cut it, tie it tightly with clean string in two places, about 4 inches and 6 inches from the baby, and cut between the ties with a boiled or flame-cleaned blade. If you have no clean blade, leave it attached.",
+        "7. The afterbirth (placenta) usually comes out 5 to 30 minutes after the baby. DO NOT pull on the cord to get it out. Let the mother push when she feels the urge.",
+        "8. Keep the placenta in a bag or container. A medical provider will want to check that all of it came out.",
+        "9. After the placenta is out, firmly massage the mother's lower belly just below the navel. You should feel the womb as a hard ball, like a grapefruit. Keep massaging if it feels soft.",
+        "10. Put the baby to the breast as soon as possible. Breastfeeding helps the womb tighten and reduces bleeding.",
+        "11. Some bleeding is normal. Heavy bleeding, soaking more than 2 pads or cloths in an hour or more than about 2 cups in total, is an emergency: keep massaging the womb, keep the baby on the breast, raise her legs, and evacuate.",
+        "12. Give the mother plenty of fluids and keep both warm. Watch over the next few days for fever, foul-smelling discharge, or belly pain, which mean infection."
+      ],
+      "resources_standard": [
+        "clean towels",
+        "clean string or cord clamps",
+        "sterile blade or scissors",
+        "plastic bag for the placenta",
+        "pads or clean cloths",
+        "blanket"
+      ],
+      "resources_wilderness": [
+        "cleanest cloth available",
+        "boiled shoelaces or string",
+        "knife cleaned in flame or boiling water",
+        "any warm covering"
+      ],
+      "escalation_warning": "Evacuate rapidly if: the baby is not breathing normally, the mother is bleeding heavily, the placenta has not come out within 1 hour, or the mother develops fever, confusion, or signs of shock. Mother and baby should both be checked by a health care provider as soon as possible.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "pelvis_003",
+      "region": "pelvis",
+      "category": "injury",
+      "condition_name": "Femur (Thighbone) Fracture",
+      "treatment_steps": [
+        "1. Do NOT attempt to move the person until the leg is splinted.",
+        "2. Check circulation, sensation, and motion (CSM) in the foot — feel for pulse, check warmth and color, ask if the person can feel and wiggle toes.",
+        "3. If the leg is severely angulated, apply gentle in-line traction along the line of the bone to straighten it. Pull slowly and gently. Stop if pain increases dramatically.",
+        "4. Splint the injured leg using a rigid support that is long enough to immobilize the hip AND the ankle — the splint must extend from the armpit or waist to beyond the foot.",
+        "5. Pad behind the knee for comfort. Fill in any gaps between the leg and the splint with soft padding.",
+        "6. Secure the splint with multiple bandages or straps tied firmly but not so tight they cut off circulation.",
+        "7. Recheck CSM in the foot after splinting.",
+        "8. Watch for shock — a femur fracture can cause significant internal blood loss. Care for shock: keep the person calm, lying down, insulated, and protected from heat loss.",
+        "9. The person must be carried out on a litter."
+      ],
+      "resources_standard": ["long rigid splint (SAM splint, board, or trekking pole)", "padding", "triangular bandages or straps", "litter/stretcher"],
+      "resources_wilderness": ["straight branches or trekking poles for splint", "clothing or sleeping pad for padding", "strips of cloth or cord for ties", "improvised stretcher"],
+      "escalation_warning": "This is a serious injury. Evacuate rapidly. Significant internal blood loss can occur — monitor for shock. The person must be carried.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "pelvis_004",
+      "region": "pelvis",
+      "category": "illness",
+      "condition_name": "Urinary Tract Infection (UTI)",
+      "treatment_steps": [
+        "1. Recognize: burning or pain on urination, urinating much more often than usual but only small amounts each time, urgent feeling of needing to go, cloudy or strong-smelling urine, sometimes blood-tinged urine, low pelvic pressure or aching above the pubic bone.",
+        "2. Distinguish from kidney infection: side or back pain just under the ribs, high fever with chills and shaking, nausea or vomiting. Kidney infection is more serious.",
+        "3. Increase fluid intake significantly — aim for clear pale urine. Plain water is best. This flushes the bacteria.",
+        "4. Urinate frequently. Do not hold it.",
+        "5. Avoid coffee, alcohol, and very spicy foods which can irritate the bladder during recovery.",
+        "6. Practice good hygiene: women should wipe front to back; both sexes should wash the genital area with mild soap and water and keep dry.",
+        "7. If symptoms are mild and only urinary (not kidney), increased fluids alone may resolve it within a couple of days.",
+        "8. If symptoms persist beyond 48 hours, or worsen, or there is fever, antibiotics are needed. With training and the right antibiotic available, a short course of trimethoprim/sulfamethoxazole, ciprofloxacin, or nitrofurantoin can be used for an uncomplicated bladder infection. Pregnant women, men, and anyone with kidney pain need different antibiotic choices.",
+        "9. Continue plenty of fluids during and after antibiotic treatment."
+      ],
+      "resources_standard": ["plenty of clean drinking water", "soap", "antibiotics if trained and indicated"],
+      "resources_wilderness": ["any disinfected water (more than usual)", "any soap or clean cloth"],
+      "escalation_warning": "Side or back pain (the kidney area), high fever with chills, vomiting, or confusion mean kidney involvement or a blood-borne infection. UTI in a pregnant woman is also high-risk. Evacuate for proper antibiotic treatment.",
+      "evacuation": "not_required",
+      "wtnid_source": "WTNID 2010, p.234",
+      "illustrations": [
+        {
+          "file": "uti_pain_locations.png",
+          "caption": "Common pain locations: lower belly, mid-back, side flank for kidney involvement",
+          "step": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,503 @@
+{
+  "batch": 1,
+  "region": "head_and_neck",
+  "source_documents": [
+    "BSA Wilderness First Aid Curriculum and Doctrine Guidelines (680-008)",
+    "American Red Cross Wilderness and Remote First Aid Emergency Reference Guide",
+    "Where There Is No Doctor (Werner et al., Hesperian, 2010 ed.) — diagrams under CC BY-NC-SA 3.0; medical content paraphrased"
+  ],
+  "conditions": [
+    {
+      "condition_id": "head_neck_001",
+      "region": "head_and_neck",
+      "category": "injury",
+      "condition_name": "Scalp Wound",
+      "treatment_steps": [
+        "1. Put on disposable gloves.",
+        "2. Apply several dressings over the wound with your gloved hand.",
+        "3. Press gently — the skull may be fractured underneath.",
+        "4. If you feel a depression, spongy area, or bone fragments, DO NOT press directly on the wound. Use diffuse pressure around the edges instead.",
+        "5. For a bump with no open wound, apply a cold pack to reduce swelling.",
+        "6. Monitor for signs of brain injury: confusion, vomiting, unequal pupils, worsening headache."
+      ],
+      "resources_standard": ["disposable gloves", "sterile gauze dressings", "cold pack"],
+      "resources_wilderness": ["clean cloth or bandana", "cold stream water in bag or bottle"],
+      "escalation_warning": "If confusion, repeated vomiting, unequal pupils, or worsening headache develop, treat as serious brain injury. Evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "head_neck_002",
+      "region": "head_and_neck",
+      "category": "injury",
+      "condition_name": "Concussion (Mild Brain Injury)",
+      "treatment_steps": [
+        "1. Care for any scalp wounds — apply pressure with a bulky dressing if bleeding, or a cold pack for a bump.",
+        "2. Keep the person calm and at rest.",
+        "3. Monitor the person for 24 hours.",
+        "4. Awaken the person every 2 hours to check for signs of worsening: increasing confusion, repeated vomiting, seizures, one pupil larger than the other.",
+        "5. If the person is responsive and no signs of serious injury, test their balance: have them stand with eyes closed. Swaying or falling may indicate worsening brain injury.",
+        "6. If balance is normal and terrain is safe, the person may walk out with assistance."
+      ],
+      "resources_standard": ["sterile gauze dressings", "cold pack", "flashlight or penlight for pupil check"],
+      "resources_wilderness": ["clean cloth", "cold water bottle", "any light source"],
+      "escalation_warning": "If mental status worsens at any point (confusion, irritability, combativeness, loss of consciousness), treat as serious brain injury. Evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "head_neck_003",
+      "region": "head_and_neck",
+      "category": "injury",
+      "condition_name": "Serious Brain Injury / Skull Fracture",
+      "treatment_steps": [
+        "1. Assume the person also has a spinal injury. Keep their head and neck still — place your hands on both sides of the head to hold it in the position found.",
+        "2. DO NOT push on any depressed area of the skull.",
+        "3. Manage airway, breathing, and circulation (ABCDEs).",
+        "4. Keep the person calm and reassured.",
+        "5. If the person is unconscious, keep their airway open using the H.A.IN.E.S. recovery position (high arm in endangered spine) on their side.",
+        "6. If a rigid backboard is available, secure the person and elevate the head end 6 to 8 inches.",
+        "7. A cervical collar is optional. Holding the head still with your hands, or with padding or rolled clothing placed on both sides of the head, works as well. If you use a collar, it must not restrict breathing.",
+        "8. Do not give food or drink if consciousness is impaired.",
+        "9. The person must be carried out — do not allow them to walk."
+      ],
+      "resources_standard": ["cervical collar", "rigid backboard/litter", "sterile dressings"],
+      "resources_wilderness": ["rolled clothing or towels for improvised cervical collar", "foam sleeping pad", "improvised stretcher"],
+      "escalation_warning": "This is a life-threatening condition. Evacuate rapidly. Watch for: heart rate slowing then speeding up, erratic breathing, unequal pupils, seizures, deteriorating consciousness.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "head_neck_004",
+      "region": "head_and_neck",
+      "category": "injury",
+      "condition_name": "Eye Injury — Foreign Object",
+      "treatment_steps": [
+        "1. Tell the person not to rub their eyes. DO NOT touch the eyeball.",
+        "2. Have the person blink several times to see if the object clears on its own.",
+        "3. If visible on the lower eyelid, gently pull the lid down and try to remove the object with the corner of a sterile gauze pad. Do not touch the eyeball.",
+        "4. Gently flush the eye with clean water or saline solution.",
+        "5. If still not cleared, gently roll the upper eyelid back over a cotton swab and attempt removal with the corner of a sterile gauze pad.",
+        "6. If the object cannot be removed, cover the eye with a sterile eye pad or clean cloth and seek medical care."
+      ],
+      "resources_standard": ["sterile gauze pads", "saline solution or eye wash", "cotton swabs", "eye pad"],
+      "resources_wilderness": ["clean cloth", "clean water", "small twig wrapped in clean cloth as swab"],
+      "escalation_warning": "If the object cannot be removed, or if vision is affected after removal, the person needs medical evaluation. Evacuate slowly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "head_neck_005",
+      "region": "head_and_neck",
+      "category": "injury",
+      "condition_name": "Eye Injury — Chemical Burn",
+      "treatment_steps": [
+        "1. Immediately flush the affected eye with large amounts of clean water for at least 20 minutes.",
+        "2. Tilt the head so contaminated water runs away from the unaffected eye.",
+        "3. Remove contact lenses if present, during or after flushing.",
+        "4. DO NOT rub the eye.",
+        "5. After flushing, cover the eye loosely with a sterile dressing.",
+        "6. This injury must be examined by a health care provider."
+      ],
+      "resources_standard": ["large amounts of clean water or saline", "sterile dressings"],
+      "resources_wilderness": ["any clean water source — canteen, hydration bladder, stream"],
+      "escalation_warning": "All chemical eye burns require medical evaluation. Evacuate as soon as flushing is complete.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "head_neck_006",
+      "region": "head_and_neck",
+      "category": "injury",
+      "condition_name": "Eye Injury — Impaled Object",
+      "treatment_steps": [
+        "1. DO NOT attempt to remove the object.",
+        "2. Keep the person on their back.",
+        "3. Have someone hold the person's head still (manual stabilization).",
+        "4. Encircle the eye with a gauze dressing or soft sterile cloth — do not apply any pressure to the area.",
+        "5. Position bulky dressings (such as roller gauze) around the object to stabilize it.",
+        "6. Cover with a rigid shield (a paper cup works well). The shield must not touch the object. Do not use Styrofoam — particles can break off into the eye.",
+        "7. Bandage the shield and dressing in place with a self-adhering bandage, covering the injured eye to minimize movement.",
+        "8. Comfort and reassure the person. Do not leave them unattended."
+      ],
+      "resources_standard": ["sterile gauze", "roller bandage", "paper cup or rigid eye shield", "self-adhering bandage"],
+      "resources_wilderness": ["clean cloth strips", "paper cup or cut bottom of water bottle", "tape or strips of cloth"],
+      "escalation_warning": "This is a serious injury. Evacuate rapidly. Keep the person lying down and the head still during transport.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "head_neck_007",
+      "region": "head_and_neck",
+      "category": "environmental",
+      "condition_name": "Snow Blindness",
+      "treatment_steps": [
+        "1. Stop the burning — have the person wear sunglasses or cover their eyes.",
+        "2. Have the person remove contact lenses.",
+        "3. Rest the eyes — keep them closed or covered.",
+        "4. The person may take aspirin or ibuprofen for pain if they can swallow and have no known contraindications.",
+        "5. Improvise sunglasses if needed: cut narrow horizontal slits in cardboard, duct tape, or bark and tie around the head.",
+        "6. With help, the person may be able to walk out using improvised eye protection."
+      ],
+      "resources_standard": ["sunglasses", "aspirin or ibuprofen"],
+      "resources_wilderness": ["cardboard, duct tape, or bark for improvised slit-glasses", "cloth to cover eyes"],
+      "escalation_warning": "If vision does not begin to improve with rest and eye coverage, evacuate slowly for medical evaluation.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "head_neck_008",
+      "region": "head_and_neck",
+      "category": "illness",
+      "condition_name": "Nosebleed",
+      "treatment_steps": [
+        "1. Have the person sit up and lean slightly forward.",
+        "2. Pinch the soft part of the nose firmly with thumb and forefinger.",
+        "3. Hold for 10 minutes without releasing.",
+        "4. If still bleeding after 10 minutes, repeat the pinch for another 10 minutes.",
+        "5. If bleeding persists, pack the nostril with gauze soaked in antibiotic ointment or nasal decongestant spray.",
+        "6. Do not have the person tilt their head back — blood can drain into the throat and cause vomiting."
+      ],
+      "resources_standard": ["gauze", "antibiotic ointment", "nasal decongestant spray"],
+      "resources_wilderness": ["clean cloth strips for packing"],
+      "escalation_warning": "If bleeding cannot be controlled after repeated attempts and packing, evacuate. If associated with a head injury, treat as possible skull fracture.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "head_neck_009",
+      "region": "head_and_neck",
+      "category": "illness",
+      "condition_name": "Ear — Foreign Object",
+      "treatment_steps": [
+        "1. If the object is visible and easy to grasp, try removing it gently with tweezers.",
+        "2. If the object is small and loose, tilt the head with the affected ear down and gently pull the earlobe to straighten the canal. Shake gently.",
+        "3. If an insect is in the ear canal, put a few drops of warm oil (mineral oil, olive oil, or baby oil) into the ear to kill or float the insect out. Only do this if the eardrum is not burst (no blood or fluid draining from the ear, no sudden pain followed by relief).",
+        "4. Try rinsing the ear gently with warm water using a bulb syringe if available. Do NOT rinse if the eardrum may be burst, or if the object is a bean, seed, or other plant matter, because it swells when wet.",
+        "5. DO NOT try to dig out an object with a sharp instrument.",
+        "6. If the object cannot be removed, seek medical care."
+      ],
+      "resources_standard": ["tweezers", "warm oil (mineral, olive, or baby oil)", "bulb syringe"],
+      "resources_wilderness": ["cooking oil", "warm water"],
+      "escalation_warning": "If there is pain, bleeding, or discharge from the ear after removal attempts, or if the object cannot be removed, evacuate for medical care.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "head_neck_011",
+      "region": "head_and_neck",
+      "category": "injury",
+      "condition_name": "Mouth or Lip Injury",
+      "treatment_steps": [
+        "1. Make sure the person can breathe — blood or loose teeth can block the airway.",
+        "2. If bleeding from the mouth and no suspected head, neck, or spinal injury, seat the person with head tilted slightly forward so blood drains out.",
+        "3. If that position is not possible, place the person on their side in the recovery position to let blood drain.",
+        "4. For a lip wound: place a rolled dressing between the lip and the gum, and another dressing on the outer surface.",
+        "5. For tongue bleeding: apply a dressing and direct pressure.",
+        "6. Apply cold (ice wrapped in cloth) to lips or tongue to reduce swelling and ease pain."
+      ],
+      "resources_standard": ["sterile gauze dressings", "cold pack"],
+      "resources_wilderness": ["clean cloth", "cold water or snow wrapped in cloth"],
+      "escalation_warning": "If bleeding cannot be controlled or the person has difficulty breathing, evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "head_neck_012",
+      "region": "head_and_neck",
+      "category": "illness",
+      "condition_name": "Toothache",
+      "treatment_steps": [
+        "1. Rinse the mouth with warm water.",
+        "2. If a cavity is visible, apply a drop of clove oil (eugenol) into the cavity for pain relief.",
+        "3. Fill the cavity with a temporary dental filling material (zinc oxide and eugenol paste). If unavailable, soften wax, gum, or candle wax as a temporary plug.",
+        "4. The person may take ibuprofen or aspirin for pain if they can swallow and have no contraindications.",
+        "5. Avoid very hot, cold, or sweet food and drink on the affected side."
+      ],
+      "resources_standard": ["clove oil (eugenol)", "temporary dental filling material", "ibuprofen or aspirin"],
+      "resources_wilderness": ["clove oil from first aid kit", "softened candle wax or chewing gum as temporary filling"],
+      "escalation_warning": "If pain is severe and uncontrolled, or if fever and facial swelling develop, this may be a tooth infection. Evacuate.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "head_neck_013",
+      "region": "head_and_neck",
+      "category": "injury",
+      "condition_name": "Knocked-Out Tooth",
+      "treatment_steps": [
+        "1. Find the tooth. Handle it by the crown (the white part) only. Do not touch the root.",
+        "2. Baby teeth: DO NOT put a knocked-out baby tooth back in. It can damage the adult tooth growing underneath. Keep it in milk and see a dentist.",
+        "3. Adult teeth: if the tooth is dirty, gently rinse it with milk, saline, or briefly with clean water. Do not scrub it.",
+        "4. Adult teeth: try to press the tooth back into the socket. Have the person bite down gently on gauze to hold it in place.",
+        "5. If the tooth cannot be re-inserted, store it in (best first): milk, saline, or the person's own mouth between cheek and gum (only if they are alert and won't swallow it). Use plain water only if nothing else is available, because it damages the root.",
+        "6. Time is critical. The tooth has the best chance of survival if re-inserted within 30 minutes.",
+        "7. Get to a dentist or medical facility as soon as possible."
+      ],
+      "resources_standard": ["sterile gauze", "milk or Save-A-Tooth kit"],
+      "resources_wilderness": ["clean water", "person's own saliva for storage"],
+      "escalation_warning": "Evacuate promptly — the sooner the tooth is professionally treated, the better the chance of saving it.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "head_neck_015",
+      "region": "head_and_neck",
+      "category": "illness",
+      "condition_name": "Conjunctivitis (Pink Eye)",
+      "treatment_steps": [
+        "1. Recognize the signs: redness in one or both eyes, gritty or burning feeling, watering, yellow or greenish discharge that crusts the eyelids overnight. Vision is normal; pain is mild.",
+        "2. Wash the eyelids and around the eye with clean water several times a day, gently lifting any crust off with a wet cloth.",
+        "3. Wash hands before and after touching the eye. Conjunctivitis spreads on hands, towels, and pillowcases.",
+        "4. Do not share towels, washcloths, or pillows with anyone until the infection clears.",
+        "5. If antibiotic eye ointment is available and the person is trained to use it, place a small ribbon inside the lower eyelid 3 to 4 times a day for up to a week.",
+        "6. Avoid bandaging the eye shut — discharge needs to drain.",
+        "7. If only one eye is affected, take care not to spread it to the other eye when wiping."
+      ],
+      "resources_standard": ["clean water", "soap", "clean cloths", "antibiotic eye ointment if trained"],
+      "resources_wilderness": ["clean water", "clean cloth"],
+      "escalation_warning": "If pain becomes severe, vision is affected, the cornea looks cloudy, or the person is sensitive to light, this is not simple conjunctivitis. Evacuate for medical evaluation. Pink eye in a newborn is also a medical emergency.",
+      "evacuation": "not_required",
+      "wtnid_source": "WTNID 2010, p.219",
+      "illustrations": [
+        {
+          "file": "eye_ointment_application.png",
+          "caption": "Apply ointment inside the lower lid",
+          "step": 5
+        }
+      ]
+    },
+    {
+      "condition_id": "head_neck_016",
+      "region": "head_and_neck",
+      "category": "injury",
+      "condition_name": "Corneal Scrape or Ulcer",
+      "treatment_steps": [
+        "1. Suspect a corneal scrape if the person has severe pain, watering, light sensitivity, and feels something is in the eye after sand, dust, wind, or a branch contact — even after irrigating.",
+        "2. Inspect the eye carefully in good light. A scrape may look like a faint cloudy or grey area on the otherwise clear cornea (the dome over the colored iris).",
+        "3. Do NOT tape the eye shut or patch it tightly. Patching does not speed healing. Remove contact lenses and leave them out until healed, and never patch a contact lens wearer's eye. Sunglasses or a hat brim ease light sensitivity.",
+        "4. If antibiotic eye ointment is available and the person is trained, apply a thin ribbon inside the lower lid 3 times a day to prevent infection.",
+        "5. Do NOT let the person rub the eye.",
+        "6. Most scrapes heal in 1 to 2 days, and pain usually eases within a day.",
+        "7. If the cornea develops a visible white spot or pus appears behind the cornea, this is a corneal ulcer — a serious infection requiring urgent medical care."
+      ],
+      "resources_standard": ["sunglasses", "antibiotic eye ointment if trained"],
+      "resources_wilderness": ["brimmed hat or improvised slit-glasses", "clean cloth to wipe tears"],
+      "escalation_warning": "A white or cloudy spot on the cornea, pus visible behind the cornea, or severe pain that does not improve with rest indicates corneal ulcer or deep infection. Permanent vision loss is possible. Evacuate rapidly.",
+      "evacuation": "go_slow",
+      "wtnid_source": "WTNID 2010, p.224",
+      "illustrations": [
+        {
+          "file": "cornea_scrape_ulcer.png",
+          "caption": "Scrape or ulcer on the cornea",
+          "step": null
+        }
+      ]
+    },
+    {
+      "condition_id": "head_neck_017",
+      "region": "head_and_neck",
+      "category": "illness",
+      "condition_name": "Tooth Infection / Dental Abscess",
+      "treatment_steps": [
+        "1. Recognize the signs: throbbing tooth pain, facial swelling on the side of the bad tooth, fever, bad taste from pus draining into the mouth, tender jaw lymph nodes.",
+        "2. Rinse the mouth with warm salt water (about 1/2 teaspoon salt in a cup of warm water) several times a day.",
+        "3. Apply warm compresses to the outside of the cheek over the swollen area to encourage drainage.",
+        "4. Give a non-aspirin pain reliever (ibuprofen or acetaminophen). Do NOT place aspirin directly on the gum — it causes chemical burns.",
+        "5. If antibiotics are available and the person is trained to use them, begin them — abscesses spread rapidly into the face, neck, and bloodstream without antibiotic treatment.",
+        "6. Maintain hydration. Eat soft foods if chewing is painful.",
+        "7. The infected tooth will need to be drained or extracted at a dental facility. Pus may break through the gum on its own and partially drain — this is a temporary improvement, not a cure.",
+        "8. Watch for spread: swelling moving to the eye, under the jaw, or down the neck; difficulty breathing or swallowing."
+      ],
+      "resources_standard": ["salt", "warm water", "warm compress materials", "ibuprofen or acetaminophen", "antibiotics if trained"],
+      "resources_wilderness": ["salt from cooking supplies", "heated water and cloth", "any non-aspirin pain reliever from kit"],
+      "escalation_warning": "Spreading swelling toward the eye, under the jaw, or down the neck, plus difficulty breathing or swallowing, means the infection is reaching dangerous tissue planes. Evacuate immediately — this can be life-threatening.",
+      "evacuation": "go_fast",
+      "wtnid_source": "WTNID 2010, p.231",
+      "illustrations": [
+        {
+          "file": "tooth_abscess_face.png",
+          "caption": "Facial swelling from a tooth abscess",
+          "step": 1
+        }
+      ]
+    },
+    {
+      "condition_id": "head_neck_018",
+      "region": "head_and_neck",
+      "category": "illness",
+      "condition_name": "Cracked Sores at Mouth Corners",
+      "treatment_steps": [
+        "1. Recognize: painful red cracks or open sores at the corners of the mouth that do not heal. Often appear alongside pale skin, tiredness, or other signs of poor nutrition.",
+        "2. Common causes are vitamin deficiency (especially riboflavin/B2 and iron), drooling, or yeast.",
+        "3. Improve nutrition — beans, eggs, meat, dark leafy greens, whole grains. Even a small variety helps.",
+        "4. Keep the corners of the mouth dry. Apply a thin layer of petroleum jelly or wound gel to protect the cracks.",
+        "5. If the sores are clearly yeasty (white edges, itchy), an antifungal cream may help.",
+        "6. Sores from poor nutrition heal slowly even with treatment — recovery takes weeks, not days.",
+        "7. Drink plenty of water. Dehydration makes it worse."
+      ],
+      "resources_standard": ["petroleum jelly or wound gel", "antifungal cream if available", "vitamin-rich foods"],
+      "resources_wilderness": ["any clean fat or oil to coat the cracks", "varied food when available"],
+      "escalation_warning": "Mouth corner sores by themselves are minor. They are often a sign of bigger nutrition problems — pay attention to overall energy, weight, and skin condition. Persistent sores plus fatigue or weight loss in a survival situation should prompt evacuation when feasible.",
+      "evacuation": "not_required",
+      "wtnid_source": "WTNID 2010, p.232",
+      "illustrations": [
+        {
+          "file": "mouth_corner_sores.png",
+          "caption": "Sores or cracks at the corners of the mouth",
+          "step": null
+        }
+      ]
+    },
+    {
+      "condition_id": "head_neck_019",
+      "region": "head_and_neck",
+      "category": "illness",
+      "condition_name": "Oral Thrush (White Patches in the Mouth)",
+      "treatment_steps": [
+        "1. Recognize: creamy white patches inside the cheeks, on the tongue, or on the gums that do not wipe off easily — and if scraped, leave a raw red surface underneath. Mouth feels sore. Eating is uncomfortable.",
+        "2. Most common in newborns, very young children, very ill people, and after a course of strong antibiotics.",
+        "3. In adults: rinse the mouth several times a day with a teaspoon of baking soda dissolved in a cup of warm water.",
+        "4. If antifungal medicine is available and the person is trained (e.g., nystatin oral suspension, miconazole gel), use as directed.",
+        "5. Maintain hydration and good nutrition — thrush worsens when the body is weakened.",
+        "6. If the person is on antibiotics for another condition, weigh the benefits — sometimes the antibiotic is causing the thrush, but stopping it may worsen the underlying problem.",
+        "7. Keep the mouth clean. Soft toothbrush; do not share utensils or cups."
+      ],
+      "resources_standard": ["baking soda", "warm water", "antifungal mouth treatment if trained"],
+      "resources_wilderness": ["clean water", "salt or baking soda from supplies"],
+      "escalation_warning": "Thrush in an otherwise healthy adult is unusual — it can signal a weakened immune system. Severe thrush that prevents eating or drinking, or thrush with significant weight loss or persistent fever, requires medical evaluation.",
+      "evacuation": "not_required",
+      "wtnid_source": "WTNID 2010, p.232",
+      "illustrations": [
+        {
+          "file": "oral_thrush.png",
+          "caption": "White patches of oral thrush on the tongue",
+          "step": 1
+        }
+      ]
+    },
+    {
+      "condition_id": "head_neck_020",
+      "region": "head_and_neck",
+      "category": "illness",
+      "condition_name": "Ear Infection (incl. Swimmer's Ear)",
+      "treatment_steps": [
+        "1. Recognize the signs: ear pain that may be sharp or throbbing, hearing reduced on the affected side, possibly fever. In outer-ear infection, tugging the earlobe makes the pain worse and the canal may look swollen or have discharge.",
+        "2. For outer-ear infection (after swimming or water exposure): keep the ear dry. Place a few drops of a 50/50 mixture of white vinegar and clean water in the ear, twice a day. The acid environment discourages bacterial and fungal growth.",
+        "3. For middle-ear infection (no canal swelling, often after a cold): place the person with the painful ear up. A warm cloth held against the ear eases pain.",
+        "4. Give a non-aspirin pain reliever for pain and fever.",
+        "5. Do NOT pour anything into the ear canal if there is any chance the eardrum has burst (sudden severe pain followed by sudden relief, drainage of fluid or blood from the ear).",
+        "6. Do NOT push cotton swabs or other objects into the canal.",
+        "7. If antibiotic ear drops are available and the person is trained, use them for outer-ear infection. Oral antibiotics are usually needed for middle-ear infection that does not improve in 2 to 3 days.",
+        "8. Most outer-ear infections clear in 7 to 10 days. Middle-ear pain often improves in 1 to 2 days.",
+        "9. Prevention for swimmer's ear: after swimming or water exposure, put a few drops of the 50/50 vinegar and water mix in the ear, let it drain, then keep the ear dry. Only do this if the eardrum is not burst."
+      ],
+      "resources_standard": ["white vinegar", "clean water", "warm compress", "non-aspirin pain reliever", "antibiotic ear drops if trained"],
+      "resources_wilderness": ["any vinegar from food supplies", "clean water for dilution", "warm cloth"],
+      "escalation_warning": "Ear pain plus high fever, neck stiffness, severe headache, drainage that smells foul, swelling behind the ear (over the bone), facial weakness on the same side, or hearing loss that does not improve indicate dangerous spread. Evacuate rapidly.",
+      "evacuation": "go_slow",
+      "wtnid_source": "WTNID 2010, p.309",
+      "illustrations": [
+        {
+          "file": "ear_drop_application.png",
+          "caption": "Applying drops to the ear",
+          "step": 2
+        }
+      ]
+    },
+    {
+      "condition_id": "head_neck_021",
+      "region": "head_and_neck",
+      "category": "illness",
+      "condition_name": "Sore Throat / Tonsillitis",
+      "treatment_steps": [
+        "1. Recognize: throat pain made worse by swallowing, possibly fever, tender lumps in the front of the neck (lymph nodes). Look in the throat — the tonsils may be red, swollen, or coated with white or yellow patches.",
+        "2. Most sore throats are viral and clear in 5 to 7 days without antibiotics. White patches plus fever, especially in older children or young adults, may indicate strep — that benefits from antibiotic treatment.",
+        "3. Gargle with warm salt water (1/2 teaspoon salt per cup of warm water) several times a day.",
+        "4. Drink plenty of warm fluids. Honey in warm water soothes the throat (do NOT give honey to infants under 1 year).",
+        "5. Eat soft foods. Cold things like ice chips or popsicles can numb the throat.",
+        "6. Rest. Avoid smoke and dust which irritate the throat further.",
+        "7. Pain and fever are managed with ibuprofen or acetaminophen.",
+        "8. If antibiotics are available, the person is trained to use them, AND the throat shows white patches with fever and tender front-neck nodes (suggesting strep), a course of penicillin or amoxicillin is appropriate. Otherwise, do not use antibiotics."
+      ],
+      "resources_standard": ["salt", "warm water", "honey", "soft foods", "ibuprofen or acetaminophen", "antibiotics if trained and indicated"],
+      "resources_wilderness": ["salt", "heated water", "any non-aspirin pain reliever from kit"],
+      "escalation_warning": "Severe difficulty swallowing or breathing, drooling because the person can't swallow saliva, a muffled or 'hot potato' voice, swelling that bulges one side of the throat, or stiff neck plus fever can mean a deep infection or epiglottitis. Evacuate immediately.",
+      "evacuation": "go_slow",
+      "wtnid_source": "WTNID 2010, p.309",
+      "illustrations": [
+        {
+          "file": "throat_tonsils.png",
+          "caption": "Look for redness or white patches on the tonsils",
+          "step": 1
+        }
+      ]
+    },
+    {
+      "condition_id": "head_neck_022",
+      "region": "head_and_neck",
+      "category": "injury",
+      "condition_name": "Spinal Injury (Neck and Back)",
+      "treatment_steps": [
+        "1. Suspect a spine injury after: a fall from more than about standing height, a diving accident, a vehicle or bike crash, a heavy blow to the head or back, or any unconscious person found after an injury.",
+        "2. Hold the head still in the position you found it: kneel at the head, hands on both sides, without pulling. Tell the person not to move their head.",
+        "3. With an alert person, check all five of these. If ALL are true, a serious spine injury is unlikely and you can carefully let them move:",
+        "4. Check 1: Fully alert and sober, not confused, drunk, or drugged.",
+        "5. Check 2: No pain or tenderness when you press along the bones in the middle of the back of the neck and spine.",
+        "6. Check 3: Normal feeling in both hands and both feet: no numbness, tingling, or burning.",
+        "7. Check 4: Normal strength: they can squeeze both your hands and push both feet against your hands.",
+        "8. Check 5: No other painful injury (such as a broken leg) that could distract them from neck pain.",
+        "9. If ANY check fails, or you can't do them, protect the spine: keep the head in line with the body and don't let the person sit up or walk.",
+        "10. To turn the person (to clear the airway or move them onto a pad), use a log roll: one person holds the head and calls the count, two or three others roll the body as one unit.",
+        "11. Pad around the head and neck with rolled clothing or a sleeping pad to keep it from moving. A collar is optional and must not restrict breathing.",
+        "12. If they vomit, log roll them onto their side to keep the airway clear. Airway always comes first.",
+        "13. Wait for trained rescuers to move the person if possible. If you must carry them, keep the head, neck, and body in a straight line on a rigid litter."
+      ],
+      "resources_standard": [
+        "rigid litter or backboard",
+        "sleeping pad",
+        "rolled towels or blankets",
+        "cervical collar if available"
+      ],
+      "resources_wilderness": [
+        "rolled clothing",
+        "foam sleeping pad",
+        "improvised stretcher",
+        "tape or strips of cloth"
+      ],
+      "escalation_warning": "Numbness, tingling, weakness, or loss of movement in the arms or legs, or loss of bladder control, means a likely spinal cord injury. Evacuate rapidly with the spine protected. The person must be carried.",
+      "evacuation": "go_fast",
+      "illustrations": [
+        {
+          "file": "spine_check.png",
+          "caption": "Five checks before letting someone move",
+          "step": 3
+        }
+      ]
+    },
+    {
+      "condition_id": "head_neck_023",
+      "region": "head_and_neck",
+      "category": "injury",
+      "condition_name": "Blow to the Eye",
+      "treatment_steps": [
+        "1. Hold a cold pack wrapped in cloth gently against the area around the eye for 15 minutes at a time. DO NOT press on the eyeball itself.",
+        "2. Check vision in each eye: can they count your fingers, and read small print?",
+        "3. Look in good light. Blood pooling in the colored part of the eye (a red layer in front of the iris) is called a hyphema and is serious.",
+        "4. Other danger signs: double vision, pain moving the eye, a pupil that is not round, the eye sitting sunken or bulging, numbness of the cheek, or a cut on the eyeball.",
+        "5. If any danger sign is present, tape a rigid shield (a paper cup or cut bottle bottom) over the eye without pressure. Keep the person resting with the head raised at about 45 degrees.",
+        "6. Use acetaminophen for pain. Avoid aspirin and ibuprofen, which can increase bleeding inside the eye.",
+        "7. Tell the person not to blow their nose. With a broken eye socket, blowing can force air into the tissues.",
+        "8. A plain black eye with normal vision usually heals in 1 to 2 weeks."
+      ],
+      "resources_standard": [
+        "cold pack",
+        "paper cup or rigid eye shield",
+        "tape",
+        "acetaminophen"
+      ],
+      "resources_wilderness": [
+        "cold stream water in a bag",
+        "cut bottle bottom as shield",
+        "cloth strips"
+      ],
+      "escalation_warning": "Blood in front of the iris, any loss or blurring of vision, double vision, a misshapen pupil, or a cut to the eyeball needs urgent eye care to save the sight. Evacuate rapidly with the head raised.",
+      "evacuation": "go_slow",
+      "illustrations": [
+        {
+          "file": "eye_blow_check.png",
+          "caption": "Danger signs after a blow to the eye",
+          "step": 3
+        }
+      ]
+    }
+  ]
+}

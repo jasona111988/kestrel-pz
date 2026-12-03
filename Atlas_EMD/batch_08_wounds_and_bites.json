@@ -1,0 +1,557 @@
+{
+  "batch": 8,
+  "region": "wounds_and_bites",
+  "note": "This region is not anatomical — these conditions can occur anywhere on the body. On the device, this could be accessed as a top-level menu alongside the body diagram, or as a separate category within each anatomical region.",
+  "source_documents": [
+    "BSA Wilderness First Aid Curriculum and Doctrine Guidelines (680-008)",
+    "American Red Cross Wilderness and Remote First Aid Emergency Reference Guide",
+    "Where There Is No Doctor (Werner et al., Hesperian, 2010 ed.) — diagrams under CC BY-NC-SA 3.0; medical content paraphrased"
+  ],
+  "conditions": [
+    {
+      "condition_id": "wound_001",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Severe Bleeding",
+      "treatment_steps": [
+        "1. Put on disposable gloves if available.",
+        "2. Look for the source of bleeding — check inside bulky clothing and underneath the person.",
+        "3. Cover the wound with a sterile dressing and apply firm, direct pressure with your hand.",
+        "4. If no sterile dressing is available, grab anything absorbent and press it into the wound.",
+        "5. If bleeding is severe from a limb, neck, armpit, or groin wound, pack the wound (not chest or belly wounds): initially push your gloved fingers into the wound to apply pressure, then switch to packing tightly with absorbent material (gauze, cloth).",
+        "6. Maintain pressure. Do NOT remove dressings to check — add more on top if blood soaks through.",
+        "7. If direct pressure does not control the bleeding on a limb, apply a tourniquet (see Tourniquet Application).",
+        "8. Monitor for shock: keep the person calm, lying down, and protected from heat loss."
+      ],
+      "resources_standard": ["disposable gloves", "sterile dressings or gauze", "roller bandage"],
+      "resources_wilderness": ["any absorbent cloth", "gloves or plastic bag as hand barrier"],
+      "escalation_warning": "Arterial bleeding (spurting with each heartbeat) is life-threatening. If bleeding cannot be controlled with direct pressure, apply a tourniquet immediately. Evacuate rapidly.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "wound_002",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Tourniquet Application",
+      "treatment_steps": [
+        "1. Use a tourniquet ONLY when bleeding cannot be controlled by direct pressure, or when you cannot access the wound.",
+        "2. Use a commercial tourniquet (C-A-T or SOF-T) if available — follow manufacturer's instructions.",
+        "3. To improvise: use a band of soft material at least 1.5 to 2 inches wide. DO NOT use rope, wire, or narrow cord.",
+        "4. Place the tourniquet approximately 2 inches above the wound, but NOT over a joint.",
+        "5. Tie a short sturdy stick or rigid object into the band (this is the windlass).",
+        "6. Twist the windlass until bleeding stops — and no more.",
+        "7. Secure the windlass so it does not unwind.",
+        "8. Note the time the tourniquet was applied. Write it on the tourniquet, the person's forehead, or tape.",
+        "9. DO NOT cover the tourniquet with clothing.",
+        "10. DO NOT remove the tourniquet unless advised by a health care provider.",
+        "11. If a tourniquet does not stop the bleeding, tighten it further. If bleeding still continues, apply a second tourniquet just above the first. Do not loosen or remove the first one."
+      ],
+      "resources_standard": ["commercial tourniquet (C-A-T or SOF-T)", "marker or pen for recording time"],
+      "resources_wilderness": ["soft material band 1.5-2 inches wide (belt, bandana, torn clothing)", "short sturdy stick for windlass"],
+      "escalation_warning": "A tourniquet means life-threatening blood loss. Evacuate rapidly. It is better to keep a tourniquet on than to allow additional blood loss. Do not remove until professional medical care is reached.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "wound_003",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Laceration (Cut)",
+      "treatment_steps": [
+        "1. Control bleeding with direct pressure.",
+        "2. Wash your hands and put on gloves.",
+        "3. Wash the skin around the laceration with soap and water.",
+        "4. Irrigate the wound with at least 1 quart of clean water. Use an irrigation syringe if available — hold it 2 inches above the wound and push forcefully. If no syringe, use a water bottle with a pinhole in the cap or a squeezable water bottle.",
+        "5. DO NOT use hydrogen peroxide, rubbing alcohol, or tincture of iodine in the wound.",
+        "6. If the wound edges can be pulled together and the gap is less than 1/2 inch: close with wound closure strips or thin strips of tape. Apply one strip to each side, then use them as handles to pull edges together.",
+        "7. Apply a thin layer of wound gel.",
+        "8. Cover with a sterile dressing that extends at least 1/2 inch beyond the wound edges. Bandage in place.",
+        "9. Remove rings or jewelry near the wound before swelling occurs.",
+        "10. Change the dressing daily if possible. If evacuation is imminent (hours to a day), leave the dressing in place."
+      ],
+      "resources_standard": ["disposable gloves", "irrigation syringe", "clean water (at least 1 quart)", "wound closure strips or tape", "wound gel", "sterile dressings", "roller bandage"],
+      "resources_wilderness": ["clean water", "soap", "duct tape or thin strips of tape for closure", "clean cloth for dressing"],
+      "escalation_warning": "Evacuate slowly if the wound cannot be closed in the field. Evacuate rapidly if: the wound is heavily contaminated, opens a joint or body cavity, involves tendons or ligaments, is a deep face wound, involves impalement, or is from a crushing injury.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "wound_004",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Abrasion (Scrape)",
+      "treatment_steps": [
+        "1. If treated within 10 minutes: apply a thick layer of wound gel and cover with a sterile dressing, then bandage.",
+        "2. If treated after 10 minutes or the wound has debris (sand, pebbles, dirt):",
+        "3. Scrub the abrasion clean with a gauze pad or clean soft cloth and soap and water. This will be painful but is necessary.",
+        "4. Follow scrubbing with irrigation — flush with clean water.",
+        "5. Apply a thin layer of wound gel.",
+        "6. Cover with a sterile dressing and bandage.",
+        "7. Change the dressing daily. Watch for signs of infection."
+      ],
+      "resources_standard": ["wound gel or antibiotic ointment", "sterile gauze pads", "soap and water", "bandage"],
+      "resources_wilderness": ["soap and water", "clean cloth", "antibiotic ointment from first aid kit"],
+      "escalation_warning": "If signs of infection develop (increasing redness, warmth, swelling, pus, red streaks), treat as wound infection. Large abrasions that cannot be kept clean may need medical evaluation.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "wound_005",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Impaled Object",
+      "treatment_steps": [
+        "1. DO NOT remove the object unless it interferes with CPR or other urgent care.",
+        "2. Control severe bleeding by packing a bulky dressing around the object.",
+        "3. Apply gentle pressure around (not on) the object and immobilize it by bandaging around it.",
+        "4. If possible, reduce the size and weight of the object (e.g., cut a long stick shorter) without moving the embedded portion.",
+        "5. Small impaled objects in the skin (splinters) may be removed with tweezers.",
+        "6. For large or deeply impaled objects, stabilize and evacuate."
+      ],
+      "resources_standard": ["bulky dressings", "roller bandage", "tweezers for splinters"],
+      "resources_wilderness": ["clean cloth for padding around object", "strips of cloth or tape for securing"],
+      "escalation_warning": "Any significant impalement requires evacuation. Evacuate rapidly if the object is in the chest, abdomen, neck, or head, or if bleeding is severe.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "wound_006",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Avulsion (Skin Torn Away)",
+      "treatment_steps": [
+        "1. Control external bleeding with direct pressure.",
+        "2. NEVER remove the torn portion of skin or soft tissue — even if it is mostly detached.",
+        "3. Gently lay the skin flap back into its normal position if possible.",
+        "4. Care for it as an open wound: irrigate gently, apply wound gel, cover with a sterile dressing.",
+        "5. Stabilize the flap in place with dressings and bandaging.",
+        "6. Monitor for infection."
+      ],
+      "resources_standard": ["sterile dressings", "wound gel", "roller bandage", "clean water for irrigation"],
+      "resources_wilderness": ["clean cloth", "clean water", "tape or strips of cloth"],
+      "escalation_warning": "Evacuate slowly for medical evaluation. If bleeding is severe or the avulsion exposes deep tissue, evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "wound_007",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Burns (Thermal, Chemical, Electrical)",
+      "treatment_steps": [
+        "1. Remove the person from the burn source and immediate danger.",
+        "2. Stop the burning process within 30 seconds: remove heat source, smother flames, brush off dry chemicals then flood with water.",
+        "3. DO NOT try to remove tar, melted plastic, or other material stuck to the burn.",
+        "4. For electrical burns: turn off electricity FIRST. Check for cardiac and respiratory problems before treating burns.",
+        "5. Cool the burn with cold water for at least 20 minutes.",
+        "6. Leave burn blisters intact — DO NOT pop them.",
+        "7. Remove jewelry from the burned area before swelling.",
+        "8. Dress the burn with a thin layer of wound gel. If none available, leave the burn alone — the surface will form a protective covering.",
+        "9. Cover with a gauze pad or thin layer of roll gauze. DO NOT pack the burn in ice.",
+        "10. Elevate burned extremities to reduce swelling.",
+        "11. Keep the person well hydrated.",
+        "12. Have the person gently and regularly move burned areas to prevent stiffness.",
+        "13. If evacuation is delayed, re-dress twice daily: soak off old dressings with tepid water, rewash, apply fresh wound gel and clean covering. If evacuation is imminent, do not re-dress.",
+        "14. Assess burn severity: superficial (red, painful) — minor. Partial-thickness (blistering) — moderate. Full-thickness (painless, pale or charred) — severe.",
+        "15. Measure extent: person's palm including fingers = 1% of body surface area."
+      ],
+      "resources_standard": ["cold water", "wound gel", "sterile gauze", "roller bandage"],
+      "resources_wilderness": ["cold water from any source", "clean cloth for covering", "wound gel from first aid kit"],
+      "escalation_warning": "Evacuate rapidly if: trouble breathing, burn covers 10%+ of body, burn wraps around a limb/hand/foot, burns on face/neck/hands/feet/genitals, full-thickness burn over 5% of body, chemical/explosion/electrical burn, or the patient is a child under 5 or elderly over 60. Suspect airway burns if there are face/neck burns, soot in mouth/nose, singed facial hair, or a dry cough.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "wound_008",
+      "region": "wounds_and_bites",
+      "category": "illness",
+      "condition_name": "Wound Infection — Mild",
+      "treatment_steps": [
+        "1. Recognize the signs: pain, redness, and swelling at the wound site, with a small amount of light-colored pus.",
+        "2. Re-clean the wound with soap and water.",
+        "3. Re-dress the wound with fresh wound gel and a clean dressing.",
+        "4. For large bruised areas, bites, or suspected poisoning sites: outline the affected area in pen and note the time. Check later to see if the area is growing.",
+        "5. Monitor closely for signs of worsening (see serious infection).",
+        "6. Act early if signs of serious infection appear."
+      ],
+      "resources_standard": ["soap and water", "wound gel or antibiotic ointment", "sterile dressings", "pen for marking wound borders"],
+      "resources_wilderness": ["soap and water", "antibiotic ointment from first aid kit", "clean cloth", "pen or marker"],
+      "escalation_warning": "If the infection does not improve within 12 hours of treatment, or if signs of serious infection develop (increasing pain, heat, foul pus, red streaks, fever), treat as serious and evacuate.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "wound_009",
+      "region": "wounds_and_bites",
+      "category": "illness",
+      "condition_name": "Wound Infection — Serious",
+      "treatment_steps": [
+        "1. Recognize the signs: increasing pain, redness, and swelling. Increasing heat at the site. Pus that increases in amount and grows darker or foul-smelling. Red streaks under the skin near the wound. Fever.",
+        "2. Re-clean the wound with water and apply wound gel.",
+        "3. Allow the wound to re-open and let it drain.",
+        "4. Soak the wound in water as hot as the person can tolerate.",
+        "5. Pack the wound with moist, sterile gauze to keep it draining.",
+        "6. Dress the surface of the wound with dry, sterile gauze.",
+        "7. Re-clean and repack the wound twice a day during an extended evacuation.",
+        "8. Monitor the wound closely.",
+        "9. If several people in the group develop skin boils or abscesses, this may be MRSA (a resistant staph infection). Stop sharing towels, razors, and gear, and have everyone affected seen by a health care provider. Evacuate rapidly anyone with fever or spreading redness."
+      ],
+      "resources_standard": ["clean water", "wound gel", "sterile gauze for packing", "dry sterile gauze for covering"],
+      "resources_wilderness": ["clean water heated for soaking", "cleanest available cloth for packing"],
+      "escalation_warning": "Evacuate rapidly if: the infection does not improve within 12 hours, it spreads to other body parts, red streaks appear, or fever develops. Several people with skin infections suggest MRSA; arrange medical evaluation for all of them.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "wound_010",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Venomous Snakebite",
+      "treatment_steps": [
+        "1. Move away from the snake. Keep the person physically and emotionally calm. Reassure them.",
+        "2. Remove rings, watches, and tight clothing from the bitten limb before it swells.",
+        "3. Gently wash the bite site.",
+        "4. Splint the bitten limb loosely to limit movement and keep it at about heart level.",
+        "5. DO NOT cut the wound. DO NOT apply ice, suction, a tourniquet, or electric shock.",
+        "6. Rattlesnakes, copperheads, and cottonmouths (pit vipers): DO NOT use a tight or pressure bandage. It can worsen tissue damage.",
+        "7. Coral snakes, and snakes outside the Americas such as cobras, kraits, and Australian snakes: wrap a firm elastic (pressure immobilization) bandage over the whole limb, starting at the bite. You should still be able to slip a finger under it.",
+        "8. Mark the edge of the swelling with a pen and note the time. Repeat every 15 to 30 minutes.",
+        "9. DO NOT allow the person to walk unless absolutely unavoidable.",
+        "10. Go for help. The person needs antivenom and professional medical care."
+      ],
+      "resources_standard": ["elastic bandage", "splint material", "soap and water"],
+      "resources_wilderness": ["elastic bandage or strips of cloth for pressure wrap", "sticks for splint"],
+      "escalation_warning": "Evacuate rapidly. Signs of moderate to severe envenomation include: swelling of the entire limb, nausea, vomiting, tingling, shock, or coma. The person should not walk — carry them if possible.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "wound_012",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Scorpion Sting or Spider Bite",
+      "treatment_steps": [
+        "1. Wash the wound with soap and water.",
+        "2. Apply wound gel.",
+        "3. Bandage the wound.",
+        "4. Apply a cold pack to the site to reduce pain and slow venom absorption.",
+        "5. If antivenin is available and the person is trained to administer it, give it.",
+        "6. Watch for signs of allergic reaction or anaphylaxis: difficulty breathing, swelling, hives, signs of shock.",
+        "7. If allergic reaction develops, treat with antihistamine. If anaphylaxis develops, use epinephrine (see Anaphylaxis)."
+      ],
+      "resources_standard": ["soap and water", "wound gel", "bandage", "cold pack", "antihistamine"],
+      "resources_wilderness": ["soap and water", "cold water or cold stream water", "antihistamine from first aid kit"],
+      "escalation_warning": "Evacuate rapidly if: a severe allergic reaction or anaphylaxis develops, or if the person was stung by a bark scorpion or bitten by a black widow or brown recluse. These can be life-threatening.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "wound_013",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Bee or Wasp Sting",
+      "treatment_steps": [
+        "1. Remove the stinger: scrape it away from the skin using a fingernail or the edge of a plastic card (credit card). If using tweezers, grasp the stinger itself — NOT the venom sac.",
+        "2. Note: wasps do not leave stingers behind.",
+        "3. Wash the site with soap and water.",
+        "4. Cover to keep the site clean.",
+        "5. Apply cold to the area to reduce swelling and pain.",
+        "6. Watch closely for signs of allergic reaction: hives, itching, swelling beyond the sting site, trouble breathing.",
+        "7. If an allergic reaction develops, give an oral antihistamine. If anaphylaxis develops, use epinephrine immediately (see Anaphylaxis)."
+      ],
+      "resources_standard": ["plastic card or fingernail for stinger removal", "soap and water", "cold pack", "antihistamine"],
+      "resources_wilderness": ["any flat edge for scraping stinger", "cold water", "antihistamine from first aid kit"],
+      "escalation_warning": "Most bee stings are not emergencies. However, if the person develops difficulty breathing, swelling of face/lips/tongue, widespread hives, or signs of shock, this is anaphylaxis — a life-threatening emergency requiring epinephrine and rapid evacuation.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "wound_014",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Tick Bite",
+      "treatment_steps": [
+        "1. Remove the tick immediately — the longer it is attached, the higher the risk of disease transmission.",
+        "2. Grasp the tick as close to the skin as possible with tweezers or gloved fingers, perpendicular to its long axis.",
+        "3. Pull outward slowly and steadily. Do not twist, jerk, or squeeze the tick's body.",
+        "4. Wash the bite area with soap and water.",
+        "5. Apply wound gel to prevent infection.",
+        "6. Wash your hands.",
+        "7. Save the tick in a sealed container if possible — it may help identify disease risk later.",
+        "8. If the tick was attached for longer than 48 to 72 hours, the person should see a health care provider upon returning home.",
+        "9. If flu-like symptoms develop within 2 weeks, see a health care provider.",
+        "10. Prevention: apply DEET 30% to skin and permethrin 0.5% to clothing and gear."
+      ],
+      "resources_standard": ["tweezers", "disposable gloves", "wound gel", "soap and water", "small container for tick"],
+      "resources_wilderness": ["tweezers from first aid kit", "soap and water"],
+      "escalation_warning": "Ticks carry over 8 diseases in the US including Lyme disease and Rocky Mountain spotted fever. If flu-like symptoms, rash (especially a bull's-eye pattern), joint pain, or fever develop within 2 weeks, evacuate for medical evaluation.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "wound_015",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Mosquito Bite",
+      "treatment_steps": [
+        "1. Apply topical over-the-counter anti-itch agents (hydrocortisone cream, calamine lotion, or antihistamine cream).",
+        "2. DO NOT scratch — scratching creates open wounds that can become infected.",
+        "3. Keep the bite clean.",
+        "4. Prevention: use DEET (20 to 30%) or picaridin on exposed skin, and wear permethrin-treated clothing and gear (a treatment lasts about 6 weeks or 6 washes). Together these greatly reduce bites.",
+        "5. Monitor for flu-like symptoms within 2 weeks — mosquitoes can transmit West Nile virus and other diseases."
+      ],
+      "resources_standard": ["hydrocortisone cream or calamine lotion", "DEET insect repellent", "permethrin for clothing"],
+      "resources_wilderness": ["anti-itch cream from first aid kit", "insect repellent"],
+      "escalation_warning": "If flu-like symptoms develop within 2 weeks of a mosquito bite, the person should see a health care provider for evaluation.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "wound_016",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Jellyfish Sting",
+      "treatment_steps": [
+        "1. Watch for signs of allergic reaction or anaphylaxis. If present, treat immediately (see Anaphylaxis).",
+        "2. For a jellyfish sting: irrigate the injured area with vinegar for at least 30 seconds. If no vinegar is available, use a baking soda slurry.",
+        "3. For a Portuguese man-of-war sting: flush with ocean water instead of vinegar.",
+        "4. When stinging stops, care for pain with hot water immersion — soak the area in non-scalding hot water until pain subsides.",
+        "5. Do NOT rub the area — this can spread stinging cells."
+      ],
+      "resources_standard": ["vinegar", "baking soda", "hot water"],
+      "resources_wilderness": ["vinegar from camp supplies", "warm water"],
+      "escalation_warning": "If signs of allergic reaction or anaphylaxis develop (difficulty breathing, widespread swelling, shock), treat as anaphylaxis and evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "wound_017",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Stingray Sting",
+      "treatment_steps": [
+        "1. Flush the wound with tap water or ocean water.",
+        "2. Immobilize the affected area.",
+        "3. Soak the area in non-scalding hot water until the pain goes away.",
+        "4. Clean and bandage the wound.",
+        "5. Watch for signs of infection."
+      ],
+      "resources_standard": ["hot water", "clean water for flushing", "bandage"],
+      "resources_wilderness": ["warm water", "clean cloth for bandaging"],
+      "escalation_warning": "If the wound is deep, bleeding is severe, or signs of allergic reaction develop, evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "wound_018",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Field Bandaging Technique",
+      "treatment_steps": [
+        "1. A bandage is for keeping a wound clean. A dirty bandage is worse than no bandage at all.",
+        "2. Wash hands before applying any dressing.",
+        "3. Use sterile gauze if available; if not, use the cleanest cloth at hand. Boiled and dried cloth is acceptable.",
+        "4. Cover the wound with the dressing first, then secure it with a wrapping bandage. The dressing should overlap the wound edges by at least half an inch.",
+        "5. Wrap from below the wound upward, overlapping each turn by half the width of the bandage.",
+        "6. Snug, but never tight enough to cut off blood flow. Check fingers or toes downstream — they should stay warm and pink and the person should be able to wiggle them.",
+        "7. Replace the dressing daily, or sooner if it becomes wet or soaked through.",
+        "8. If a bandage becomes wet through, remove it, wash the wound again, and apply a fresh one.",
+        "9. Watch the skin around the bandage for redness, swelling, or new pain — these can mean the bandage is too tight."
+      ],
+      "resources_standard": ["sterile gauze pads", "roller bandage or self-adherent wrap", "tape", "soap and water"],
+      "resources_wilderness": ["any clean cloth (boiled then dried if possible)", "torn shirt strips for wrapping"],
+      "escalation_warning": "If circulation downstream of the bandage is impaired (cold, blue, numb fingers/toes) loosen immediately. Bandages over a joint may need extra padding. Wounds that keep bleeding through repeated bandage changes need pressure dressing or evacuation.",
+      "evacuation": "not_required",
+      "wtnid_source": "WTNID 2010, p.87",
+      "illustrations": [
+        {
+          "file": "bandages_examples.png",
+          "caption": "Examples of bandages",
+          "step": null
+        }
+      ]
+    },
+    {
+      "condition_id": "wound_019",
+      "region": "wounds_and_bites",
+      "category": "illness",
+      "condition_name": "Wound Infection — Spreading (Lymphangitis / Cellulitis)",
+      "treatment_steps": [
+        "1. Recognize the signs: skin around the wound is hot, painful, tender, and swelling outward over hours. Pus may not yet be present.",
+        "2. Look for red streaks running away from the wound up the limb. Streaks toward the trunk mean the infection is spreading through lymph channels.",
+        "3. Feel for tender lumps in the nearest lymph node groups: armpit (for arm wounds), groin (for leg wounds), or neck (for face/scalp wounds). Tender swelling there confirms spread.",
+        "4. Mark the outer edge of the redness on the skin with a pen or marker, and write the time. Re-check every 1–2 hours; expansion of the line means the infection is winning.",
+        "5. Rest and elevate the limb above heart level if possible.",
+        "6. Apply hot, moist compresses to the area for 20 minutes, four times a day.",
+        "7. If antibiotics are available and the user is trained, begin them — do not delay. Spreading wound infection without antibiotics can become life-threatening within a day.",
+        "8. Drink fluids. Watch for fever, chills, rapid heartbeat, or confusion — these mean blood-borne infection.",
+        "9. Re-check the marked border every hour. If it keeps growing, evacuate without further delay."
+      ],
+      "resources_standard": ["antibiotics from first aid kit (if trained to use)", "marker for outlining redness", "hot compress materials", "fever thermometer"],
+      "resources_wilderness": ["heated water and cloth for compress", "marker, charcoal, or pen for outlining"],
+      "escalation_warning": "Red streaks toward the trunk, fever, or rapidly expanding redness are markers of systemic infection. Evacuate rapidly. Without treatment this can progress to sepsis.",
+      "evacuation": "go_fast",
+      "wtnid_source": "WTNID 2010, pp.88, 212",
+      "illustrations": [
+        {
+          "file": "wound_infection_lymph_spread.png",
+          "caption": "Swollen lymph nodes signal infection spreading through the body",
+          "step": 3
+        }
+      ]
+    },
+    {
+      "condition_id": "wound_020",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Deep Penetrating Wound (Bullet, Knife, Puncture)",
+      "treatment_steps": [
+        "1. Treat any major bleeding first with direct pressure, packing, or a tourniquet as appropriate (see Severe Bleeding).",
+        "2. Do NOT probe the wound or force water under high pressure into a deep puncture. (Packing a bleeding limb wound to stop severe bleeding is different. See Severe Bleeding.)",
+        "3. Wash gently around the entry point with soap and clean water. Do not scrub the wound itself.",
+        "4. If the wound is in a limb, look for an exit wound on the opposite side. Both must be dressed.",
+        "5. Cover with a sterile dressing. Bandage firmly, but allow some swelling room.",
+        "6. Splint the limb in a position of function — slightly bent, well padded — to limit movement. Movement increases bleeding and tissue damage.",
+        "7. Keep the limb elevated.",
+        "8. Penetrating wounds carry a very high tetanus risk. Ask about the person's tetanus shots. If their last booster was more than 5 years ago, they need a booster. If they never completed the vaccine series, or no one knows, they need a booster AND tetanus immune globulin (see Tetanus Recognition).",
+        "9. Begin antibiotics if available and the user is trained — penetrating wounds are deep, contaminated, and almost certain to become infected.",
+        "10. Evacuate. Even a small-caliber wound can cause major internal damage. Do not assume a clean-looking entry means a minor injury."
+      ],
+      "resources_standard": ["sterile dressings", "splinting material", "antibiotics (if trained)", "tourniquet"],
+      "resources_wilderness": ["clean cloth for dressing", "sticks and padding for splint", "tape or torn cloth strips"],
+      "escalation_warning": "All deep penetrating wounds need surgical evaluation. Wounds to the chest, abdomen, neck, head, groin, or that cross a joint are emergencies — evacuate rapidly. Watch for shock signs: pale, clammy, weak rapid pulse, drop in alertness.",
+      "evacuation": "go_fast",
+      "wtnid_source": "WTNID 2010, p.90",
+      "illustrations": [
+        {
+          "file": "deep_wound_leg.png",
+          "caption": "Penetrating wound to a limb — locate entry and exit",
+          "step": null
+        }
+      ]
+    },
+    {
+      "condition_id": "wound_021",
+      "region": "wounds_and_bites",
+      "category": "illness",
+      "condition_name": "Tetanus — Recognition and Field Care",
+      "treatment_steps": [
+        "1. Tetanus is caused by germs in soil, animal feces, and rust that enter the body through deep, dirty wounds. Highest-risk wounds are puncture wounds, animal bites, splinters, gunshot wounds, and any wound contaminated by dirt or feces.",
+        "2. Early signs typically appear 3–21 days after the wound: difficulty swallowing or opening the jaw fully (lockjaw), restlessness, irritability, muscle stiffness in the neck and back, and headache.",
+        "3. Later signs: full muscle spasms triggered by light, noise, or touch. The face may pull into a fixed grin (risus sardonicus). The back arches.",
+        "4. Tetanus is fatal in the field if untreated. The only effective response is rapid evacuation to a facility with tetanus immune globulin, antibiotics, sedatives, and breathing support.",
+        "5. While arranging evacuation: place the person in a quiet, dim, undisturbed location. Limit handling. Loud sounds and bright light can trigger spasms.",
+        "6. Do NOT give food or water by mouth if swallowing is impaired — aspiration is a serious risk.",
+        "7. Keep the airway open. Be ready to clear the mouth between spasms.",
+        "8. Prevention is the only reliable defense: clean every dirty or deep wound thoroughly at the time it happens, and ensure tetanus vaccination is current (booster every 10 years, every 5 for high-risk wounds)."
+      ],
+      "resources_standard": ["dim, quiet shelter", "antibiotics if trained", "evacuation plan"],
+      "resources_wilderness": ["any quiet sheltered location away from disturbance"],
+      "escalation_warning": "Tetanus is a life-threatening medical emergency. Field treatment alone is inadequate — the person needs hospital care. Evacuate immediately on suspicion. Mortality without treatment is high.",
+      "evacuation": "go_fast",
+      "wtnid_source": "WTNID 2010, p.182",
+      "illustrations": [
+        {
+          "file": "tetanus_high_risk_wounds.png",
+          "caption": "Wounds most likely to cause tetanus: animal bites, gunshot/knife wounds, dirty needle punctures, barbed-wire injuries, splinters",
+          "step": 1
+        }
+      ]
+    },
+    {
+      "condition_id": "wound_022",
+      "region": "wounds_and_bites",
+      "category": "illness",
+      "condition_name": "Animal Bite and Rabies Exposure",
+      "treatment_steps": [
+        "1. If the wound is bleeding seriously, control bleeding first with direct pressure, then wash it as below.",
+        "2. Rabies passes from infected animal saliva into a wound. Highest risk: bats, dogs, raccoons, skunks, foxes, coyotes. Rodents (rats, mice, squirrels) are very low risk.",
+        "3. Suspect rabies if the animal acted abnormally — unusually aggressive, unusually tame, staggering, drooling, paralyzed, or attacked without provocation. A bat found in a sleeping area is considered an exposure even without a visible bite.",
+        "4. Wash the wound IMMEDIATELY and aggressively. Scrub with soap under running water for at least 15 minutes. This single step removes most of the virus and is the most important field action.",
+        "5. After scrubbing, irrigate with clean water or, if available, dilute povidone-iodine or alcohol.",
+        "6. Do NOT close the wound with sutures, tape, or wound-closure strips. Leave it open to drain.",
+        "7. Cover with a clean dressing.",
+        "8. Note the animal's appearance, behavior, and location in writing. If the animal can be safely confined or killed without damaging the head, it can be tested. Do not pursue a wild animal at risk to yourself.",
+        "9. Begin evacuation. Post-exposure prophylaxis (rabies immune globulin and a vaccine series) must be started as soon as possible — ideally within 24 hours but the sooner the better.",
+        "10. Once symptoms of rabies appear in a human (anxiety, fear of water, paralysis), the disease is virtually always fatal. Do not delay seeking treatment.",
+        "11. All animal bites should be checked by a health care provider for infection and tetanus, even when rabies is unlikely. Watch for redness, swelling, or pus."
+      ],
+      "resources_standard": ["soap and running water (large amount)", "povidone-iodine or alcohol", "clean dressing", "evacuation plan"],
+      "resources_wilderness": ["soap", "as much clean water as possible — at least 1 liter for a 15-minute scrub"],
+      "escalation_warning": "Any bite or saliva exposure from a possibly-rabid animal is a medical emergency requiring post-exposure prophylaxis. Untreated rabies is essentially 100% fatal. Evacuate rapidly — treatment effectiveness drops the longer the delay.",
+      "evacuation": "go_fast",
+      "wtnid_source": "WTNID 2010, p.181",
+      "illustrations": [
+        {"file": "rabies_animal_signs.png", "caption": "Animal showing signs of rabies — stiff posture, aggression, drooling", "step": 3}
+      ]
+    },
+    {
+      "condition_id": "wound_023",
+      "region": "wounds_and_bites",
+      "category": "illness",
+      "condition_name": "Boil or Skin Abscess",
+      "treatment_steps": [
+        "1. A boil is a collection of pus under the skin, typically at a hair follicle. It starts as a tender red lump that grows over several days and may come to a head.",
+        "2. Apply hot, moist compresses (cloth soaked in water as hot as the person can tolerate) for 20 minutes, four times a day. This is the main treatment — heat brings the boil to a head.",
+        "3. Do NOT try to lance the boil before it has come to a head. Squeezing or cutting too early drives the infection deeper into the skin.",
+        "4. Once a clear yellow or white head has formed and the surrounding skin has thinned, the boil is ready to drain. If it has not drained on its own and the person is in distress: clean the area with soap and water, then prick the very tip of the head with a needle sterilized in flame and cooled.",
+        "5. Allow it to drain on its own. Do not squeeze.",
+        "6. Cover with a clean dressing.",
+        "7. Keep the area clean. Change the dressing whenever it becomes wet with drainage.",
+        "8. If the boil is on the face above the lip, in the armpit, or in the groin — or if it is larger than a grape — DO NOT lance it in the field. These need medical care.",
+        "9. If multiple people in the group develop boils within a short period, this may indicate community spread of a resistant staph (MRSA). Stop sharing towels and razors, and seek medical evaluation for everyone affected."
+      ],
+      "resources_standard": ["hot compress cloth", "soap", "sterile needle (or clean needle held in flame)", "clean dressing"],
+      "resources_wilderness": ["heated water and cloth", "needle sterilized over flame and air-cooled", "clean cloth strips"],
+      "escalation_warning": "Boils on the central face (especially around the nose and upper lip) can spread infection toward the brain — never lance these in the field. Multiple boils plus fever, or a boil that keeps growing despite hot compresses for 3–4 days, requires antibiotics and medical evaluation. Possible MRSA cluster: evacuate.",
+      "evacuation": "go_slow",
+      "wtnid_source": "WTNID 2010, p.202"
+    },
+    {
+      "condition_id": "wound_024",
+      "region": "wounds_and_bites",
+      "category": "illness",
+      "condition_name": "Gangrene Recognition (Tissue Death)",
+      "treatment_steps": [
+        "1. Gangrene is dead tissue, usually following a deep wound, crush injury, severe burn, prolonged tourniquet, frostbite, or impaired blood flow. It can develop over hours (gas gangrene) to days (dry gangrene).",
+        "2. Recognize the signs: skin around the wound or extremity turns dusky red, then dark purple, then black. The area becomes cold and loses sensation. There may be a foul, sickly-sweet smell. Bubbles or crackling under the skin (gas gangrene) is a critical warning sign.",
+        "3. The person may have fever, rapid pulse, low blood pressure, and confusion as toxins enter the bloodstream.",
+        "4. Gas gangrene can kill within hours. Even dry gangrene becomes life-threatening within days.",
+        "5. There is no field treatment that reverses gangrene. The dead tissue must be surgically removed at a hospital, often along with the limb.",
+        "6. While arranging immediate evacuation: keep the person warm, lying down, and well hydrated.",
+        "7. Begin antibiotics if available and the user is trained.",
+        "8. Do NOT attempt to cut away the dead tissue yourself.",
+        "9. Do NOT apply heat to the affected area — it can speed bacterial growth.",
+        "10. Note the start time of dark color and any rapid changes; this information will help the receiving facility."
+      ],
+      "resources_standard": ["antibiotics if trained", "blanket for warmth", "fluids", "evacuation plan"],
+      "resources_wilderness": ["any insulation for warmth", "any clean drinking water"],
+      "escalation_warning": "Gangrene is a surgical emergency. Gas gangrene (with bubbles under the skin or crackling sounds) is fatal within hours without surgery — evacuate by the fastest available means. Foul smell from a wound, rapidly spreading discoloration, or fever in someone with a previous injury are all reasons for immediate evacuation.",
+      "evacuation": "go_fast",
+      "wtnid_source": "WTNID 2010, p.213",
+      "illustrations": [
+        {
+          "file": "gangrene_foot.png",
+          "caption": "Gangrenous tissue: dark, dying skin around an old wound",
+          "step": 2
+        }
+      ]
+    },
+    {
+      "condition_id": "wound_025",
+      "region": "wounds_and_bites",
+      "category": "injury",
+      "condition_name": "Crush Injury and Entrapment",
+      "treatment_steps": [
+        "1. Make sure the scene is safe. Unstable rubble, vehicles, or logs can shift and trap you too.",
+        "2. Control any severe bleeding first (see Severe Bleeding).",
+        "3. Check airway and breathing. Someone pinned at the chest may not be able to breathe: freeing the chest comes first.",
+        "4. If the person has been trapped for a short time (less than about 15 minutes), free them as quickly as you safely can.",
+        "5. If a limb has been crushed for a long time (an hour or more), releasing it can flood the body with toxins and cause dangerous heart rhythms (crush syndrome). Still free the person, but first:",
+        "6. - If they are alert and can swallow, give as much water or oral rehydration solution as they will drink before and during the release.",
+        "7. - Have a tourniquet ready to apply above the crushed area if heavy bleeding starts after release.",
+        "8. After release, lay the person down, treat for shock, and splint injured limbs. Do not elevate a crushed limb.",
+        "9. Keep giving fluids if they can drink. Watch urine: dark brown or cola-colored urine is a sign of crush syndrome.",
+        "10. Check circulation, sensation, and movement below the injury. A limb that becomes tight, swollen, and very painful may be developing compartment syndrome."
+      ],
+      "resources_standard": [
+        "tourniquet",
+        "oral rehydration solution or water",
+        "splints",
+        "blanket"
+      ],
+      "resources_wilderness": [
+        "any clean water",
+        "lever and cribbing (blocks) to lift weight",
+        "improvised splints"
+      ],
+      "escalation_warning": "Anyone trapped for more than 15 minutes, with a crushed chest, belly, or pelvis, dark urine, irregular pulse, or a swollen tight limb needs hospital care. Evacuate rapidly. Crush syndrome can be fatal hours after the person seems fine.",
+      "evacuation": "go_fast"
+    }
+  ]
+}

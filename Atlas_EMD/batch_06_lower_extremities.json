@@ -1,0 +1,216 @@
+{
+  "batch": 6,
+  "region": "lower_extremities",
+  "source_documents": [
+    "BSA Wilderness First Aid Curriculum and Doctrine Guidelines (680-008)",
+    "American Red Cross Wilderness and Remote First Aid Emergency Reference Guide",
+    "Where There Is No Doctor (Werner et al., Hesperian, 2010 ed.) — diagrams under CC BY-NC-SA 3.0; medical content paraphrased"
+  ],
+  "conditions": [
+    {
+      "condition_id": "lower_001",
+      "region": "lower_extremities",
+      "category": "injury",
+      "condition_name": "Sprain or Strain (Ankle, Knee, Leg)",
+      "treatment_steps": [
+        "1. Have the person stop using the injured part and rest.",
+        "2. Apply the RICE method:",
+        "3. R — Rest. Stop activity and avoid weight-bearing on the injured part.",
+        "4. I — Immobilize. Stabilize the joint with an elastic bandage or splint.",
+        "5. C — Cold. Apply a cold pack or ice-and-water in a bag wrapped in cloth for about 20 minutes. DO NOT place ice directly on skin.",
+        "6. E — Elevate. Raise the injured leg above heart level if possible.",
+        "7. After 20 minutes of cold, remove and let the area warm naturally for 10 to 15 minutes.",
+        "8. Have the person carefully test the joint with body weight. If movement causes pain, splint it.",
+        "9. For a knee injury: provide a walking splint that restricts knee movement without putting pressure on the kneecap. The person may be able to walk with this support.",
+        "10. Repeat RICE 3 to 4 times a day until pain and swelling subside."
+      ],
+      "resources_standard": ["cold pack or ice", "elastic bandage", "splint material", "padding"],
+      "resources_wilderness": ["cold stream water in bag or bottle", "cloth strips for wrapping", "sticks or trekking poles for splint"],
+      "escalation_warning": "If the person cannot bear weight at all, if there is obvious deformity, or if circulation is impaired below the injury (numbness, cold, blue toes), treat as a possible fracture. Evacuate slowly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "lower_002",
+      "region": "lower_extremities",
+      "category": "injury",
+      "condition_name": "Lower Leg Fracture (Tibia, Fibula, Ankle, Foot)",
+      "treatment_steps": [
+        "1. Check circulation, sensation, and motion (CSM) in the foot — feel for pulse, check warmth and color of toes, ask if the person can feel and wiggle toes.",
+        "2. Secure the injured part on a well-padded, rigid support that immobilizes the ankle and foot as well as the knee.",
+        "3. Pad behind the knee for comfort.",
+        "4. The foot should be positioned at 90 degrees to the leg if possible.",
+        "5. Fill in any gaps between the leg and splint with soft padding.",
+        "6. Secure the splint with multiple bandages or straps. Tie firmly but check that circulation is not cut off.",
+        "7. Recheck CSM in the foot after splinting. If toes become numb, cold, or blue, loosen the splint.",
+        "8. If the fracture is angulated (severely deformed), apply gentle in-line traction along the bone to straighten before splinting. Stop if pain increases.",
+        "9. The person will need to be carried or use crutches — do not allow weight-bearing on a fractured leg."
+      ],
+      "resources_standard": ["rigid splint (SAM splint or padded board)", "padding", "triangular bandages or straps"],
+      "resources_wilderness": ["straight branches or trekking poles for splint", "sleeping pad cut to shape or clothing for padding", "strips of cloth or cord for ties"],
+      "escalation_warning": "If this is an angulated or open fracture, evacuate rapidly. If CSM is lost in the foot and does not return after repositioning, evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "lower_003",
+      "region": "lower_extremities",
+      "category": "injury",
+      "condition_name": "Kneecap Dislocation",
+      "treatment_steps": [
+        "1. The kneecap has shifted to one side of the knee, usually outward. The knee will look obviously wrong.",
+        "2. Apply gentle traction to the leg to straighten it out. Slowly extend the leg — this alone may cause the kneecap to pop back into place.",
+        "3. If the kneecap does not return after straightening the leg, gently massage the thigh muscles to help them relax.",
+        "4. Use your hand to push the kneecap gently back toward its normal center position.",
+        "5. Once reduced, apply a splint that does NOT put pressure on the kneecap.",
+        "6. With the splint in place, the person may be able to walk.",
+        "7. Apply cold to reduce swelling.",
+        "8. Stop any reduction attempt if pain increases dramatically — splint in the most comfortable position instead."
+      ],
+      "resources_standard": ["splint material", "padding", "elastic bandage", "cold pack"],
+      "resources_wilderness": ["sticks or trekking poles for splint", "clothing for padding", "cold water"],
+      "escalation_warning": "If the kneecap cannot be reduced, or if this is a first-time dislocation, evacuate slowly. The person should be evaluated by a health care provider.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "lower_004",
+      "region": "lower_extremities",
+      "category": "injury",
+      "condition_name": "Toe Dislocation",
+      "treatment_steps": [
+        "1. Work quickly but calmly. Encourage the person to relax the foot.",
+        "2. Keep the injured toe slightly bent (partially flexed).",
+        "3. With one hand, grip the end of the dislocated toe. With the other thumb, press gently against the dislocated joint.",
+        "4. Pull steadily on the toe while pushing the joint back into place.",
+        "5. Stop if pain increases dramatically.",
+        "6. Once reduced, place a small gauze pad or cloth between the injured toe and a neighboring toe.",
+        "7. Buddy tape the injured toe to the neighbor — tape above and below the joint, not directly over it.",
+        "8. The person may be able to continue walking with a stiff-soled shoe."
+      ],
+      "resources_standard": ["gauze pad", "medical tape", "cold pack"],
+      "resources_wilderness": ["small cloth for padding", "duct tape", "cold water"],
+      "escalation_warning": "If the toe cannot be reduced, splint in the most comfortable position. Outer toe joint injuries may not require evacuation if the person can manage pain and walk.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "lower_005",
+      "region": "lower_extremities",
+      "category": "injury",
+      "condition_name": "Friction Blister",
+      "treatment_steps": [
+        "1. Clean around the blister site thoroughly with soap and water.",
+        "2. Sterilize the point of a needle or knife tip (flame, alcohol, or boiling water).",
+        "3. Open the blister wide enough to drain.",
+        "4. If possible, leave the roof (separated skin layer) of the blister intact — it protects the raw skin underneath and speeds healing.",
+        "5. If the roof has already been rubbed away, treat as an open wound: wash, apply wound gel, and dress.",
+        "6. Build a donut dressing: cut a hole in the center of a rounded piece of moleskin or similar material. Center the blister in the hole.",
+        "7. Fill the hole with wound gel or antibiotic ointment.",
+        "8. Cover the donut with another strip of moleskin or tape to hold it in place and prevent refilling.",
+        "9. If no moleskin is available, improvise with duct tape and gauze."
+      ],
+      "resources_standard": ["moleskin", "wound gel or antibiotic ointment", "needle", "tape", "soap and water"],
+      "resources_wilderness": ["duct tape", "gauze or clean cloth", "needle sterilized by flame", "soap"],
+      "escalation_warning": "If the blister shows signs of infection (increasing redness, warmth, swelling, pus, or red streaks), treat as a wound infection and monitor closely.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "lower_007",
+      "region": "lower_extremities",
+      "category": "environmental",
+      "condition_name": "Immersion Foot (Trench Foot)",
+      "treatment_steps": [
+        "1. Recognize the signs: swollen, cold, waxy feet with peeling skin, reduced sensitivity, and a wooden feeling. This occurs after 12+ hours of cold, wet conditions (as little as 3 hours if the person has had it before or has unhealthy feet).",
+        "2. Warm the feet slowly: dry them and let them warm at room or sleeping-bag temperature. DO NOT soak them in hot water, hold them near a fire or heater, or rub or massage them.",
+        "3. As the feet warm, they often become red, swollen, and very painful, with tingling, more sensitivity to cold, and sometimes blisters. This is expected.",
+        "4. Elevate the affected feet.",
+        "5. Clean and dry the feet thoroughly.",
+        "6. Give plenty of fluids to drink.",
+        "7. DO NOT allow the person to wear wet socks or shoes. Replace with dry footwear.",
+        "8. Obtain medical assistance as soon as possible — there is nerve and circulatory damage even though the tissue did not freeze."
+      ],
+      "resources_standard": ["warm water (102-105°F)", "clean dry socks and footwear", "fluids"],
+      "resources_wilderness": ["warm water from heated pot", "dry spare socks", "clean water to drink"],
+      "escalation_warning": "This condition involves nerve and circulatory damage. The person needs medical evaluation. Evacuate slowly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "lower_008",
+      "region": "lower_extremities",
+      "category": "injury",
+      "condition_name": "Angulated or Open Fracture (Leg)",
+      "treatment_steps": [
+        "1. Check CSM in the foot — pulse, warmth, color, sensation, movement in the toes.",
+        "2. For an angulated fracture: pull with gentle, steady traction along the line of the bone to straighten the limb. This relaxes muscles and reduces pain.",
+        "3. Move the bone slowly and gently back toward normal alignment. DO NOT use force. Stop immediately if pain increases.",
+        "4. Splint the injury once aligned.",
+        "5. For an open fracture (bone visible through skin):",
+        "6. Irrigate the wound with clean water using a syringe if available.",
+        "7. If bone ends protrude and medical care is more than 4 to 6 hours away: clean the wound and bone ends without touching them, apply gentle in-line traction to pull the bone ends back under the skin, dress the wound, then splint.",
+        "8. If medical care is less than 4 to 6 hours away: dress the wound around the bone ends, stabilize with padding, and splint as-is.",
+        "9. Recheck CSM after splinting. The person must be carried."
+      ],
+      "resources_standard": ["rigid splint", "sterile dressings", "irrigation syringe", "wound gel", "padding", "litter/stretcher"],
+      "resources_wilderness": ["straight branches or poles for splint", "clean water for irrigation", "clean cloth for dressings", "improvised stretcher"],
+      "escalation_warning": "All angulated and open fractures require rapid evacuation. High risk of infection with open fractures. If CSM is lost and does not return after realignment, this is a surgical emergency.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "lower_009",
+      "region": "lower_extremities",
+      "category": "injury",
+      "condition_name": "Carrying an Injured Person on an Improvised Stretcher",
+      "treatment_steps": [
+        "1. Before lifting: complete first-aid care. Bleeding controlled, fractures splinted, airway clear, person warm.",
+        "2. Build a stretcher: two strong poles 7 to 8 feet long, plus a blanket, jacket, or thick clothing. Roll the cloth around the poles to make a sling between them. A backpack with poles slid through the shoulder straps also works.",
+        "3. Place the stretcher next to the person on the side opposite their injury where possible.",
+        "4. Lift technique: at least 4 carriers — one at the head, two on the long sides, one at the feet. The head carrier counts and gives the lift command. Everyone lifts together, slowly and with straight backs.",
+        "5. The head must stay in line with the spine through the lift. If neck or back injury is suspected, a fifth person stabilizes the head with both hands and the lift becomes a coordinated 'log roll' onto the stretcher.",
+        "6. Before walking with the stretcher: confirm the person is centered, secured if possible (a jacket or strap across the chest), and the head is supported.",
+        "7. Carry with the feet leading on flat ground so the head carrier can see the path. On hills, keep the person's HEAD higher than the feet — carry head-first going uphill and feet-first going downhill.",
+        "8. Move slowly. Stop on rough ground, do not try to power through it.",
+        "9. Rotate carriers every 10 minutes if possible. Stretcher carrying is exhausting and a tired carrier drops a person.",
+        "10. Watch the person's face during travel. Note breathing, color, and consciousness. Stop and reassess if anything worsens."
+      ],
+      "resources_standard": ["commercial litter or backboard", "straps", "blanket"],
+      "resources_wilderness": ["two long sturdy poles", "blanket / coat / sleeping bag for the sling", "rope or strapping", "minimum 4 carriers"],
+      "escalation_warning": "If the person becomes unresponsive, breathing changes, or pulse weakens during carry, stop and reassess. A person with a suspected spine injury should not be carried unless absolutely necessary — wait for trained rescuers when possible.",
+      "evacuation": "go_slow",
+      "wtnid_source": "WTNID 2010, p.100",
+      "illustrations": [
+        {
+          "file": "moving_injured_stretcher.png",
+          "caption": "Coordinated lift onto a stretcher with multiple carriers",
+          "step": 4
+        }
+      ]
+    },
+    {
+      "condition_id": "lower_010",
+      "region": "lower_extremities",
+      "category": "illness",
+      "condition_name": "Bed Sores (Pressure Sores) — Prevention and Care",
+      "treatment_steps": [
+        "1. Bed sores form when steady pressure cuts off blood flow to skin over a bony point. They develop in hours on a person who cannot move. Most common spots: tailbone (sacrum), heels, hips, shoulder blades, elbows, back of the head.",
+        "2. The first sign is a patch of red skin that does not fade after the person is moved off it. If pressure continues, the skin breaks open into an ulcer that can deepen to bone within days.",
+        "3. Prevention is far easier than treatment. Reposition the person at least every 2 hours, day and night. Set an alarm if needed.",
+        "4. Cycle through positions: back, left side, right side, partial sit-up if the injury allows.",
+        "5. Use pillows, rolled blankets, or folded clothing to keep bony points from contacting the bed surface. Heels especially benefit from a rolled towel under the calf so they float free.",
+        "6. Keep the skin clean and dry. Wash with mild soap and water once or twice a day. Dry thoroughly, including skin folds. Wet skin breaks down much faster than dry skin.",
+        "7. Inspect every pressure point at every position change. Press a finger on red areas — if the skin does not blanch white, the tissue is already damaged and that spot needs rest.",
+        "8. Feed the person well. Protein, vitamin C, and zinc all help skin stay strong. Dehydration and undernutrition are major risk factors.",
+        "9. If a sore opens: clean gently with clean water, cover with a moist clean dressing, and KEEP ALL PRESSURE OFF THAT SPOT until it heals.",
+        "10. A deep open ulcer needs medical care. Without professional wound management, deep ulcers commonly become infected and reach bone."
+      ],
+      "resources_standard": ["pillows or padding", "soap and water", "clean dressings", "good nutrition", "alarm or watch for repositioning timing"],
+      "resources_wilderness": ["folded clothing or rolled spare gear for padding", "any clean water", "any clean cloth for dressings"],
+      "escalation_warning": "Foul smell from a pressure sore, blackened tissue around it, fever, or fast pulse mean infection has set in. Deep ulcers reaching fat or muscle layers are surgical emergencies. Multiple pressure sores in someone immobile signal that field care is failing — evacuate.",
+      "evacuation": "not_required",
+      "wtnid_source": "WTNID 2010, p.214",
+      "illustrations": [
+        {
+          "file": "bedsore_pressure_points.png",
+          "caption": "Pressure points develop where the body rests on a hard surface",
+          "step": 1
+        }
+      ]
+    }
+  ]
+}

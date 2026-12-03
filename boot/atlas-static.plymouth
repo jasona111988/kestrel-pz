@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=ATLAS static
+Description=Amber/green/BW CRT static until Atlas starts
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/atlas-static
+ScriptFile=/usr/share/plymouth/themes/atlas-static/atlas-static.script

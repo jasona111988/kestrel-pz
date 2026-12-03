@@ -1,0 +1,7 @@
+# Keep Unix line endings (files run on the Pi)
+* text=auto eol=lf
+*.png binary
+*.wav binary
+*.mp3 binary
+*.npz binary
+*.pkl binary

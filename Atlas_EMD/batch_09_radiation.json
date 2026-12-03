@@ -1,0 +1,686 @@
+{
+  "batch": 9,
+  "region": "radiation",
+  "note": "Radiation emergencies. Information here is for the period AFTER a nuclear detonation or radiological incident. The decision logic is driven by time and dose — not by where it hurts. This region covers the whole body because radiation affects the whole body.",
+  "source_documents": [
+    "CDC Radiation Emergencies (cdc.gov/nceh/radiation/emergencies) — public domain US Government",
+    "Radiation Emergency Medical Management — REMM (remm.hhs.gov) — public domain US Government",
+    "AFRRI Medical Management of Radiological Casualties — public domain US Government",
+    "FEMA Planning Guidance for Response to a Nuclear Detonation — public domain US Government"
+  ],
+  "conditions": [
+    {
+      "condition_id": "rad_001",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Immediately After a Nuclear Attack",
+      "treatment_steps": [
+        "1. If you SEE the flash, you are within range of the blast. The thermal pulse arrives at the speed of light; the blast wave follows seconds later. You have 5 to 30 seconds depending on distance.",
+        "2. Drop. Face down. Hands clasped over the back of your head and neck. Mouth open. Eyes shut and turned away from the flash. Stay flat until the blast wave passes and any debris stops falling.",
+        "3. Do NOT look at the flash or the rising fireball. Even brief direct viewing can cause permanent retinal injury at miles of distance. Flash blindness (temporary, minutes) is normal — recover in shadow.",
+        "4. After the wave passes (typically 30 to 90 seconds), get inside immediately. The clock for fallout is now running. You have roughly 15 minutes before fallout begins to deposit in significant amounts in surrounding areas.",
+        "5. Best shelter, in order: a large multi-story building (concrete or brick), the basement of any building, the middle of a single-story structure, a vehicle as last resort.",
+        "6. If you are already inside, move to the central interior of the lowest level. Put as much mass between you and the outside as possible. Walls, books, water tanks, dirt — all reduce dose.",
+        "7. Close all doors and windows. Turn off ventilation/HVAC that draws outside air.",
+        "8. Decontaminate before entering the inside of your shelter — see Decontamination.",
+        "9. Stay there. Do NOT try to drive away through the fallout cloud. Vehicles offer only minimal shielding; stopping and being inside a building is far safer.",
+        "10. Account for people: who is with you, who is missing, who is injured. Treat life-threatening trauma first (bleeding, airway, breathing). Radiation effects unfold over hours to weeks; bleeding is now."
+      ],
+      "resources_standard": ["any solid building or basement", "battery radio for civil defense broadcasts", "water and food stores", "first aid kit"],
+      "resources_wilderness": ["any structure denser than a tent", "ditch / culvert / cave as last resort if no structure within reach", "earth or snow piled over you adds shielding"],
+      "escalation_warning": "Trauma kills first. A massively injured person needs bleeding control before radiation matters. After trauma is stabilized, treat radiation as the next concern. If you have no shelter at all, move to denser terrain (deep ravine, cave, dense forest) and pile dirt or debris over yourself — every doubling of mass between you and the sky cuts dose roughly in half.",
+      "evacuation": "go_fast",
+      "illustrations": [
+        {
+          "file": "rad_shelter_quality.png",
+          "caption": "",
+          "step": 5
+        }
+      ]
+    },
+    {
+      "condition_id": "rad_002",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Decontamination — Removing External Fallout",
+      "treatment_steps": [
+        "1. The single most effective decontamination step is removing outer clothing. This alone removes about 90 percent of fallout particles trapped on the body.",
+        "2. Decontaminate OUTSIDE the shelter or in a vestibule / garage / mudroom. Do not bring contaminated clothing inside.",
+        "3. Cut clothing off rather than pulling it over the head. Scissors are ideal. If you must pull items off, do so slowly and away from your face. Hold your breath while clothing passes near your nose and mouth.",
+        "4. Place all removed clothing in a sealed bag (trash bag, dry sack). Move the bag at least 6 feet from the shelter, ideally outside.",
+        "5. Wash exposed skin with lukewarm water and mild soap. Hot water opens pores and may drive contamination into the skin. Cold water is fine if hot is unavailable.",
+        "6. Wash gently. Do NOT scrub, do NOT use abrasive cloth, do NOT shave. Broken skin lets contamination enter the body.",
+        "7. Wash hair LAST. Tip the head forward so runoff flows away from the face. Shampoo if you have it; soap is fine.",
+        "8. Do NOT use conditioner or body oils — they bind contamination to hair and skin.",
+        "9. If water is rationed: wash face, hands, and hair first. Wipe the rest of the body with a damp cloth and put the cloth in the contamination bag.",
+        "10. If you have NO water at all: brush off visible dust with a dry cloth, gently. This removes 50 percent or more of particulate. Better than nothing.",
+        "11. Dress in clean clothes if available. If not, the fact that you have washed and the contaminated outer layer is gone is a major reduction.",
+        "12. Pets and service animals: same procedure. Their fur traps contamination just like hair."
+      ],
+      "resources_standard": ["soap and shampoo", "lukewarm water", "trash bags or sealable bags for contaminated clothing", "scissors", "clean spare clothing"],
+      "resources_wilderness": ["any clean water (snow, stream — better than nothing)", "any cloth and soap from kit", "any bag that can be sealed"],
+      "escalation_warning": "Contaminated water for decon is FAR better than no decon. Use what you have. The only situation where contaminated water is worse than skipping decon is if it is hot enough to burn you or a known toxic chemical. If you suspect chemical contamination in addition to radiological (a common combined scenario), additional precautions apply — get to medical care.",
+      "evacuation": "not_required",
+      "illustrations": [
+        {
+          "file": "rad_decon_silhouette.png",
+          "caption": "",
+          "step": null
+        }
+      ]
+    },
+    {
+      "condition_id": "rad_003",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Acute Radiation Symptoms — Recognition and Dose Estimation",
+      "treatment_steps": [
+        "1. In the field with no dosimeter, the time from exposure to first vomiting is the best estimator of how much radiation a person received. Track this.",
+        "2. Caution: fear and stress also cause vomiting. Use vomiting time together with other signs (skin redness, diarrhea, confusion), and never as the only reason to stop caring for someone.",
+        "3. Vomiting more than 4 hours after exposure, or no vomiting: dose is likely below 2 Gray. Survivable. Symptoms generally resolve. Person needs supportive care and monitoring.",
+        "4. Vomiting 1 to 4 hours after exposure: dose is roughly 2 to 4 Gray. Bone marrow failure expected in 2 to 3 weeks. Survivable WITH hospital care. Without hospital care, mortality climbs to 50 percent or more.",
+        "5. Vomiting within 1 hour of exposure: dose is roughly 4 to 8 Gray. Bone marrow failure in days. Likely lethal without aggressive hospital care including transfusions and bone marrow growth factors. Even with care, mortality near 50 percent at the high end.",
+        "6. Vomiting within 30 minutes plus altered mental state, watery diarrhea, or skin redness: dose is likely above 8 Gray. Universally lethal without hospital care, and survival is rare even with the best available care. Time available is days, not weeks.",
+        "7. Other early signs: fatigue, headache, low-grade fever, mild redness of the skin (especially face), watery diarrhea at higher doses.",
+        "8. The illness has four phases. Knowing them helps avoid false reassurance:",
+        "9. Phase 1 — Prodrome (hours 0 to 48): vomiting, nausea, fatigue, mild fever. Severity matches the dose.",
+        "10. Phase 2 — Latent (day 1 to roughly day 21): the person LOOKS BETTER. This is deceptive. The bone marrow is dying silently. Do not interpret 'feeling better' as 'safe.'",
+        "11. Phase 3 — Manifest illness (typically week 2 to 4): infections, bleeding, fatigue, mouth sores, low-grade fever rising to spiking fevers. This is when most deaths occur.",
+        "12. Phase 4 — Recovery or death (week 4 onward in survivors): bone marrow regrows over weeks to months. Long-term cancer risk is elevated for life.",
+        "13. Document: time of exposure, location at exposure, time of first vomiting, severity of vomiting, any other symptoms, any KI taken. Take this record with the person to medical care."
+      ],
+      "resources_standard": ["watch or clock", "paper to record times and symptoms", "thermometer", "blood pressure cuff if available"],
+      "resources_wilderness": ["any timepiece — even sunrise count", "any way to write — pencil on the wall counts"],
+      "escalation_warning": "A person whose vomiting starts within 30 minutes and who has altered mental status has received a dose that is essentially unsurvivable in the field. Comfort care is the appropriate response: pain control, fluids, dignity, presence. This is brutal information but knowing it lets you allocate limited supplies and personnel to people who CAN be saved. Document the case and tell the medical team if you reach one.",
+      "evacuation": "go_fast",
+      "illustrations": [
+        {
+          "file": "rad_severity_bar.png",
+          "caption": "",
+          "step": null
+        }
+      ]
+    },
+    {
+      "condition_id": "rad_004",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Potassium Iodide (KI) — When and How to Use",
+      "treatment_steps": [
+        "1. KI does ONE thing: it floods the thyroid gland with non-radioactive iodine, blocking the thyroid from absorbing radioactive iodine-131. That's it.",
+        "2. KI does NOT protect against gamma radiation. It does NOT block fallout in general. It does NOT protect against cesium, strontium, plutonium, or any isotope that is not iodine. Taking KI without a radioiodine threat just stresses your thyroid.",
+        "3. When to take: only when authorities announce a release of radioactive iodine, or you have direct knowledge that fallout from a fission detonation is heading your way. KI is most effective if taken before exposure or within the first few hours after.",
+        "4. Effectiveness drops rapidly with delay: ~95 percent protection if taken before exposure, ~50 percent at 6 hours after, near zero by 24 hours.",
+        "5. Standard CDC dosing per 24 hours:",
+        "6. Adults 18 to 40 (including pregnant or breastfeeding women): 130 mg.",
+        "7. Adolescents 12 to 18: 65 mg. If they weigh over 150 pounds, take the adult 130 mg dose.",
+        "8. Children 3 to 12 years: 65 mg.",
+        "9. Children 1 month to 3 years: 32 mg.",
+        "10. Newborns under 1 month: 16 mg. Closely monitor thyroid function afterward — newborn thyroids are sensitive to iodine excess.",
+        "11. Adults over 40: take only if a thyroid dose above 5 Gray is expected. Older adults are at lower risk of radioiodine-induced thyroid cancer and KI side effects matter more.",
+        "12. One dose per 24-hour period. Take additional doses only if exposure continues — do not take repeatedly 'just in case.'",
+        "13. Do NOT take KI if: known iodine allergy, dermatitis herpetiformis, hypocomplementemic vasculitis. Severe reactions are rare but possible.",
+        "14. Side effects: stomach upset, rash, occasional headache. Excessive use injures the thyroid permanently.",
+        "15. Forms: tablets (130 mg or 65 mg) are the standard. Tablets can be crushed and mixed into a drink for children. Do NOT substitute Lugol's solution, iodine tincture, or iodized salt: the doses are different and some are poisonous if swallowed."
+      ],
+      "resources_standard": ["KI tablets (commonly 65 mg or 130 mg)", "water to swallow with", "knowledge of the person's weight and age"],
+      "resources_wilderness": ["KI tablets stored in your kit", "any water"],
+      "escalation_warning": "KI can give a false sense of complete protection. The greatest risk to most people is gamma radiation and overall fallout exposure, not radioiodine specifically. KI is a useful tool but is not a substitute for shelter, decontamination, and limiting time in contaminated areas. If KI is unavailable, the next best thyroid protection is to avoid drinking milk from local cows for several weeks (radioiodine concentrates in milk fast).",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "rad_005",
+      "region": "radiation",
+      "category": "injury",
+      "condition_name": "Radiation Burns from Fallout (Beta Burns)",
+      "treatment_steps": [
+        "1. Beta burns are skin injury caused by fallout particles in direct contact with skin, usually trapped in clothing, hair, or on damp skin. They are different from flash burns (heat) and from internal radiation effects.",
+        "2. The burn does not appear right away. Hours to days after exposure, affected skin reddens, then blisters, sometimes deepens to ulceration. Patterns often follow where clothing trapped fallout (collar lines, waistbands, sock tops).",
+        "3. Treatment overlap: decontamination first. Any remaining fallout still on the skin keeps causing damage. See Decontamination.",
+        "4. Once decontaminated, treat as a thermal burn of similar appearance:",
+        "5. Wash gently with cool water and mild soap. Pat dry — do not rub.",
+        "6. Cover with dry sterile non-stick gauze. Bandage loosely.",
+        "7. Do NOT apply butter, oils, or home remedies. A thin layer of plain wound gel under the dressing is fine.",
+        "8. As the burn heals, petroleum jelly or plain wound gel keeps the skin moist.",
+        "9. Pain control: acetaminophen or ibuprofen at the recommended adult or pediatric doses.",
+        "10. Watch for infection. With possible bone marrow damage from total-body radiation exposure, the person's immune defense may be impaired — even minor infection can become serious.",
+        "11. Beta burns heal slowly: weeks for superficial, months for deep. Some require skin grafts. Do not be surprised by slow progress.",
+        "12. Document the burn pattern. Photographs (paper sketch is fine) help medical teams later identify exposure source and extent."
+      ],
+      "resources_standard": ["soap and water", "non-stick sterile gauze", "tape or roller bandage", "ibuprofen / acetaminophen"],
+      "resources_wilderness": ["any clean water", "cleanest available cloth", "wound gel from kit"],
+      "escalation_warning": "Beta burns over a large area (> 20 percent body surface), beta burns combined with whole-body radiation symptoms (vomiting in the first hours), or beta burns plus other trauma significantly raise the risk of fatal infection. These need hospital care for proper wound management, antibiotics, and infection monitoring as bone marrow function is compromised.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "rad_006",
+      "region": "radiation",
+      "category": "injury",
+      "condition_name": "Flash Burns (Thermal Pulse from Detonation)",
+      "treatment_steps": [
+        "1. Flash burns occur in the moment of detonation from the immense thermal pulse. They strike any unprotected skin facing the blast. Clothing — even thin clothing — provides significant protection.",
+        "2. Severity scales with distance. Close in: full-thickness charring. At range: skin-deep redness like severe sunburn. The pattern often shows as a 'shadow' from clothing or any object that blocked the line of sight to the fireball.",
+        "3. Eye injuries from flash:",
+        "4. Flash blindness (temporary): the world goes white, then dim, vision returns over minutes to hours. No permanent damage. Rest the eyes in dim conditions.",
+        "5. Retinal burn (permanent): a dark spot in the visual field that does not fade. Usually central. Caused by direct viewing of the fireball. There is no field treatment. Cover the eyes loosely; protect from light. Long-term care is ophthalmology only.",
+        "6. If a SECOND detonation may follow, do NOT look — even with prior flash blindness, you can sustain new retinal injury.",
+        "7. Treating the skin burn:",
+        "8. Stop the burning. Move away from any continuing heat source.",
+        "9. Cool the burn with cool (not cold) running water for at least 20 minutes if water is available. Reduces depth of injury and pain.",
+        "10. Do NOT apply ice. Ice causes additional tissue damage to delicate burned skin.",
+        "11. Do NOT pop blisters. Intact blisters are a sterile dressing.",
+        "12. Cover with dry sterile gauze. Bandage loosely — burned tissue swells.",
+        "13. Pain control: acetaminophen or ibuprofen. Severe burns may need stronger pain relief at hospital.",
+        "14. For burns over 10 percent body surface, on the face, hands, feet, genitals, or wrapping a limb: this is a serious burn. Begin evacuation arrangements.",
+        "15. Combined injury — flash burns plus radiation exposure plus blast trauma — has dramatically worse outcomes than any of these alone. Triage accordingly."
+      ],
+      "resources_standard": ["clean cool water", "sterile non-stick dressings", "tape", "ibuprofen / acetaminophen"],
+      "resources_wilderness": ["any cool water", "cleanest available cloth", "shade for the eyes"],
+      "escalation_warning": "Burns over 10 percent body surface, full-thickness burns of any size, burns on the face / neck / hands / feet / genitals, or burns combined with significant radiation exposure are life-threatening. These require evacuation. Burn injury impairs the immune system; combined with bone marrow damage from radiation, infection risk is severe. Eye injuries from direct fireball view need ophthalmologic evaluation regardless of how they appear.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "rad_007",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Days to Weeks After Exposure — Timeline and Watchpoints",
+      "treatment_steps": [
+        "1. Radiation injury unfolds on a predictable timeline. Knowing what to watch for, and when, lets you act before deterioration becomes irreversible.",
+        "2. Hours 0 to 2: Prodromal vomiting begins in significant exposures. Earlier and harder = worse dose. See Acute Radiation Symptoms.",
+        "3. Hours 2 to 48: Prodrome continues. Severity scales with dose. Some skin redness possible at higher doses.",
+        "4. Days 1 to 3: Prodromal symptoms typically taper. Person begins to look better.",
+        "5. Days 3 to 14 — Latent phase: The person feels reasonably well. This is the deceptive window. Bone marrow cells, GI lining cells, and other rapidly dividing tissues are dying silently. Don't be fooled.",
+        "6. Day 5 to 7: White blood cell counts begin to drop noticeably. Lymphocyte count at 48 hours is the best early laboratory indicator (hospital measurement).",
+        "7. Day 10 to 30: Bone marrow at lowest function. Highest risk of infection. Watch daily for: temperature above 38°C, sudden weakness, mouth sores, bleeding gums, easy bruising, pinpoint red spots (petechiae), dark stools, blood in urine. Any of these means manifest illness has begun.",
+        "8. Day 14 to 21: Hair falls out in irradiated areas. Returns or doesn't depending on dose. Skin redness from earlier may darken or blister now (delayed cutaneous radiation injury).",
+        "9. Day 14 to 30: Infections begin if immune system is depressed. Without aggressive antibiotic and supportive care in hospital, sepsis is the leading cause of death at moderate dose levels.",
+        "10. Day 30 onward: Surviving stem cells in bone marrow regrow. White cell count begins to recover. The person is past the highest-mortality window.",
+        "11. Weeks to months: Skin injuries heal slowly. Strength returns. Long-term cancer risk is now elevated for life.",
+        "12. Daily monitoring during the latent and manifest phases:",
+        "13. Take temperature morning and evening.",
+        "14. Inspect mouth, gums, skin for new lesions, bruising, petechiae.",
+        "15. Note appetite, energy, mental clarity. Decline trend = manifest illness onset.",
+        "16. Document everything. A simple daily log saves lives when handed to a medical team."
+      ],
+      "resources_standard": ["thermometer", "log book and pen", "flashlight to inspect mouth and skin", "watch / clock"],
+      "resources_wilderness": ["even a hand against the forehead can detect fever trends", "any way to track days"],
+      "escalation_warning": "The latent phase is the most dangerous time for misjudgment. Someone who 'looks fine' a week after a serious exposure may already be days away from manifest illness. Plan medical evacuation BEFORE the marrow fails, not after — by the time fever and bleeding appear, the window to safely move them has often already closed. If you suspect dose above 2 Gray, evacuate during the latent phase.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "rad_008",
+      "region": "radiation",
+      "category": "illness",
+      "condition_name": "Hematopoietic Syndrome (Bone Marrow Failure)",
+      "treatment_steps": [
+        "1. The bone marrow is the most radiosensitive vital organ. Doses of 2 to 8 Gray progressively destroy the stem cells that produce white blood cells, platelets, and red blood cells. Without these, the body cannot fight infection, stop bleeding, or carry oxygen.",
+        "2. This is the principal cause of death in moderate radiation exposure (2 to 6 Gray). Treatment in hospital — transfusions, bone marrow growth factors (G-CSF / Neupogen), broad-spectrum antibiotics — can dramatically improve survival.",
+        "3. Recognition of manifest illness:",
+        "4. Fever above 38°C without obvious cause. Sometimes spiking fevers.",
+        "5. Easy bruising. Pinpoint red or purple spots on the skin (petechiae) — first usually on legs, ankles, or lower abdomen.",
+        "6. Bleeding gums. Nosebleeds that won't stop. Blood in urine, stool, or vomit.",
+        "7. Severe fatigue, paleness, breathlessness on minor exertion.",
+        "8. Mouth sores, sore throat, painful swallowing.",
+        "9. Onset is typically days 10 to 30 after exposure for moderate doses. Higher doses bring it forward to days 5 to 10.",
+        "10. Field care — minimize infection risk:",
+        "11. Strict hand hygiene before any contact with the person. Soap and water, alcohol gel.",
+        "12. Boil drinking water if at all in doubt about its source.",
+        "13. Cooked food only. Avoid raw fruit, raw vegetables, uncooked meat or seafood, unpasteurized dairy.",
+        "14. Isolate from anyone showing symptoms of cold, flu, or any infection.",
+        "15. Soft toothbrush only. Do NOT floss — gums bleed at the slightest provocation when platelets are low.",
+        "16. Avoid intramuscular injections, rectal exams, urinary catheters unless absolutely necessary — every break in the skin is an entry for infection.",
+        "17. Pad the bed and any rough surfaces. Bumps cause bruising and bleeding.",
+        "18. If fever appears: this is a medical emergency in this patient. Hospital antibiotics within hours can be the difference between life and death.",
+        "19. Hospital treatment, in order of importance: broad-spectrum IV antibiotics at first sign of fever; platelet transfusions for bleeding; G-CSF (filgrastim) to stimulate marrow recovery; red cell transfusions for severe anemia; antifungals and antivirals as needed; bone marrow transplant in selected cases at very high doses."
+      ],
+      "resources_standard": ["soap and water", "thermometer", "cooked-food-only meals", "soft toothbrush", "evacuation plan"],
+      "resources_wilderness": ["any way to maintain hand hygiene", "boiling for water", "isolating shelter area"],
+      "escalation_warning": "Fever in a person with possible bone marrow failure is an extreme emergency. Without hospital antibiotics, mortality can exceed 50 percent within days. Begin evacuation BEFORE fever — during the latent phase — if you have any reasonable means to do so. At doses above 6 Gray without bone marrow growth factor support and without transfusions, survival is unlikely regardless of supportive care.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "rad_009",
+      "region": "radiation",
+      "category": "illness",
+      "condition_name": "Gastrointestinal (GI) Syndrome",
+      "treatment_steps": [
+        "1. GI syndrome occurs at higher doses (typically above 6 Gray). The cells that line the intestines die faster than the body can replace them. Without that lining, the gut cannot absorb fluid and cannot keep gut bacteria out of the bloodstream.",
+        "2. Onset: days 4 to 10 after exposure. Earlier and more severe with higher dose.",
+        "3. Recognition:",
+        "4. Severe watery diarrhea, often many liters per day.",
+        "5. Sometimes bloody diarrhea as the gut wall further breaks down.",
+        "6. Persistent nausea and vomiting.",
+        "7. Severe abdominal pain and cramping.",
+        "8. Rapid dehydration: sunken eyes, dry mouth, weak rapid pulse, low blood pressure, weakness, confusion.",
+        "9. Fever (gut bacteria entering the bloodstream).",
+        "10. Field care — supportive only, while arranging fastest possible evacuation:",
+        "11. Aggressive oral rehydration. Salt-and-sugar oral rehydration solution (1 liter clean water + 6 level teaspoons sugar + half teaspoon salt). Sip continuously.",
+        "12. Anti-diarrheal medicines (loperamide / Imodium) may ease symptoms but do not treat the cause. Avoid them if there is fever or blood in the stool. Rehydration is the priority.",
+        "13. Pain control: acetaminophen. Avoid ibuprofen if dehydration is significant (kidney stress).",
+        "14. Soft foods: rice, banana, plain cooked potato — only if tolerated. Don't force it.",
+        "15. Strict cleanliness around the patient. Their stool is highly infectious to others if a contagious organism is involved.",
+        "16. Hospital care: IV fluids in large volume, IV broad-spectrum antibiotics, IV anti-emetics, total parenteral nutrition (TPN) when the gut cannot work, electrolyte replacement, specialized intensive care.",
+        "17. Survivability:",
+        "18. At 6 to 8 Gray with full hospital care, mortality from GI syndrome remains 50 percent or higher. The bone marrow failure that accompanies it is also lethal.",
+        "19. Above 8 Gray, GI syndrome is essentially uniformly fatal within 1 to 2 weeks regardless of care available."
+      ],
+      "resources_standard": ["oral rehydration solution materials (water, sugar, salt)", "soft foods", "acetaminophen", "evacuation plan", "isolation area"],
+      "resources_wilderness": ["any clean water", "any salt and sweetener for ORS", "any cooked starch when tolerated"],
+      "escalation_warning": "GI syndrome at the doses that cause it is at the edge or beyond what field or even hospital care can save. Recognize it for what it is: very high dose. Evacuation if achievable can buy a chance, but be honest with the person and their family about the situation. Comfort care — hydration, pain control, presence — is appropriate when survival is unlikely. Do not exhaust all your supplies on someone who will die anyway when others can be saved.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "rad_010",
+      "region": "radiation",
+      "category": "injury",
+      "condition_name": "Cutaneous Radiation Syndrome (Skin Radiation Injury)",
+      "treatment_steps": [
+        "1. The skin is exposed to radiation in nearly every significant external exposure. Beyond 'beta burns' from fallout particles in contact with skin (see that condition), the skin can also be injured by gamma and neutron radiation from a more distant source. Onset is delayed by days to weeks.",
+        "2. Severity by approximate skin dose:",
+        "3. 3 to 6 Gray: red patches (erythema), itching, mild swelling. Develops day 7 to 14. Resembles severe sunburn. Fades over weeks.",
+        "4. 6 to 10 Gray: deeper persistent redness, dry desquamation (skin flaking off in sheets). Day 14 to 21. Some hair loss in irradiated areas.",
+        "5. 10 to 15 Gray: wet desquamation — skin breaks down into oozing raw patches like a serious burn. Day 14 to 28.",
+        "6. 15 to 25 Gray: full-thickness skin loss, ulceration, very slow healing. May take months and require skin grafting.",
+        "7. Above 25 Gray: tissue death (necrosis). Surgical removal of dead tissue often required. Can cause loss of fingers, toes, ears.",
+        "8. Note the delayed timeline. Skin that looked fine for 7 to 14 days may suddenly turn red or blister.",
+        "9. Field care:",
+        "10. Keep affected skin clean and dry early on. Mild soap, gentle pat-drying, no scrubbing.",
+        "11. Avoid heat, sun, friction, harsh soaps, alcohol-based products.",
+        "12. Loose-fitting clothing. Cotton over the area; nothing rubbing.",
+        "13. Once breakdown begins (oozing or blistering), treat as a serious burn: non-stick sterile dressings, daily inspection, watch for infection.",
+        "14. Pain control: acetaminophen or ibuprofen. More severe radiation skin pain often needs prescription analgesics from a hospital.",
+        "15. Do NOT use topical steroids early — they delay the healing process for radiation skin injury. Some use later in care, hospital-directed.",
+        "16. Document the area, severity, and progression. Photos or sketches on graph paper help medical teams assess.",
+        "17. Combined with bone marrow suppression, even minor skin breakdown becomes a major infection risk. Watch for redness expanding around the wound, foul smell, or fever — see Wound Infection — Spreading."
+      ],
+      "resources_standard": ["mild soap", "non-stick dressings", "loose cotton clothing", "ibuprofen / acetaminophen", "log book"],
+      "resources_wilderness": ["clean water", "cleanest cloth available", "open clothing or cover loose"],
+      "escalation_warning": "Wet desquamation, ulceration, or any skin radiation injury covering a large area, the face, hands, or genitals needs hospital wound care and pain management. Combined with bone marrow suppression, infection risk is severe. Evacuate during the latent phase before bone marrow is at its lowest function.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "rad_011",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Internal Contamination — Limiting Damage from Inhaled or Ingested Material",
+      "treatment_steps": [
+        "1. Internal contamination means radioactive material is inside the body — breathed in, swallowed, or absorbed through a wound. Unlike external contamination, you cannot wash it off. The body must process and eliminate it, and the radioactive material continues to dose surrounding organs until it does.",
+        "2. Two principles apply: limit further intake, and speed elimination.",
+        "3. Limit intake:",
+        "4. Cover nose and mouth in any contaminated environment — even a wet cloth helps remove particulate.",
+        "5. Eat and drink only known-clean food and water (see Food and Water Safety).",
+        "6. Treat wounds quickly. Open wounds are absorption pathways. Irrigate any wound exposed to fallout with copious amounts of clean water. Cover. Document.",
+        "7. Speed elimination:",
+        "8. Drink plenty of clean fluids. Many isotopes are excreted in urine; flushing helps.",
+        "9. Eat normally if able. Fiber may help the gut carry some isotopes out.",
+        "10. Specific antidotes are isotope-specific. These are hospital-administered, but knowing them lets you ASK for them at a medical facility:",
+        "11. Radioiodine (iodine-131): potassium iodide (KI), most effective taken before or within 4 hours of exposure. See KI condition.",
+        "12. Cesium-137: Prussian blue (ferric hexacyanoferrate). Binds cesium in the gut and excretes it. Reduces dose substantially over weeks.",
+        "13. Plutonium, americium, curium, californium: DTPA (diethylenetriamine pentaacetic acid), as Ca-DTPA initially then Zn-DTPA. Chelates the metals. Most effective if started within 24 hours.",
+        "14. Strontium-90: stable strontium or calcium loading; aluminum hydroxide reduces gut absorption. Effective only soon after intake.",
+        "15. Tritium (radioactive water): force fluids and diuresis. Half-life in the body shortens dramatically with hydration.",
+        "16. These antidotes are why hospital evacuation matters even when the person 'feels fine.' Days of additional dose to organs can change long-term cancer risk significantly.",
+        "17. Document everything: what isotope (if known), when, how (inhaled / ingested / wound), what shelter you were in, what protective measures were taken. The medical team needs this to choose the right antidote.",
+        "18. Bring the contaminated material with you if it can be safely contained — sealed bag, separated from people. A nasal swab or wound swab can identify the isotope at the hospital."
+      ],
+      "resources_standard": ["clean drinking water (lots)", "sealed bags", "documentation log", "first aid kit", "evacuation plan"],
+      "resources_wilderness": ["any cleanest available water", "any clean cloth for nose/mouth covering", "any way to seal contaminated items"],
+      "escalation_warning": "Specific antidotes are time-sensitive. KI is most effective in the first 4 hours. DTPA is most effective in the first 24 hours. Prussian blue can still help weeks later but earlier is better. Even hours of delay matter — get to medical care as soon as the immediate environment allows.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "rad_012",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Food and Water Safety After Fallout",
+      "treatment_steps": [
+        "1. Fallout is particulate — radioactive dust. The same principles that work for keeping out dirt also work for keeping out fallout. Containers, walls, and seals are protective.",
+        "2. SAFE without further treatment (just wipe the outer container before opening):",
+        "3. Sealed canned food.",
+        "4. Bottled water with intact factory seal.",
+        "5. Food in closed refrigerators, freezers, sealed pantries — anything inside before the fallout arrived.",
+        "6. Food in sealed packaging (vacuum bags, hermetic containers).",
+        "7. SAFE with cleaning:",
+        "8. Produce that was inside before exposure — wash thoroughly under running water before eating.",
+        "9. Smooth-skinned fruits and vegetables that were outside but uncontaminated by direct fallout — peel off the outer layer (the skin holds most contamination).",
+        "10. UNSAFE:",
+        "11. Open food or open water exposed to fallout.",
+        "12. Surface water (creeks, ponds, rain barrels open to the sky) for at least 24 to 72 hours.",
+        "13. Leafy greens grown outside (high surface area; lots of fallout sticks).",
+        "14. Mushrooms (concentrate cesium readily).",
+        "15. Game meat and fish from contaminated areas (cesium and strontium concentrate up the food chain).",
+        "16. UNSAFE FOR WEEKS:",
+        "17. Milk and dairy from animals grazing on contaminated pasture. Radioiodine concentrates in milk extremely fast — within hours of contaminated grazing. Strontium and cesium follow over longer terms.",
+        "18. Treating water if no clean stored supply remains:",
+        "19. Settle: let water sit for 24+ hours in a covered container. Most particulate falls out. Carefully pour off the top. Discard the bottom inch of sediment.",
+        "20. Filter: pour through cloth, coffee filter, or a sand-and-charcoal filter. Removes additional particulate.",
+        "21. Boiling does NOT remove radioactive contamination. Most radioactive isotopes are non-volatile and remain in the boiled water.",
+        "22. Distillation DOES remove most contamination. The condensed steam leaves contamination behind. Useful when other purification fails.",
+        "23. Reverse osmosis, ion exchange, and activated charcoal filters reduce some isotopes but performance varies — manufacturer specs matter.",
+        "24. Eat what is available even if it is not ideal. High-fiber foods may help the gut carry some isotopes out, the same principle as Prussian blue but much milder."
+      ],
+      "resources_standard": ["sealed stored food and water", "cloth or coffee filters", "settling containers", "documentation of which supplies were exposed"],
+      "resources_wilderness": ["sealed food cache", "covered water containers", "cloth for filtering", "waterproof tarp to collect rainwater AFTER 48-72 hours"],
+      "escalation_warning": "Hunger and thirst are also lethal. Do not starve waiting for perfect food. Cesium-137 in food contributes a chronic low dose that increases long-term cancer risk; in the short term, dehydration and starvation kill within days while cesium effects develop over years. Make the trade-off knowingly. Avoid known-bad food (milk from contaminated cows, leafy greens from outside) when alternatives exist.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "rad_013",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "How Long to Shelter in Place",
+      "treatment_steps": [
+        "1. Fallout decays rapidly. The 'seven-ten rule' captures the essential math: dose rate drops by a factor of ten for every seven-fold increase in time after detonation.",
+        "2. Practical numbers:",
+        "3. 1 hour after detonation: full dose rate.",
+        "4. 7 hours: dose rate is 1/10 of the 1-hour value.",
+        "5. 49 hours (~2 days): dose rate is 1/100 of the 1-hour value.",
+        "6. 14 days: dose rate is 1/1000 of the 1-hour value.",
+        "7. This means staying inside is most valuable in the first hours and days.",
+        "8. Minimum shelter time: 24 hours, no exception unless the shelter itself is failing.",
+        "9. Standard recommendation: 48 to 72 hours.",
+        "10. Heavy fallout zones: 1 to 2 weeks if achievable.",
+        "11. Best location inside the shelter: lowest level (basement if possible), most central interior room, surrounded by mass (walls, books, water containers, dirt-filled containers piled around the room).",
+        "12. Distance and mass both protect. Doubling the distance from a contaminated surface reduces dose to a quarter (inverse square law). Adding mass between you and contamination further reduces it.",
+        "13. Air quality:",
+        "14. Seal the shelter as much as practical. Tape windows, doors, vents.",
+        "15. Turn off HVAC that draws outside air. Use only re-circulating air.",
+        "16. After 24 to 48 hours, brief ventilation may be needed if air quality drops. Open upper windows on the side AWAY from the blast for a few minutes. Fallout particles tend to settle, so higher air is cleaner.",
+        "17. When to leave shelter:",
+        "18. Official all-clear from civil defense or competent authority — best signal.",
+        "19. Severe medical emergency that cannot wait — even radiation exposure is preferable to bleeding to death.",
+        "20. Shelter is failing — collapse, fire, flooding, structural compromise. Move to better shelter, do not stay outside.",
+        "21. Resupply runs after 48 to 72 hours, in moderate-fallout areas, may be acceptable — minimize time outside, decontaminate on return, accept the dose.",
+        "22. Not a reason to leave: 'It looks fine outside.' Fallout is invisible. Air smelling fresh is meaningless.",
+        "23. After leaving shelter:",
+        "24. Stay out of standing water, drainage areas, and ditches — fallout collects there.",
+        "25. Stay out of dust clouds. Wet a cloth and breathe through it if dust is unavoidable.",
+        "26. Decontaminate on return to any indoor space. Outer clothing, shoes, and exposed skin.",
+        "27. Reassess shelter time daily. The longer you've been inside, the smaller the dose savings of additional days — by week 2 or 3, leaving for resupply is reasonable in most areas."
+      ],
+      "resources_standard": ["sealed shelter (lowest level, central room)", "stored water and food for 72+ hours", "battery radio for civil defense broadcasts", "duct tape and plastic sheeting to seal openings"],
+      "resources_wilderness": ["any structure with walls and a roof", "earth piled against the walls increases shielding", "water and food cache"],
+      "escalation_warning": "Leaving shelter prematurely is a leading cause of avoidable post-detonation casualties. Most external dose is delivered in the first 24-72 hours. Resist the urge to check on others, retrieve possessions, or look for news outside until 48 hours have passed except for genuine emergencies. Distance, time, and mass remain the only field tools you have to limit dose — use them.",
+      "evacuation": "not_required",
+      "illustrations": [
+        {
+          "file": "rad_decay_curve.png",
+          "caption": "",
+          "step": null
+        },
+        {
+          "file": "rad_seal_openings.png",
+          "caption": "",
+          "step": 14
+        }
+      ]
+    },
+    {
+      "condition_id": "rad_014",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Nuclear Power Plant Accident",
+      "treatment_steps": [
+        "1. A power plant accident is not a bomb. There is no blast or flash. The danger is a release of radioactive gas and dust, mainly radioactive iodine and cesium, carried by the wind.",
+        "2. Follow official instructions first. Authorities will tell each area to shelter in place or evacuate. Listen to emergency broadcasts (see Getting Emergency Information).",
+        "3. The area within about 10 miles (16 km) of a plant has pre-planned shelter and evacuation orders. Food and milk restrictions can reach about 50 miles (80 km), and farther downwind.",
+        "4. If told to shelter: go inside, close windows and doors, turn off fans and air systems that pull in outside air, and move to the center of the building or the basement.",
+        "5. If told to evacuate: take medicines, documents, water, a radio, and pets. Close windows and vents in the car and set the air to recirculate. Follow the official route; it is chosen to avoid the plume.",
+        "6. Take potassium iodide (KI) ONLY when officials tell your area to (see Potassium Iodide). It is most useful in this kind of accident because radioactive iodine is the main early release.",
+        "7. When you arrive, or come indoors, decontaminate: outer clothes off and bagged, wash skin and hair (see Decontamination).",
+        "8. Do not eat garden produce or drink milk or water from the affected area until officials say it is safe.",
+        "9. Most people outside the evacuation zone receive very low doses. Fear and rushed travel can cause more harm than the radiation."
+      ],
+      "resources_standard": [
+        "battery radio",
+        "potassium iodide (KI)",
+        "sealed food and bottled water",
+        "car with recirculating air"
+      ],
+      "resources_wilderness": [
+        "any radio",
+        "sealed food",
+        "plastic bags for clothing"
+      ],
+      "escalation_warning": "Follow official evacuation orders without delay. Anyone with vomiting, skin redness, or burns after being near the plant needs medical evaluation.",
+      "evacuation": "go_slow",
+      "illustrations": [
+        {
+          "file": "rad_npp_zones.png",
+          "caption": "Planning zones around a plant",
+          "step": 3
+        }
+      ]
+    },
+    {
+      "condition_id": "rad_015",
+      "region": "radiation",
+      "category": "injury",
+      "condition_name": "Dirty Bomb (Radiological Dispersal Device)",
+      "treatment_steps": [
+        "1. A dirty bomb is a regular explosive packed with radioactive material. It is NOT a nuclear explosion. Most injuries come from the blast itself; the radiation dose to most people is usually low.",
+        "2. Treat blast injuries first: bleeding, airway, breathing, burns. Never delay life-saving care because of contamination.",
+        "3. Move away from the blast site, upwind or crosswind, out of any dust or smoke. Cover your nose and mouth with cloth.",
+        "4. Get inside the nearest intact building. Close windows and doors and turn off ventilation that pulls in outside air.",
+        "5. Decontaminate: remove outer clothing, bag it, and wash exposed skin and hair (see Decontamination). This removes most of the contamination.",
+        "6. Stay inside and listen for official instructions. Officials will measure the area and tell you when to leave.",
+        "7. Potassium iodide (KI) is usually NOT needed for a dirty bomb. Take it only if officials say so.",
+        "8. Don't pick up or keep fragments or debris. Report anything that looks like a metal capsule or rod; it can be highly radioactive."
+      ],
+      "resources_standard": [
+        "cloth or mask for nose and mouth",
+        "plastic bags",
+        "soap and water"
+      ],
+      "resources_wilderness": [
+        "any cloth over nose and mouth",
+        "any plastic bag",
+        "any clean water"
+      ],
+      "escalation_warning": "Blast injuries are the main threat. Evacuate rapidly for trauma. People with vomiting or skin redness soon after, or who were very close to the blast, need radiation evaluation.",
+      "evacuation": "go_fast",
+      "illustrations": [
+        {
+          "file": "rad_move_upwind.png",
+          "caption": "Move upwind or crosswind, not with the plume",
+          "step": 3
+        }
+      ]
+    },
+    {
+      "condition_id": "rad_016",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Reading a Radiation Meter",
+      "treatment_steps": [
+        "1. A survey meter shows the DOSE RATE: how strong the radiation is right now (per hour). A dosimeter shows the total DOSE you have received so far. Dose = dose rate x time.",
+        "2. Units: 1 Sv (sievert) = 1,000 mSv = 1,000,000 µSv. Older meters use R or rem: 1 rem = 10 mSv, and 1 R is about 10 mSv. So 1 R/h is about 10 mSv/h.",
+        "3. Normal background is about 0.05 to 0.3 µSv/h (5 to 30 µR/h). Check your meter in a known clean place first so you know what normal reads.",
+        "4. Above about 10 R/h (100 mSv/h): dangerous fallout zone. Stay sheltered. Do not go outside.",
+        "5. From about 10 mR/h to 10 R/h (0.1 to 100 mSv/h): limit time outside to what is truly necessary and decontaminate after.",
+        "6. Below about 10 mR/h (0.1 mSv/h): brief activity outside is reasonable. Keep decontaminating on return.",
+        "7. Total dose guide: below 50 mSv (5 rem), no illness expected. Around 1,000 mSv (100 rem) and up, radiation sickness is likely. 100 mSv is the usual limit for property-saving work, 250 mSv for life-saving work.",
+        "8. Measure inside your shelter in different spots. Stay where the reading is lowest, usually the center and the lowest level.",
+        "9. Keep a log: time, place, and reading. Readings dropping over hours confirm the fallout is decaying (see How Long to Shelter in Place).",
+        "10. If the needle pins at maximum or the meter goes silent in a high area, it may be overloaded. Treat it as very high radiation and leave toward lower readings.",
+        "11. Hold the meter at waist height for a body reading. Don't let it touch contaminated surfaces; keep it in a thin plastic bag."
+      ],
+      "resources_standard": [
+        "survey meter",
+        "dosimeter",
+        "notebook and pen",
+        "thin plastic bag for the meter"
+      ],
+      "resources_wilderness": [
+        "pencil and paper log"
+      ],
+      "escalation_warning": "If your total dose is approaching 1,000 mSv (100 rem), or readings stay above 10 R/h where you are, move to better shelter as soon as dose rates allow and get medical evaluation (see Acute Radiation Symptoms).",
+      "evacuation": "not_required",
+      "illustrations": [
+        {
+          "file": "rad_meter_bands.png",
+          "caption": "Dose rate bands",
+          "step": 4
+        }
+      ]
+    },
+    {
+      "condition_id": "rad_017",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Moving Through a Fallout Area",
+      "treatment_steps": [
+        "1. Usually staying sheltered is safer than moving. Move only if your shelter is poor (a car, a light building) and much better shelter is within a few minutes, or if you must leave for a medical emergency or a failing shelter.",
+        "2. The best time to move to better shelter is BEFORE fallout arrives (within the first 10 to 15 minutes), or after waiting at least 24 hours when levels have dropped.",
+        "3. Cover up: long sleeves, long pants, hat, gloves, boots. Tie a cloth or mask over your nose and mouth. Wear a rain poncho or plastic bag over clothing if you have one.",
+        "4. Travel crosswind or upwind, away from the direction the fallout is blowing. Never walk into the plume.",
+        "5. Keep moving. Don't sit or lie on the ground, and stay out of puddles, ditches, and drifted dust where fallout collects.",
+        "6. Do not eat, drink, smoke, or touch your face until you have decontaminated.",
+        "7. In a vehicle: close windows and vents, set the air to recirculate, and drive steadily. Washing the car is not a priority; wash yourself.",
+        "8. Decontaminate at the new shelter entrance: outer clothing off and bagged, shoes left outside, wash skin and hair (see Decontamination).",
+        "9. Note your route, times, and any meter readings in your log."
+      ],
+      "resources_standard": [
+        "rain poncho",
+        "mask or cloth",
+        "gloves",
+        "plastic bags",
+        "radiation meter if available"
+      ],
+      "resources_wilderness": [
+        "plastic trash bag as poncho",
+        "any cloth over nose and mouth",
+        "tape to close sleeves and cuffs"
+      ],
+      "escalation_warning": "If anyone in the group starts vomiting during or soon after travel through fallout, record the time (see Acute Radiation Symptoms) and seek medical care when possible.",
+      "evacuation": "not_required",
+      "illustrations": [
+        {
+          "file": "rad_move_upwind.png",
+          "caption": "Travel crosswind or upwind",
+          "step": 4
+        }
+      ]
+    },
+    {
+      "condition_id": "rad_018",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Living in a Shelter for Days",
+      "treatment_steps": [
+        "1. Water: plan on about 1 gallon (4 liters) per person per day for drinking and minimal washing. Drink first, wash second. Keep containers covered.",
+        "2. Ration food so the oldest canned and opened food is eaten first. Children, pregnant and nursing women, and the sick get priority.",
+        "3. Toilet: line a bucket with a strong bag, add a little bleach or dirt after each use, and keep a tight lid. Seal full bags and store them away from the living space, or outside when it is safe.",
+        "4. Hygiene: wash hands with soap and a little water, or hand sanitizer, after the toilet and before food. Diarrhea in a crowded shelter spreads fast.",
+        "5. NEVER run a generator, grill, or fuel stove inside the shelter. Carbon monoxide kills quietly (see Carbon Monoxide Poisoning).",
+        "6. Air: keep the shelter sealed in the first 24 to 48 hours. If it gets stuffy, ventilate briefly (see How Long to Shelter in Place).",
+        "7. Sleep and sit as close to the center and lowest point as possible. Rotate people so no one sits by the outer walls for long.",
+        "8. Keep a daily log: who is in the shelter, meter readings, health complaints, food and water left.",
+        "9. Medicines: list everyone's daily medicines and how many days they have. Ration only with care; stopping some medicines suddenly is dangerous.",
+        "10. Pets: give them a corner, water, and a litter or waste area. Wipe down any pet that came in from outside.",
+        "11. Keep a routine: set times for meals, sleep, news, and chores. Give everyone a job. It protects mental health."
+      ],
+      "resources_standard": [
+        "stored water",
+        "canned and sealed food",
+        "bucket, bags, and bleach",
+        "soap and hand sanitizer",
+        "battery radio",
+        "flashlights and batteries",
+        "first aid kit"
+      ],
+      "resources_wilderness": [
+        "any containers for water",
+        "dirt or ash for the toilet bucket",
+        "any light source"
+      ],
+      "escalation_warning": "Diarrhea or fever spreading among people in the shelter, someone running out of essential medicine, or a failing shelter (fire, flooding, collapse) are reasons to plan an early move once dose rates allow.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "rad_019",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Pregnancy and Children in a Radiation Emergency",
+      "treatment_steps": [
+        "1. Unborn babies, infants, and children are more sensitive to radiation than adults. Give them the most protected spot in the shelter: the center, lowest level, farthest from outside walls.",
+        "2. Potassium iodide (KI) matters most for children, pregnant women, and nursing mothers when radioactive iodine is released. Give the age-based dose when officials say to (see Potassium Iodide).",
+        "3. Pregnant women and newborns should take ONE dose of KI only, unless officials specifically say to repeat it. Newborns given KI need a thyroid check afterward.",
+        "4. Breastfeeding: if the mother was likely exposed to radioactive iodine, switch to formula or milk pumped before the exposure if available. If there is no safe alternative, keep breastfeeding; a hungry baby is in more danger.",
+        "5. No milk from local cows or goats, and no fresh local produce, until officials say it is safe.",
+        "6. Decontaminate children the same way as adults, but keep them warm and use lukewarm water. Wash infants gently and dry them right away.",
+        "7. Pregnancy: harm to the unborn baby is unlikely at the doses most sheltered people receive. Risk rises at doses above about 100 mSv (10 rem). Shelter well and keep a log of where you were and for how long, so doctors can estimate the dose later.",
+        "8. Children feel adults' fear. Explain simply and honestly, keep routines, and let them help with small jobs (see Fear and Stress After an Attack)."
+      ],
+      "resources_standard": [
+        "potassium iodide (KI) in child doses",
+        "formula and clean water",
+        "stored or pumped breast milk",
+        "warm blankets"
+      ],
+      "resources_wilderness": [
+        "any warm covering",
+        "clean water for washing"
+      ],
+      "escalation_warning": "A pregnant woman or child with vomiting, skin redness, or burns after exposure needs medical evaluation as soon as possible. Pregnant women should tell any medical team about possible exposure.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "rad_020",
+      "region": "radiation",
+      "category": "illness",
+      "condition_name": "Fear and Stress After an Attack",
+      "treatment_steps": [
+        "1. After a nuclear or radiological event, fear is universal. Stress can cause nausea, vomiting, headache, diarrhea, shaking, and fatigue, the same early signs as radiation sickness.",
+        "2. Don't assume vomiting means a high dose. Check: where was the person, for how long, how good was their shelter, and when did symptoms start? People sheltered from the start rarely get large doses (see Acute Radiation Symptoms).",
+        "3. Offer psychological first aid: make people feel safe, calm them, connect them with others, help them take practical steps, and give accurate information.",
+        "4. Slow breathing helps: in for 4 counts, out for 6. Do it together as a group.",
+        "5. Give everyone a job: watching the radio, keeping the log, rationing water, caring for children or pets.",
+        "6. Share news at set times rather than constantly. Rumors spread fear; stick to official sources.",
+        "7. Watch for people who stop eating, drinking, or talking, or who talk about hopelessness or harming themselves. Keep them close and keep checking on them.",
+        "8. For children: hold them, explain simply, keep routines, and let them play.",
+        "9. Sleeplessness, nightmares, and jumpiness for weeks afterward are common. Talk about it; most people recover with time and support."
+      ],
+      "resources_standard": [
+        "battery radio for official news",
+        "notebook for the log",
+        "games or books for children"
+      ],
+      "resources_wilderness": [
+        "any routine and shared tasks"
+      ],
+      "escalation_warning": "Anyone who talks about harming themselves, can't care for themselves, or loses touch with reality needs urgent help. Do not leave them alone.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "rad_021",
+      "region": "radiation",
+      "category": "environmental",
+      "condition_name": "Getting Emergency Information",
+      "treatment_steps": [
+        "1. Official information tells you when to shelter, evacuate, take KI, and when it's safe. Check for it every few hours, at the top of the hour if possible.",
+        "2. NOAA Weather Radio (US): continuous all-hazards alerts on 162.400 to 162.550 MHz (7 channels). A weather radio with alert tone can stay on standby.",
+        "3. Broadcast AM/FM radio carries the Emergency Alert System. AM signals travel farther and are often the last to go off the air.",
+        "4. Phones: Wireless Emergency Alerts arrive even without a calling plan if a tower is working. Text messages often get through when calls don't.",
+        "5. Ham radio (transmitting needs a license, except to call for help in a life-or-death emergency): 2 m calling frequency 146.520 MHz FM, 70 cm 446.000 MHz FM. Local repeaters and ARES/RACES nets carry emergency traffic.",
+        "6. GMRS / FRS handheld radios: channel 20 (462.675 MHz) is commonly used for emergencies. CB radio: channel 9 is the emergency channel.",
+        "7. Marine VHF channel 16 (156.800 MHz) is monitored for distress near the coast and on large lakes.",
+        "8. Save batteries: listen at set times, turn radios off between checks, and keep spare batteries out of the devices.",
+        "9. Write down the time, source, and message of every official update in the log. Pass verified information on; don't pass on rumors."
+      ],
+      "resources_standard": [
+        "NOAA weather radio",
+        "battery AM/FM radio",
+        "two-way radio",
+        "spare batteries",
+        "notebook"
+      ],
+      "resources_wilderness": [
+        "any working radio",
+        "pencil and paper"
+      ],
+      "escalation_warning": "If official instructions conflict with what you see (for example, very high meter readings where you've been told it's safe), protect yourself first and report what you observe.",
+      "evacuation": "not_required"
+    }
+  ]
+}

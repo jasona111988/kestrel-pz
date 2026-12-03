@@ -1,0 +1,17 @@
+[Unit]
+Description=ATLAS boot static (framebuffer) until Atlas takes over
+DefaultDependencies=no
+ConditionPathExists=/dev/fb0
+
+[Service]
+Type=simple
+# root: at this point of boot /dev/fb0 isn't yet open to the video group
+RuntimeDirectory=atlas
+RuntimeDirectoryMode=1777
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 /home/atlasmini/atlas_mini/boot/fb_static.py
+# Atlas stops this (touches /run/atlas/stop) when the logo starts; 3 min max
+RuntimeMaxSec=180
+
+[Install]
+WantedBy=sysinit.target

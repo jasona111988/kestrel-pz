@@ -1,0 +1,1296 @@
+"""
+Meshtastic Interface for ATLAS LoRa Terminal
+Wraps the Meshtastic Python API for serial communication with Heltec V3
+
+Real mode: Uses meshtastic pip package over serial UART
+Stub mode: Fake nodes/messages for UI development without hardware
+
+v4: Startup sync guard prevents _on_receive from overwriting firmware
+    lastHeard timestamps during initial nodeDB dump. MeshNode extended
+    with hops_away. Future timestamp clamping (clock skew protection).
+v5: Real ACK detection via ROUTING_APP packets. Captures requestId from
+    sendText(), matches against incoming routing packets with threading
+    Event for efficient blocking. Returns hop count from ACK packets.
+    MeshMessage extended with hops, snr, direction fields.
+"""
+
+import hashlib
+import threading
+import time
+import logging
+import secrets
+from datetime import datetime, timedelta
+
+try:
+    from .. import config
+except ImportError:
+    import config
+
+# Check for meshtastic package
+try:
+    import meshtastic
+    import meshtastic.serial_interface
+    from pubsub import pub
+    HAS_MESHTASTIC = True
+except ImportError:
+    HAS_MESHTASTIC = False
+
+log = logging.getLogger("lora")
+
+# Delivery status constants
+DELIVERY_PENDING = 'pending'
+DELIVERY_SENT = 'sent'          # Broadcast sent (no ACK expected)
+DELIVERY_DELIVERED = 'delivered' # ACK received from destination
+DELIVERY_FAILED = 'failed'      # No ACK within timeout
+
+# Modem presets (display name -> meshtastic config enum)
+MODEM_PRESETS = [
+    'LONG_FAST',
+    'LONG_MODERATE',
+    'LONG_SLOW',
+    'MEDIUM_FAST',
+    'MEDIUM_SLOW',
+    'SHORT_FAST',
+    'SHORT_SLOW',
+]
+DEFAULT_MODEM_PRESET = 'LONG_FAST'
+
+# Device roles
+DEVICE_ROLES = [
+    'CLIENT',
+    'CLIENT_MUTE',
+    'ROUTER',
+    'REPEATER',
+    'CLIENT_HIDDEN',
+    'LOST_AND_FOUND',
+    'SENSOR',
+    'TAK',
+    'TAK_TRACKER',
+]
+DEFAULT_DEVICE_ROLE = 'CLIENT'
+
+# LoRa regions (Meshtastic config enum names)
+LORA_REGIONS = [
+    'UNSET',
+    'US',
+    'EU_433',
+    'EU_868',
+    'CN',
+    'JP',
+    'ANZ',
+    'KR',
+    'TW',
+    'RU',
+    'IN',
+    'NZ_865',
+    'TH',
+    'LORA_24',
+    'UA_433',
+    'UA_868',
+    'MY_433',
+    'MY_919',
+    'SG_923',
+]
+DEFAULT_REGION = 'UNSET'
+
+# Channel modes
+CHANNEL_PUBLIC = 'PUBLIC'
+CHANNEL_PRIVATE = 'PRIVATE'
+
+# The default Meshtastic PSK is a single byte 0x01.
+# Any PSK that is exactly b'\x01' (or empty/zero-length) = public/default.
+# Any other PSK (16 or 32 bytes) = private/custom.
+DEFAULT_PSK = b'\x01'
+
+# How often (seconds) to re-sync node database from device.
+# The Meshtastic device hears position/telemetry packets continuously and
+# updates its internal node DB, but the Python pubsub 'node.updated' event
+# does NOT fire for most of those.  Without periodic re-sync the Python-side
+# last_heard timestamps go stale and the active filter ages nodes out.
+NODE_RESYNC_INTERVAL = 60
+
+# How often (seconds) to force a serial reconnect to get fresh nodeDB.
+# The firmware tracks lastHeard for nodes heard at the radio level
+# (multi-hop relays, encrypted traffic from other channels, etc.) but
+# does NOT forward all of those over serial.  The only way to get the
+# firmware's true nodeDB is a fresh serial connection, which triggers a
+# full nodeDB dump.  Brief ~1-2s gap during reconnect.
+RECONNECT_INTERVAL = 900  # 15 minutes
+
+# How long (seconds) after connect/reconnect to suppress _on_receive
+# last_heard overrides.  During the initial firmware nodeDB dump, the
+# device sends nodeinfo packets for every known node — _on_receive fires
+# for each one and would stamp them all with datetime.now(), wiping out
+# the correct firmware lastHeard timestamps from _sync_nodes_from_device().
+# This guard prevents that for the first N seconds after connect.
+INITIAL_SYNC_GUARD = 15
+
+
+class MeshNode:
+    """Represents a node on the mesh network"""
+
+    def __init__(self, node_id, long_name="", short_name="",
+                 last_heard=None, snr=0.0, battery=0,
+                 hops_away=0):
+        self.node_id = node_id          # String "!hex" format
+        self.long_name = long_name or node_id
+        self.short_name = short_name or "????"
+        self.last_heard = last_heard or datetime.now()
+        self.snr = snr
+        self.battery = battery
+        self.hops_away = hops_away      # 0 = direct
+
+    def time_since_heard(self):
+        """Seconds since last heard (clamped to 0 for future timestamps)"""
+        return max(0, (datetime.now() - self.last_heard).total_seconds())
+
+    def is_recent(self, timeout=600):
+        """Was this node heard within timeout seconds"""
+        return self.time_since_heard() < timeout
+
+    def last_heard_str(self):
+        """Human-readable last heard time"""
+        secs = int(self.time_since_heard())
+        if secs < 60:
+            return f"{secs}s"
+        elif secs < 3600:
+            return f"{secs // 60}m"
+        elif secs < 86400:
+            return f"{secs // 3600}h"
+        else:
+            return f"{secs // 86400}d"
+
+
+class MeshMessage:
+    """A received or sent message"""
+
+    def __init__(self, text, from_id="", from_name="", to_id="",
+                 timestamp=None, is_broadcast=False,
+                 delivery=DELIVERY_PENDING, hops=None, snr=None,
+                 direction='tx'):
+        self.text = text
+        self.from_id = from_id
+        self.from_name = from_name or from_id
+        self.to_id = to_id
+        self.timestamp = timestamp or datetime.now()
+        self.is_broadcast = is_broadcast
+        self.delivery = delivery
+        self.hops = hops            # Hop count from ACK or packet
+        self.snr = snr              # SNR for received messages
+        self.direction = direction  # 'tx' or 'rx'
+
+    def get_timestamp_str(self):
+        return self.timestamp.strftime("%H:%M:%S")
+
+    def get_display_str(self):
+        """Format for display: [name] message"""
+        prefix = self.from_name[:8]
+        return f"[{prefix}] {self.text}"
+
+    def get_delivery_tag(self):
+        """Short delivery status tag for display"""
+        tags = {
+            DELIVERY_PENDING: "",
+            DELIVERY_SENT: "SENT",
+            DELIVERY_DELIVERED: "DLVD",
+            DELIVERY_FAILED: "FAIL",
+        }
+        return tags.get(self.delivery, "")
+
+
+def _node_num_to_id(node_num):
+    """Convert meshtastic integer node number to !hex string"""
+    return f"!{node_num:08x}"
+
+
+def _id_to_node_num(node_id):
+    """Convert !hex string to meshtastic integer node number"""
+    if node_id and node_id.startswith("!"):
+        try:
+            return int(node_id[1:], 16)
+        except ValueError:
+            return None
+    return None
+
+
+class MeshtasticInterface:
+    """
+    Interface to Meshtastic device via serial.
+    Falls back to stub mode if meshtastic package not installed
+    or device not found.
+    """
+
+    def __init__(self, port=None):
+        self.port = port or config.LORA_UART
+        self.connected = False
+        self.stub_mode = False
+        self.interface = None
+
+        # Node database
+        self.nodes = {}          # node_id (str) -> MeshNode
+        self.my_node_id = None   # This device's !hex ID
+        self.my_node_num = None  # This device's integer node number
+
+        # Messages
+        self.rx_messages = []    # MeshMessage list, newest first
+        self.tx_messages = []    # Sent MeshMessage list, newest first
+
+        # Destination
+        self.dest_node_id = None # None = broadcast
+        self.dest_name = "BCAST"
+
+        # Status
+        self.is_connecting = False
+        self.is_sending = False
+        self.last_send_result = None
+        self.last_error = ""
+
+        # Device config (read from device on connect)
+        self.device_long_name = config.LORA_NODE_LONG_NAME
+        self.device_short_name = config.LORA_NODE_SHORT_NAME
+        self.hop_limit = 3
+        self.tx_power = 30
+        self.modem_preset = DEFAULT_MODEM_PRESET
+        self.device_role = DEFAULT_DEVICE_ROLE
+        self.region = DEFAULT_REGION
+
+        # Channel config
+        self.channel_mode = CHANNEL_PUBLIC    # PUBLIC or PRIVATE
+        self.channel_name = ""               # Channel name (empty = default)
+
+        # ACK tracking for pending sends
+        self._pending_ack_id = None
+        self._ack_event = threading.Event()
+        self._ack_result = None
+        self._ack_hops = None
+
+        # Periodic node resync timer
+        self._last_resync = 0.0
+
+        # Periodic reconnect timer for fresh firmware nodeDB
+        self._last_reconnect = 0.0
+        self._is_reconnecting = False
+
+        # Startup sync guard — suppress _on_receive and _on_node_update_event
+        # overrides during initial firmware nodeDB dump.
+        # Initialized to now so guard is active from object creation.
+        self._initial_sync_time = time.monotonic()
+
+        # Clock offset between firmware and Pi (seconds, positive = firmware ahead)
+        self._clock_offset = 0.0
+
+        # Callbacks (set by terminal)
+        self.on_message = None
+        self.on_node_update = None
+
+        # Lock for thread-safe node/message access
+        self._lock = threading.Lock()
+
+    # =========================================================================
+    # CONNECTION
+    # =========================================================================
+    def connect(self, callback=None):
+        """Connect to Meshtastic device (runs in thread)"""
+        self.is_connecting = True
+
+        def _connect():
+            try:
+                if not HAS_MESHTASTIC:
+                    log.warning("meshtastic package not installed, using stub mode")
+                    self._start_stub_mode()
+                    return
+
+                log.info(f"Connecting to Meshtastic on {self.port}...")
+                self.interface = meshtastic.serial_interface.SerialInterface(
+                    devPath=self.port
+                )
+
+                # Get our node info
+                my_info = self.interface.myInfo
+                if my_info:
+                    self.my_node_num = my_info.my_node_num
+                    self.my_node_id = _node_num_to_id(self.my_node_num)
+                    log.info(f"Connected as {self.my_node_id}")
+
+                # Arm the sync guard BEFORE subscribing — events will
+                # fire during the firmware dump and must be suppressed
+                self._initial_sync_time = time.monotonic()
+
+                # Subscribe to events
+                pub.subscribe(self._on_receive, "meshtastic.receive")
+                pub.subscribe(self._on_connection, "meshtastic.connection.established")
+                pub.subscribe(self._on_node_update_event, "meshtastic.node.updated")
+
+                # Populate initial node list and config from device
+                self._sync_nodes_from_device()
+                self._read_device_config()
+                self._read_channel_config()
+                self._apply_display_settings()
+
+                self.connected = True
+                self.stub_mode = False
+
+                # Initialise timers so first periodic sync is one
+                # interval from now, not immediately
+                self._last_resync = time.monotonic()
+                self._last_reconnect = time.monotonic()
+
+            except Exception as e:
+                log.error(f"Meshtastic connection failed: {e}")
+                log.info("Falling back to stub mode")
+                self.last_error = str(e)
+                self._start_stub_mode()
+            finally:
+                self.is_connecting = False
+                if callback:
+                    callback(self.connected)
+
+        thread = threading.Thread(target=_connect, daemon=True)
+        thread.start()
+
+    def _start_stub_mode(self):
+        """Initialize stub mode for UI development"""
+        self.stub_mode = True
+        self.connected = True
+        self.my_node_id = "!a1b2c3d4"
+        self.my_node_num = 0xa1b2c3d4
+        self.device_long_name = config.LORA_NODE_LONG_NAME
+        self.device_short_name = config.LORA_NODE_SHORT_NAME
+        self.hop_limit = 3
+        self.tx_power = 30
+        self.modem_preset = DEFAULT_MODEM_PRESET
+        self.device_role = DEFAULT_DEVICE_ROLE
+        self.region = 'US'
+        self.channel_mode = CHANNEL_PUBLIC
+        self.channel_name = ""
+        self._add_stub_nodes()
+        log.info("Running in stub mode with fake nodes")
+
+    def _add_stub_nodes(self):
+        """Add stub nodes for UI development"""
+        with self._lock:
+            self.nodes["!11111111"] = MeshNode(
+                "!11111111", "BASE STATION", "BASE",
+                last_heard=datetime.now(), snr=8.5, battery=100
+            )
+            self.nodes["!22222222"] = MeshNode(
+                "!22222222", "MOBILE ONE", "MOB1",
+                last_heard=datetime.now(), snr=3.2, battery=72
+            )
+            self.nodes["!33333333"] = MeshNode(
+                "!33333333", "RELAY NORTH", "RLY1",
+                last_heard=datetime.now(), snr=-1.0, battery=45
+            )
+
+    # =========================================================================
+    # DEVICE CONFIG SYNC
+    # =========================================================================
+    def _read_device_config(self):
+        """Read current device configuration"""
+        if not self.interface:
+            return
+        try:
+            node = self.interface.getNode('^local')
+
+            # Read names from node info
+            my_node_info = self.interface.nodes.get(self.my_node_id)
+            if my_node_info:
+                user = my_node_info.get('user', {})
+                self.device_long_name = user.get('longName', config.LORA_NODE_LONG_NAME)
+                self.device_short_name = user.get('shortName', config.LORA_NODE_SHORT_NAME)
+
+            # Read LoRa config
+            lora_config = node.localConfig.lora
+            self.hop_limit = lora_config.hop_limit if lora_config.hop_limit else 3
+            self.tx_power = lora_config.tx_power if lora_config.tx_power else 30
+
+            # Modem preset - enum value to string
+            preset_val = lora_config.modem_preset
+            preset_map = {
+                0: 'LONG_FAST', 1: 'LONG_SLOW', 2: 'MEDIUM_SLOW',
+                3: 'MEDIUM_FAST', 4: 'SHORT_SLOW', 5: 'SHORT_FAST',
+                6: 'LONG_MODERATE',
+            }
+            self.modem_preset = preset_map.get(preset_val, 'LONG_FAST')
+
+            # Device role - enum value to string
+            role_val = node.localConfig.device.role
+            role_map = {
+                0: 'CLIENT', 1: 'CLIENT_MUTE', 2: 'ROUTER',
+                3: 'REPEATER', 4: 'CLIENT_HIDDEN', 5: 'LOST_AND_FOUND',
+                6: 'SENSOR', 7: 'TAK', 8: 'TAK_TRACKER',
+            }
+            self.device_role = role_map.get(role_val, 'CLIENT')
+
+            # Region - enum value to string
+            region_val = lora_config.region
+            region_map = {
+                0: 'UNSET', 1: 'US', 2: 'EU_433', 3: 'EU_868',
+                4: 'CN', 5: 'JP', 6: 'ANZ', 7: 'KR', 8: 'TW',
+                9: 'RU', 10: 'IN', 11: 'NZ_865', 12: 'TH',
+                13: 'LORA_24', 14: 'UA_433', 15: 'UA_868',
+                16: 'MY_433', 17: 'MY_919', 18: 'SG_923',
+            }
+            self.region = region_map.get(region_val, 'UNSET')
+
+            log.info(f"Config: region={self.region} hops={self.hop_limit} "
+                     f"power={self.tx_power} preset={self.modem_preset} "
+                     f"role={self.device_role}")
+
+        except Exception as e:
+            log.error(f"Error reading device config: {e}")
+
+    def _read_channel_config(self):
+        """Read primary channel config to determine PUB/PRI"""
+        if not self.interface:
+            return
+        try:
+            node = self.interface.getNode('^local')
+            channels = node.channels
+
+            if channels and len(channels) > 0:
+                ch = channels[0]
+                psk = ch.settings.psk
+                name = ch.settings.name
+
+                if self._is_default_psk(psk):
+                    self.channel_mode = CHANNEL_PUBLIC
+                else:
+                    self.channel_mode = CHANNEL_PRIVATE
+
+                self.channel_name = name or ""
+
+                log.info(f"Channel: mode={self.channel_mode} name='{self.channel_name}' "
+                         f"psk_len={len(psk) if psk else 0}")
+
+        except Exception as e:
+            log.error(f"Error reading channel config: {e}")
+
+    def _is_default_psk(self, psk):
+        """Check if PSK is the default (publicly known) key"""
+        if not psk or len(psk) == 0:
+            return True
+        if psk == DEFAULT_PSK:
+            return True
+        if psk == b'\x00':
+            return True
+        return False
+
+    def _apply_display_settings(self):
+        """Turn off Heltec OLED after 1 second. Saves power and prevents
+        burn-in since the Pi display is the primary UI."""
+        if not self.interface:
+            return
+        try:
+            node = self.interface.getNode('^local')
+            if node.localConfig.display.screen_on_secs != 1:
+                node.localConfig.display.screen_on_secs = 1
+                node.writeConfig('display')
+                log.info("Set Heltec OLED screenOnSecs=1")
+        except Exception as e:
+            log.error(f"Error setting display config: {e}")
+
+    def _sync_nodes_from_device(self):
+        """Pull current node database from device.
+
+        interface.nodes is keyed by string IDs like '!02e5ec14'.
+        Each node dict has 'num' (int) at top level and 'user' sub-dict
+        with 'longName', 'shortName', etc.
+
+        Converts each node's firmware timestamp directly to Pi time.
+        Future timestamps (from GPS-clocked nodes ahead of Pi) clamped to now.
+        """
+        try:
+            if not self.interface or not self.interface.nodes:
+                return
+
+            device_nodes = self.interface.nodes
+            with self._lock:
+                for node_key, node in device_nodes.items():
+                    node_num_raw = node.get('num', None)
+                    if node_num_raw is None:
+                        continue
+
+                    node_id = _node_num_to_id(int(node_num_raw))
+
+                    if node_id == self.my_node_id:
+                        continue
+
+                    user = node.get('user', {})
+                    long_name = user.get('longName', node_id)
+                    short_name = user.get('shortName', '????')
+
+                    last_heard_ts = node.get('lastHeard', 0)
+                    if last_heard_ts and last_heard_ts > 0:
+                        # Clamp future timestamps to now
+                        pi_ts = datetime.now().timestamp()
+                        if last_heard_ts > pi_ts:
+                            last_heard = datetime.now()
+                        else:
+                            last_heard = datetime.fromtimestamp(last_heard_ts)
+                    else:
+                        last_heard = datetime.fromtimestamp(0)
+
+                    snr = node.get('snr', 0.0)
+                    device_metrics = node.get('deviceMetrics', {})
+                    battery = device_metrics.get('batteryLevel', 0)
+                    hops = node.get('hopsAway', 0)
+
+                    self.nodes[node_id] = MeshNode(
+                        node_id, long_name, short_name,
+                        last_heard=last_heard, snr=snr, battery=battery,
+                        hops_away=hops
+                    )
+
+            log.info(f"Synced {len(self.nodes)} nodes from device "
+                     f"(firmware reported {len(device_nodes)} total)")
+
+        except Exception as e:
+            log.error(f"Error syncing nodes: {e}")
+
+    # =========================================================================
+    # EVENT HANDLERS (real Meshtastic mode)
+    # =========================================================================
+    def _on_connection(self, interface, topic=pub.AUTO_TOPIC):
+        """Called when connection is established"""
+        log.info("Meshtastic connection established")
+
+    def _on_receive(self, packet, interface):
+        """Called when ANY packet is received (text, position, telemetry, etc).
+
+        Updates last_heard for the sender on EVERY packet type so that
+        position broadcasts and telemetry keep nodes fresh in real-time.
+
+        Checks for ROUTING_APP packets to detect ACK/NAK for pending sends.
+
+        Only TEXT_MESSAGE_APP packets are processed further into messages.
+
+        During the first INITIAL_SYNC_GUARD seconds after connect/reconnect,
+        the last_heard override is suppressed to avoid stamping all nodes
+        with datetime.now() during the firmware's initial nodeDB dump.
+        """
+        try:
+            # ---- Universal last_heard update for ALL packet types ----
+            # This fires for position, telemetry, nodeinfo, traceroute,
+            # text, and every other portnum.  Keeps nodes alive between
+            # the 60-second periodic resyncs.
+            from_raw = packet.get('fromId', packet.get('from', None))
+            if from_raw is not None:
+                if isinstance(from_raw, int):
+                    sender_id = _node_num_to_id(from_raw)
+                else:
+                    sender_id = str(from_raw)
+
+                # Don't update self
+                if sender_id != self.my_node_id:
+                    rx_snr = packet.get('rxSnr', None)
+                    with self._lock:
+                        if sender_id in self.nodes:
+                            # Don't override firmware timestamps during
+                            # initial nodeDB dump (~15s after connect/reconnect)
+                            if time.monotonic() - self._initial_sync_time > INITIAL_SYNC_GUARD:
+                                self.nodes[sender_id].last_heard = datetime.now()
+                            if rx_snr is not None:
+                                self.nodes[sender_id].snr = rx_snr
+                        else:
+                            # Auto-add previously unknown node from any
+                            # packet type (position, telemetry, etc.)
+                            self.nodes[sender_id] = MeshNode(
+                                sender_id, sender_id, sender_id[-4:],
+                                last_heard=datetime.now(),
+                                snr=rx_snr if rx_snr is not None else 0.0
+                            )
+                            log.info(
+                                f"Auto-added node {sender_id} from "
+                                f"{packet.get('decoded', {}).get('portnum', 'unknown')} packet"
+                            )
+
+            # ---- Decode packet ----
+            decoded = packet.get('decoded', {})
+            portnum = decoded.get('portnum', '')
+
+            # ---- ACK/NAK detection via ROUTING_APP ----
+            if portnum == 'ROUTING_APP':
+                request_id = decoded.get('requestId', None)
+                if request_id is not None and request_id == self._pending_ack_id:
+                    # Extract routing error reason
+                    routing = decoded.get('routing', {})
+                    if isinstance(routing, dict):
+                        error_reason = routing.get('errorReason', None)
+                    else:
+                        # Protobuf object fallback
+                        error_reason = getattr(routing, 'errorReason', None)
+
+                    # Normalize: could be int 0, string 'NONE', or enum
+                    is_success = (
+                        error_reason is None or  # some versions omit on success
+                        error_reason == 0 or
+                        str(error_reason).upper() == 'NONE'
+                    )
+
+                    # Extract hop count from packet envelope
+                    # hopStart is set by sender to their hop_limit
+                    # Each relay decrements hopLimit
+                    # Hops taken = hopStart - hopLimit
+                    hop_start = packet.get('hopStart', 0)
+                    hop_limit = packet.get('hopLimit', 0)
+                    if hop_start > 0:
+                        hops_taken = max(0, hop_start - hop_limit)
+                    else:
+                        hops_taken = None
+
+                    if is_success:
+                        self._ack_result = DELIVERY_DELIVERED
+                    else:
+                        self._ack_result = DELIVERY_FAILED
+
+                    self._ack_hops = hops_taken
+                    self._ack_event.set()
+
+                    log.info(f"ACK for request {request_id}: "
+                             f"error={error_reason} success={is_success} "
+                             f"hops={hops_taken}")
+                return  # Don't process routing packets as text
+
+            # ---- Text message processing ----
+            if portnum == 'TEXT_MESSAGE_APP':
+                text = decoded.get('text', '')
+                from_raw = packet.get('fromId', packet.get('from', 0))
+                to_raw = packet.get('toId', packet.get('to', 0))
+
+                # Normalize from_id to !hex string
+                if isinstance(from_raw, int):
+                    from_id = _node_num_to_id(from_raw)
+                else:
+                    from_id = str(from_raw)
+
+                # Normalize to_id to !hex string
+                if isinstance(to_raw, int):
+                    to_id = _node_num_to_id(to_raw)
+                else:
+                    to_id = str(to_raw)
+
+                from_name = from_id
+                with self._lock:
+                    if from_id in self.nodes:
+                        from_name = self.nodes[from_id].short_name
+
+                # Detect broadcast: Meshtastic uses ^all (string) or
+                # !ffffffff / 0xFFFFFFFF (int) for broadcast destination
+                is_broadcast = (
+                    to_id == '^all' or
+                    to_id == '!ffffffff' or
+                    (isinstance(to_raw, int) and
+                     (to_raw == 0xFFFFFFFF or to_raw == 0))
+                )
+
+                # Extract SNR and hops for received message metadata
+                rx_snr = packet.get('rxSnr', None)
+                hop_start = packet.get('hopStart', 0)
+                hop_limit = packet.get('hopLimit', 0)
+                if hop_start > 0:
+                    rx_hops = max(0, hop_start - hop_limit)
+                else:
+                    rx_hops = None
+
+                msg = MeshMessage(
+                    text=text,
+                    from_id=from_id,
+                    from_name=from_name,
+                    to_id=to_id,
+                    is_broadcast=is_broadcast,
+                    direction='rx',
+                    snr=rx_snr,
+                    hops=rx_hops,
+                )
+
+                with self._lock:
+                    self.rx_messages.insert(0, msg)
+
+                log.info(f"RX from {from_name}: {text}"
+                         f" (snr={rx_snr} hops={rx_hops})")
+
+                if self.on_message:
+                    self.on_message(msg)
+
+        except Exception as e:
+            log.error(f"Error handling received packet: {e}")
+
+    def _on_node_update_event(self, node, interface):
+        """Called when a node is updated.
+
+        The node dict has 'num' at the top level, not inside 'user'.
+        Structure: {'num': 48622612, 'user': {'longName': '...', ...}, ...}
+
+        During the initial sync guard period, skip updates entirely —
+        _sync_nodes_from_device() already set correct timestamps.
+        Future timestamps from the device clock are clamped to now.
+        """
+        try:
+            # Skip during initial nodeDB dump — sync already handled these
+            if time.monotonic() - self._initial_sync_time <= INITIAL_SYNC_GUARD:
+                return
+            node_num_raw = node.get('num', None)
+            if node_num_raw is None:
+                return
+
+            node_id = _node_num_to_id(int(node_num_raw))
+
+            if node_id == self.my_node_id:
+                return
+
+            user = node.get('user', {})
+            long_name = user.get('longName', node_id)
+            short_name = user.get('shortName', '????')
+
+            last_heard_ts = node.get('lastHeard', 0)
+            if last_heard_ts and last_heard_ts > 0:
+                # Clamp future timestamps to now
+                pi_ts = datetime.now().timestamp()
+                if last_heard_ts > pi_ts:
+                    last_heard = datetime.now()
+                else:
+                    last_heard = datetime.fromtimestamp(last_heard_ts)
+            else:
+                last_heard = datetime.fromtimestamp(0)
+
+            snr = node.get('snr', 0.0)
+            device_metrics = node.get('deviceMetrics', {})
+            battery = device_metrics.get('batteryLevel', 0)
+            hops = node.get('hopsAway', 0)
+
+            with self._lock:
+                self.nodes[node_id] = MeshNode(
+                    node_id, long_name, short_name,
+                    last_heard=last_heard, snr=snr, battery=battery,
+                    hops_away=hops
+                )
+
+            log.info(f"Node updated: {short_name} ({node_id})")
+
+            if self.on_node_update:
+                self.on_node_update(node_id)
+
+        except Exception as e:
+            log.error(f"Error handling node update: {e}")
+
+    # =========================================================================
+    # PUBLIC API
+    # =========================================================================
+    def disconnect(self):
+        """Disconnect from device"""
+        if self.interface:
+            try:
+                pub.unsubscribe(self._on_receive, "meshtastic.receive")
+                pub.unsubscribe(self._on_connection, "meshtastic.connection.established")
+                pub.unsubscribe(self._on_node_update_event, "meshtastic.node.updated")
+            except Exception:
+                pass
+            try:
+                self.interface.close()
+            except Exception:
+                pass
+        self.interface = None
+        self.connected = False
+
+    def send_text(self, text, dest_id=None):
+        """
+        Send a text message. Returns immediately.
+        Check last_send_result after is_sending becomes False.
+        """
+        if not self.connected:
+            return False
+
+        target = dest_id or self.dest_node_id
+        is_broadcast = target is None
+
+        self.is_sending = True
+        self.last_send_result = None
+
+        def _send():
+            try:
+                if self.stub_mode:
+                    self._send_stub(text, target, is_broadcast)
+                    return
+
+                if is_broadcast:
+                    self.interface.sendText(text)
+                    delivery = DELIVERY_SENT
+                    log.info(f"TX broadcast: {text}")
+                else:
+                    target_num = _id_to_node_num(target)
+                    if target_num is None:
+                        log.error(f"Invalid destination: {target}")
+                        self.last_send_result = DELIVERY_FAILED
+                        return
+
+                    # Prepare ACK tracking BEFORE send
+                    self._ack_event.clear()
+                    self._ack_result = None
+                    self._ack_hops = None
+                    self._pending_ack_id = None
+
+                    # sendText returns the MeshPacket with .id = requestId
+                    mesh_packet = self.interface.sendText(
+                        text,
+                        destinationId=target_num,
+                        wantAck=True
+                    )
+
+                    # Capture request ID for ACK matching
+                    if mesh_packet is not None:
+                        self._pending_ack_id = getattr(mesh_packet, 'id', None)
+                        log.info(f"TX to {target}: {text} "
+                                 f"(requestId={self._pending_ack_id})")
+                    else:
+                        log.warning(f"TX to {target}: sendText returned None")
+
+                    delivery = self._wait_for_ack(timeout=60)
+                    log.info(f"TX to {target}: delivery={delivery} "
+                             f"hops={self._ack_hops}")
+
+                msg = MeshMessage(
+                    text=text,
+                    from_id=self.my_node_id or "",
+                    from_name=self.device_long_name,
+                    to_id=target or "^all",
+                    is_broadcast=is_broadcast,
+                    delivery=delivery,
+                    direction='tx',
+                    hops=self._ack_hops if not is_broadcast else None,
+                )
+                with self._lock:
+                    self.tx_messages.insert(0, msg)
+                self.last_send_result = delivery
+
+            except Exception as e:
+                log.error(f"Send error: {e}")
+                self.last_error = str(e)
+                self.last_send_result = DELIVERY_FAILED
+            finally:
+                self._pending_ack_id = None
+                self.is_sending = False
+
+        thread = threading.Thread(target=_send, daemon=True)
+        thread.start()
+        return True
+
+    def _send_stub(self, text, target, is_broadcast):
+        """Stub send with simulated ACK"""
+        import random
+        time.sleep(0.3)
+
+        if is_broadcast:
+            delivery = DELIVERY_SENT
+            hops = None
+        else:
+            time.sleep(0.5)
+            if random.random() < 0.8:
+                delivery = DELIVERY_DELIVERED
+                hops = random.randint(0, 3)
+            else:
+                delivery = DELIVERY_FAILED
+                hops = None
+
+        self._ack_hops = hops
+
+        msg = MeshMessage(
+            text=text,
+            from_id=self.my_node_id or "",
+            from_name=self.device_long_name,
+            to_id=target or "^all",
+            is_broadcast=is_broadcast,
+            delivery=delivery,
+            direction='tx',
+            hops=hops,
+        )
+        with self._lock:
+            self.tx_messages.insert(0, msg)
+        self.last_send_result = delivery
+
+    def _wait_for_ack(self, timeout=60):
+        """
+        Wait for ACK/NAK routing packet matching the pending request ID.
+
+        The Meshtastic firmware sends a ROUTING_APP packet when the
+        destination acknowledges (or the message times out). The
+        _on_receive handler detects these, matches the requestId, and
+        signals the _ack_event.
+
+        Returns DELIVERY_DELIVERED on success, DELIVERY_FAILED on
+        NAK/timeout. Also sets self._ack_hops with hop count from the
+        ACK packet (if available).
+        """
+        if self._pending_ack_id is None:
+            log.warning("No pending ACK ID from sendText — cannot track delivery")
+            # Fall back to a short wait as best effort
+            time.sleep(5)
+            return DELIVERY_SENT
+
+        # Wait for the routing callback to signal the event
+        acked = self._ack_event.wait(timeout=timeout)
+
+        if acked and self._ack_result is not None:
+            result = self._ack_result
+            log.info(f"ACK resolved: {result} "
+                     f"(hops={self._ack_hops})")
+            return result
+        else:
+            log.warning(f"ACK timeout after {timeout}s "
+                        f"for request {self._pending_ack_id}")
+            self._ack_hops = None
+            return DELIVERY_FAILED
+
+    def set_destination(self, node_id):
+        """Set DM destination. None = broadcast."""
+        self.dest_node_id = node_id
+        with self._lock:
+            if node_id and node_id in self.nodes:
+                self.dest_name = self.nodes[node_id].short_name
+            elif node_id:
+                self.dest_name = node_id[:8]
+            else:
+                self.dest_name = "BCAST"
+
+    def get_node_list(self):
+        """Get sorted list of nodes (most recent first)"""
+        with self._lock:
+            nodes = list(self.nodes.values())
+        nodes.sort(key=lambda n: n.last_heard, reverse=True)
+        return nodes
+
+    def get_node_count(self):
+        """Number of recently heard nodes"""
+        with self._lock:
+            return sum(1 for n in self.nodes.values() if n.is_recent())
+
+    def _reconnect_for_node_refresh(self):
+        """Silently reconnect serial to get fresh nodeDB from firmware.
+
+        The Meshtastic firmware updates lastHeard for nodes it hears at
+        the radio level (multi-hop relays, encrypted traffic, etc.) but
+        doesn't always forward those updates over serial to the Python
+        library.  The only way to get the firmware's true, current nodeDB
+        is a fresh serial connection — the firmware dumps the complete
+        database on connect.
+
+        Runs in a background thread.  Brief ~1-2s gap during which
+        incoming text messages could be missed (radio still buffers them
+        on the device, but Python won't see the event).
+        """
+        if self._is_reconnecting:
+            return
+
+        self._is_reconnecting = True
+        log.info("Reconnecting serial for fresh nodeDB...")
+
+        try:
+            # Unsubscribe from old interface events
+            try:
+                pub.unsubscribe(self._on_receive, "meshtastic.receive")
+                pub.unsubscribe(self._on_connection, "meshtastic.connection.established")
+                pub.unsubscribe(self._on_node_update_event, "meshtastic.node.updated")
+            except Exception:
+                pass
+
+            # Close old interface
+            old_interface = self.interface
+            self.interface = None
+            try:
+                old_interface.close()
+            except Exception as e:
+                log.warning(f"Error closing old interface: {e}")
+
+            # Brief pause to let serial port fully release
+            time.sleep(0.5)
+
+            # Open fresh connection (blocks until nodeDB received)
+            new_interface = meshtastic.serial_interface.SerialInterface(
+                devPath=self.port
+            )
+            self.interface = new_interface
+
+            # Verify our node identity (should be same device)
+            my_info = self.interface.myInfo
+            if my_info:
+                self.my_node_num = my_info.my_node_num
+                self.my_node_id = _node_num_to_id(self.my_node_num)
+
+            # Arm sync guard BEFORE resubscribing
+            self._initial_sync_time = time.monotonic()
+
+            # Resubscribe to events on new interface
+            pub.subscribe(self._on_receive, "meshtastic.receive")
+            pub.subscribe(self._on_connection, "meshtastic.connection.established")
+            pub.subscribe(self._on_node_update_event, "meshtastic.node.updated")
+
+            # Fresh nodeDB sync — this is the whole point
+            self._sync_nodes_from_device()
+
+            self.connected = True
+            self._last_resync = time.monotonic()
+            self._last_reconnect = time.monotonic()
+
+            log.info(f"Reconnect complete, {len(self.nodes)} nodes synced")
+
+        except Exception as e:
+            log.error(f"Reconnect failed: {e}")
+            self.last_error = str(e)
+            # If reconnect fails, try to keep going — next cycle will retry
+            if self.interface is None:
+                self.connected = False
+
+        finally:
+            self._is_reconnecting = False
+
+    def poll(self):
+        """Poll for updates. Call from main loop.
+
+        Two maintenance tasks:
+        1. Every NODE_RESYNC_INTERVAL seconds, re-read interface.nodes
+           (handles Python-side staleness from missed pubsub events)
+        2. Every RECONNECT_INTERVAL seconds, force a serial reconnect
+           to get the firmware's true nodeDB (handles packets the firmware
+           never forwarded over serial at all)
+        """
+        if not self.connected:
+            return
+
+        if self.stub_mode:
+            return
+
+        if self._is_reconnecting:
+            return
+
+        now = time.monotonic()
+
+        # Periodic full reconnect for firmware-level nodeDB refresh
+        if now - self._last_reconnect >= RECONNECT_INTERVAL:
+            thread = threading.Thread(
+                target=self._reconnect_for_node_refresh, daemon=True
+            )
+            thread.start()
+            return  # Skip resync this cycle, reconnect does its own
+
+        # Periodic resync from Python-side interface.nodes cache
+        if now - self._last_resync >= NODE_RESYNC_INTERVAL:
+            self._last_resync = now
+            try:
+                self._sync_nodes_from_device()
+            except Exception as e:
+                log.error(f"Periodic node resync failed: {e}")
+
+    # =========================================================================
+    # DEVICE CONFIGURATION
+    # =========================================================================
+    def set_long_name(self, name):
+        """Set this device's long name"""
+        if not self.connected:
+            return False
+        self.device_long_name = name
+        if self.stub_mode:
+            return True
+        try:
+            self.interface.getNode('^local').setOwner(long_name=name)
+            log.info(f"Set long name: {name}")
+            return True
+        except Exception as e:
+            log.error(f"Error setting long name: {e}")
+            return False
+
+    def set_short_name(self, name):
+        """Set this device's short name (max 4 chars)"""
+        if not self.connected:
+            return False
+        name = name[:4]
+        self.device_short_name = name
+        if self.stub_mode:
+            return True
+        try:
+            self.interface.getNode('^local').setOwner(short_name=name)
+            log.info(f"Set short name: {name}")
+            return True
+        except Exception as e:
+            log.error(f"Error setting short name: {e}")
+            return False
+
+    def set_hop_limit(self, hops):
+        """Set relay hop limit (1-7)"""
+        hops = max(1, min(7, hops))
+        self.hop_limit = hops
+        if self.stub_mode:
+            return True
+        try:
+            node = self.interface.getNode('^local')
+            node.localConfig.lora.hop_limit = hops
+            node.writeConfig('lora')
+            log.info(f"Set hop limit: {hops}")
+            return True
+        except Exception as e:
+            log.error(f"Error setting hop limit: {e}")
+            return False
+
+    def set_tx_power(self, power):
+        """Set TX power in dBm (1-30)"""
+        power = max(1, min(30, power))
+        self.tx_power = power
+        if self.stub_mode:
+            return True
+        try:
+            node = self.interface.getNode('^local')
+            node.localConfig.lora.tx_power = power
+            node.writeConfig('lora')
+            log.info(f"Set TX power: {power} dBm")
+            return True
+        except Exception as e:
+            log.error(f"Error setting TX power: {e}")
+            return False
+
+    def set_modem_preset(self, preset_name):
+        """Set modem preset by name"""
+        if preset_name not in MODEM_PRESETS:
+            return False
+        self.modem_preset = preset_name
+        if self.stub_mode:
+            return True
+        try:
+            preset_map = {
+                'LONG_FAST': 0, 'LONG_SLOW': 1, 'MEDIUM_SLOW': 2,
+                'MEDIUM_FAST': 3, 'SHORT_SLOW': 4, 'SHORT_FAST': 5,
+                'LONG_MODERATE': 6,
+            }
+            node = self.interface.getNode('^local')
+            node.localConfig.lora.modem_preset = preset_map[preset_name]
+            node.writeConfig('lora')
+            log.info(f"Set modem preset: {preset_name}")
+            return True
+        except Exception as e:
+            log.error(f"Error setting modem preset: {e}")
+            return False
+
+    def set_device_role(self, role_name):
+        """Set device role by name"""
+        if role_name not in DEVICE_ROLES:
+            return False
+        self.device_role = role_name
+        if self.stub_mode:
+            return True
+        try:
+            role_map = {
+                'CLIENT': 0, 'CLIENT_MUTE': 1, 'ROUTER': 2,
+                'REPEATER': 3, 'CLIENT_HIDDEN': 4, 'LOST_AND_FOUND': 5,
+                'SENSOR': 6, 'TAK': 7, 'TAK_TRACKER': 8,
+            }
+            node = self.interface.getNode('^local')
+            node.localConfig.device.role = role_map[role_name]
+            node.writeConfig('device')
+            log.info(f"Set device role: {role_name}")
+            return True
+        except Exception as e:
+            log.error(f"Error setting device role: {e}")
+            return False
+
+    def set_region(self, region_name):
+        """Set LoRa region. CRITICAL — device will not TX if UNSET."""
+        if region_name not in LORA_REGIONS:
+            return False
+        self.region = region_name
+        if self.stub_mode:
+            return True
+        try:
+            region_map = {
+                'UNSET': 0, 'US': 1, 'EU_433': 2, 'EU_868': 3,
+                'CN': 4, 'JP': 5, 'ANZ': 6, 'KR': 7, 'TW': 8,
+                'RU': 9, 'IN': 10, 'NZ_865': 11, 'TH': 12,
+                'LORA_24': 13, 'UA_433': 14, 'UA_868': 15,
+                'MY_433': 16, 'MY_919': 17, 'SG_923': 18,
+            }
+            node = self.interface.getNode('^local')
+            node.localConfig.lora.region = region_map[region_name]
+            node.writeConfig('lora')
+            log.info(f"Set region: {region_name}")
+            return True
+        except Exception as e:
+            log.error(f"Error setting region: {e}")
+            return False
+
+    # =========================================================================
+    # CHANNEL CONFIGURATION
+    # =========================================================================
+    def set_channel_private(self):
+        """
+        Switch primary channel to private with random AES256 key.
+        Channel name set to ATLAS. Only nodes sharing this key can read traffic.
+        Share key with others via CLI: meshtastic --qr
+        """
+        self.channel_mode = CHANNEL_PRIVATE
+        self.channel_name = "ATLAS"
+        if self.stub_mode:
+            return True
+        try:
+            node = self.interface.getNode('^local')
+            ch = node.channels[0]
+            ch.settings.psk = secrets.token_bytes(32)  # AES-256 random key
+            ch.settings.name = "ATLAS"
+            node.writeChannel(0)
+            log.info("Set channel to PRIVATE (AES256 random key, name='ATLAS')")
+            return True
+        except Exception as e:
+            log.error(f"Error setting private channel: {e}")
+            return False
+
+    def set_channel_private_passphrase(self, passphrase):
+        """
+        Switch primary channel to private with a passphrase-derived key.
+        Uses PBKDF2-HMAC-SHA256 so all terminals with the same passphrase
+        derive the same 32-byte AES key and can communicate.
+        """
+        self.channel_mode = CHANNEL_PRIVATE
+        self.channel_name = "ATLAS"
+
+        # Derive 32-byte key from passphrase using PBKDF2
+        # Fixed salt so all ATLAS devices with same passphrase get same key
+        salt = b'ATLAS_MESH_PSK_v1'
+        key = hashlib.pbkdf2_hmac(
+            'sha256',
+            passphrase.encode('utf-8'),
+            salt,
+            iterations=100000,
+            dklen=32
+        )
+
+        if self.stub_mode:
+            log.info(f"Stub: derived PSK from passphrase '{passphrase}'")
+            return True
+        try:
+            node = self.interface.getNode('^local')
+            ch = node.channels[0]
+            ch.settings.psk = key
+            ch.settings.name = "ATLAS"
+            node.writeChannel(0)
+            log.info(f"Set channel to PRIVATE (PBKDF2 from passphrase, name='ATLAS')")
+            return True
+        except Exception as e:
+            log.error(f"Error setting private channel with passphrase: {e}")
+            return False
+
+    def set_channel_public(self):
+        """
+        Switch primary channel back to the default public key.
+        All Meshtastic devices on same modem preset can hear traffic.
+        """
+        self.channel_mode = CHANNEL_PUBLIC
+        self.channel_name = ""
+        if self.stub_mode:
+            return True
+        try:
+            node = self.interface.getNode('^local')
+            ch = node.channels[0]
+            ch.settings.psk = DEFAULT_PSK
+            ch.settings.name = ""
+            node.writeChannel(0)
+            log.info("Set channel to PUBLIC (default PSK)")
+            return True
+        except Exception as e:
+            log.error(f"Error setting public channel: {e}")
+            return False

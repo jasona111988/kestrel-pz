@@ -1,0 +1,215 @@
+{
+  "batch": 2,
+  "region": "chest_and_torso",
+  "source_documents": [
+    "BSA Wilderness First Aid Curriculum and Doctrine Guidelines (680-008)",
+    "American Red Cross Wilderness and Remote First Aid Emergency Reference Guide",
+    "Where There Is No Doctor (Werner et al., Hesperian, 2010 ed.) — diagrams under CC BY-NC-SA 3.0; medical content paraphrased"
+  ],
+  "conditions": [
+    {
+      "condition_id": "chest_001",
+      "region": "chest_and_torso",
+      "category": "injury",
+      "condition_name": "Rib Fracture",
+      "treatment_steps": [
+        "1. Apply a sling-and-swathe to support the arm on the injured side, which helps ease discomfort and protect the area.",
+        "2. DO NOT wrap a band snugly around the chest — this restricts breathing.",
+        "3. Offer the person a bulky jacket or pillow to hold against the injured side for comfort. Secure with an elastic bandage if available.",
+        "4. Encourage the person to take regular deep breaths, even if it hurts. This keeps the lungs clear of fluid, especially if evacuation will take time.",
+        "5. The person may take acetaminophen or ibuprofen for pain if they can swallow and have no contraindications.",
+        "6. Watch closely for increasing difficulty breathing — this may signal a more serious injury developing."
+      ],
+      "resources_standard": ["sling", "swathe or triangular bandage", "elastic bandage", "acetaminophen or ibuprofen"],
+      "resources_wilderness": ["clothing or bandana for improvised sling", "pillow or rolled jacket"],
+      "escalation_warning": "If breathing difficulty increases, the person may be developing a pneumothorax. Evacuate rapidly.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "chest_002",
+      "region": "chest_and_torso",
+      "category": "injury",
+      "condition_name": "Flail Chest",
+      "treatment_steps": [
+        "1. Identify the flail segment — a section of ribs broken in two or more places. This part of the chest wall will move opposite to the rest of the chest during breathing (in when breathing in, out when breathing out).",
+        "2. Help the person into the position that is easiest for breathing. Strapping or taping the flail segment is no longer recommended; a folded jacket or pad they hold against the area for comfort is fine.",
+        "3. DO NOT tape around the entire chest — this makes breathing harder.",
+        "4. Manage airway, breathing, and circulation (ABCDEs).",
+        "5. Be prepared to give rescue breaths during evacuation if necessary.",
+        "6. Evacuate the person on their side with the injured side down, or in whatever position is most comfortable for breathing."
+      ],
+      "resources_standard": ["bulky dressing or pad", "medical tape", "rescue breathing barrier"],
+      "resources_wilderness": ["folded clothing as padding", "duct tape or strips of cloth"],
+      "escalation_warning": "This is a life-threatening injury. Evacuate rapidly. The person must be carried.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "chest_003",
+      "region": "chest_and_torso",
+      "category": "injury",
+      "condition_name": "Sucking Chest Wound (Penetrating Chest Injury)",
+      "treatment_steps": [
+        "1. Listen for bubbling or sucking noises from the wound when the person breathes.",
+        "2. Best: cover the hole with a vented chest seal, which lets air out but not in.",
+        "3. If you don't have a vented seal, leave the wound open, or cover it loosely with gauze or cloth that does not seal. DO NOT tape plastic or other airtight material down over the wound.",
+        "4. Control bleeding with pressure around the wound, without sealing it airtight.",
+        "5. If breathing gets worse after any covering is applied, remove it at once. A tension pneumothorax may be building, and removing the cover lets trapped air escape.",
+        "6. If an object is impaled in the chest, DO NOT remove it. Stabilize and pack around it.",
+        "7. Place the person in the position easiest for breathing, usually sitting up or lying with the injured side down.",
+        "8. Monitor airway, breathing, and circulation continuously."
+      ],
+      "resources_standard": ["vented chest seal", "gauze dressings", "medical tape", "disposable gloves"],
+      "resources_wilderness": ["clean cloth laid loosely over the wound", "tape or strips of cloth"],
+      "escalation_warning": "This is a life-threatening injury. Evacuate rapidly. If breathing worsens despite treatment, a tension pneumothorax may be developing.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "chest_004",
+      "region": "chest_and_torso",
+      "category": "injury",
+      "condition_name": "Pneumothorax (Collapsed Lung)",
+      "treatment_steps": [
+        "1. Recognize the signs: increasing trouble breathing, rising anxiety, the windpipe/trachea may appear pushed to one side of the neck.",
+        "2. Help the person into a position that is easiest for breathing — usually sitting upright.",
+        "3. If caused by a penetrating wound, use a vented chest seal or leave the wound open (see Sucking Chest Wound).",
+        "4. Keep the person calm and reassured — anxiety worsens breathing difficulty.",
+        "5. Monitor airway and breathing continuously.",
+        "6. There is no further wilderness first aid treatment available for this condition beyond wound care and positioning."
+      ],
+      "resources_standard": ["vented chest seal if wound is present", "medical tape"],
+      "resources_wilderness": ["loose clean cloth if wound is present"],
+      "escalation_warning": "This is a life-threatening condition. A tension pneumothorax (air trapped under pressure) can cause death. Evacuate rapidly. The person must be carried.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "chest_005",
+      "region": "chest_and_torso",
+      "category": "illness",
+      "condition_name": "Heart Attack",
+      "treatment_steps": [
+        "1. Keep the person physically and emotionally calm.",
+        "2. DO NOT allow the person to walk — not even a short distance.",
+        "3. Place the person in a position of comfort, usually sitting up slightly.",
+        "4. Give the person aspirin to chew: two to four low-dose (81 mg) tablets, or one regular (325 mg) tablet. The person must be able to swallow and have no known allergy to aspirin. Coated aspirin is less effective but can be used if nothing else is available.",
+        "5. If the person has prescribed nitroglycerin and has a strong pulse at the wrist, help them place one tablet under the tongue while sitting. Follow the prescription instructions. Do NOT give nitroglycerin if the person has taken an erectile dysfunction drug (such as Viagra or Cialis) in the last 48 hours.",
+        "6. If the person becomes unconscious and stops breathing, begin CPR immediately. Use an AED if one is available.",
+        "7. The person must be carried out — do not let them exert themselves."
+      ],
+      "resources_standard": ["aspirin (81 mg chewable or 325 mg)", "AED if available", "person's own nitroglycerin if prescribed"],
+      "resources_wilderness": ["aspirin from first aid kit"],
+      "escalation_warning": "This is a life-threatening emergency. Evacuate rapidly. The person must be carried. Be prepared to perform CPR at any time.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "chest_006",
+      "region": "chest_and_torso",
+      "category": "illness",
+      "condition_name": "Asthma Attack",
+      "treatment_steps": [
+        "1. Reassure the person and keep them calm.",
+        "2. Help the person sit upright in a comfortable position for breathing.",
+        "3. Assist the person with their prescribed quick-relief inhaler (NOT a long-acting preventive inhaler):",
+        "4. Confirm the inhaler is the person's own. An expired inhaler is better than none in an emergency.",
+        "5. Shake the inhaler. Remove the mouthpiece cover. Attach spacer tube if present.",
+        "6. Have the person breathe out fully, then place lips tightly around the mouthpiece.",
+        "7. As the person breathes in slowly, press down on the canister. The person should take a full deep breath and hold it for a count of 10.",
+        "8. The dose may be repeated once after 1 to 2 minutes, then every 5 to 10 minutes as needed. Full effect may take 5 to 15 minutes.",
+        "9. Have the person rinse their mouth with water after using the inhaler.",
+        "10. Care for shock — keep the person from getting chilled or overheated."
+      ],
+      "resources_standard": ["person's own prescribed quick-relief inhaler", "water for mouth rinsing"],
+      "resources_wilderness": ["person's own prescribed quick-relief inhaler"],
+      "escalation_warning": "If breathing does not improve within 15 minutes of inhaler use, evacuate rapidly. If no inhaler is available, evacuate immediately.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "chest_007",
+      "region": "chest_and_torso",
+      "category": "illness",
+      "condition_name": "Bronchitis (Acute or Chronic)",
+      "treatment_steps": [
+        "1. Recognize: cough that lasts for months or longer, often producing thick mucus or phlegm. May be worse in the morning. Episodes flare with cold, dust, smoke, or chest infection.",
+        "2. Distinguish from pneumonia: bronchitis cough is usually NOT accompanied by high fever, sharp chest pain on breathing, or fast shallow breathing. If those appear, treat as pneumonia.",
+        "3. Stop smoking. This is the single most important step — smoking causes and worsens chronic bronchitis.",
+        "4. Stay away from wood smoke, dust, and irritating fumes wherever possible.",
+        "5. Drink plenty of water to thin mucus.",
+        "6. Steam inhalation (lean over a bowl of just-boiled water with a towel over the head) helps loosen phlegm.",
+        "7. Encourage the person to cough up phlegm rather than swallow it. Postural drainage (lying with the head lower than the chest for 15 minutes a few times a day) helps clear lungs.",
+        "8. Light exercise as tolerated keeps the lungs moving.",
+        "9. If signs of bacterial infection develop (yellow/green phlegm with fever) and antibiotics are available, the person trained, a course of an appropriate antibiotic may be needed."
+      ],
+      "resources_standard": ["water", "bowl and hot water for steam", "towel"],
+      "resources_wilderness": ["any heated water for steam", "any clean cloth"],
+      "escalation_warning": "Bronchitis that suddenly produces high fever, sharp chest pain, or fast shallow breathing has progressed to pneumonia — see Pneumonia. A long-term smoker with worsening shortness of breath may have emphysema; that is permanent and not reversible by field care.",
+      "evacuation": "not_required",
+      "wtnid_source": "WTNID 2010, p.170",
+      "illustrations": [
+        {
+          "file": "bronchitis_chronic_cough.png",
+          "caption": "Long-term bronchitis can cause a barrel-shaped chest",
+          "step": null
+        }
+      ]
+    },
+    {
+      "condition_id": "chest_008",
+      "region": "chest_and_torso",
+      "category": "illness",
+      "condition_name": "Pneumonia",
+      "treatment_steps": [
+        "1. Recognize: sudden onset of high fever and chills, fast and often shallow breathing, sharp chest pain that worsens with each breath or cough, cough that brings up rusty or yellow-green phlegm, sometimes blood-streaked. The person looks ill, may be confused, lips and nail beds may turn blue.",
+        "2. Count breaths over a full minute while the person is at rest. More than 30 breaths per minute in an adult, or more than 50 in a young child, is a danger sign.",
+        "3. Pneumonia is a medical emergency. Begin evacuation arrangements immediately.",
+        "4. While arranging evacuation: have the person rest sitting up or propped at an angle — breathing is easier than lying flat.",
+        "5. Give plenty of fluids — small amounts often.",
+        "6. For fever, give acetaminophen or ibuprofen at recommended doses.",
+        "7. If antibiotics are available and the person is trained, begin them without delay. Pneumonia kills quickly without antibiotics; do not wait to see if the person improves first.",
+        "8. Keep the person warm but not overheated. Cool damp cloth on the forehead for high fever.",
+        "9. Encourage shallow gentle coughing to clear lungs. Steam inhalation or drinking warm fluids can help loosen phlegm.",
+        "10. Watch for asthma-like wheezing in someone with asthma — they may need their inhaler more frequently."
+      ],
+      "resources_standard": ["antibiotics if trained", "acetaminophen or ibuprofen", "water and fluids", "support for sitting up"],
+      "resources_wilderness": ["any clean drinking water", "any non-aspirin pain reliever from kit", "evacuation plan"],
+      "escalation_warning": "Pneumonia is life-threatening, especially in young children, the elderly, and the unwell. Blue lips or nail beds, confusion, or breathing rate over 30 in an adult are signs of severe disease. Evacuate by the fastest available means.",
+      "evacuation": "go_fast",
+      "wtnid_source": "WTNID 2010, p.171",
+      "illustrations": [
+        {
+          "file": "pneumonia_lung_anatomy.png",
+          "caption": "Pneumonia is infection of the lung tissue itself, not just the airways",
+          "step": null
+        }
+      ]
+    },
+    {
+      "condition_id": "chest_009",
+      "region": "chest_and_torso",
+      "category": "illness",
+      "condition_name": "Hepatitis Recognition",
+      "treatment_steps": [
+        "1. Recognize: loss of appetite, especially for fatty or fried foods that previously seemed normal; nausea; tiredness; mild fever. Pain or tenderness in the upper-right belly under the ribs.",
+        "2. After several days, the whites of the eyes turn yellow. Skin may also turn yellow (jaundice). Urine becomes dark like tea. Stools may turn pale or clay-colored.",
+        "3. Hepatitis spreads through contaminated food/water (Hep A, E) or through blood and body fluids (Hep B, C). Assume it is contagious.",
+        "4. There is no specific medicine in the field that cures hepatitis — most cases resolve over weeks with rest.",
+        "5. Strict bed rest until energy returns and the yellow color fades. This typically takes 2 to 6 weeks.",
+        "6. Keep meals light and easy to digest. Avoid greasy and fried foods which the inflamed liver cannot process.",
+        "7. Drink plenty of fluids. Sweet drinks (juice, watered honey) help the liver.",
+        "8. Strictly NO alcohol — and avoid all medicines that the liver clears (especially acetaminophen/Tylenol). Many medicines harm an inflamed liver.",
+        "9. Wash hands rigorously and do not share food, dishes, or towels with the affected person until well after recovery.",
+        "10. Do not let an injection or any blood-contact procedure happen without sterile equipment — Hep B and C spread that way."
+      ],
+      "resources_standard": ["bed and rest area", "light digestible food", "sweet fluids", "soap"],
+      "resources_wilderness": ["any sheltered rest area", "broth, rice, fruit, watered honey", "clean water for hand washing"],
+      "escalation_warning": "Confusion, severe vomiting that prevents drinking, bleeding from gums or nose, or worsening yellow color over days is liver failure. Evacuate immediately — this is life-threatening. Hepatitis in a pregnant woman is also a medical emergency.",
+      "evacuation": "go_slow",
+      "wtnid_source": "WTNID 2010, p.172",
+      "illustrations": [
+        {
+          "file": "hepatitis_signs.png",
+          "caption": "Loss of appetite, especially for fatty foods, is an early sign",
+          "step": 1
+        }
+      ]
+    }
+  ]
+}

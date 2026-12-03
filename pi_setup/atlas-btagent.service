@@ -1,0 +1,15 @@
+[Unit]
+Description=Atlas Bluetooth pairing agent (accepts pairing without a screen prompt)
+After=bluetooth.service
+Requires=bluetooth.service
+PartOf=bluetooth.service
+
+[Service]
+ExecStart=/usr/bin/bt-agent -c NoInputNoOutput -p /etc/bluetooth/atlas-pins
+Restart=always
+RestartSec=3
+TimeoutStopSec=2
+KillSignal=SIGKILL
+
+[Install]
+WantedBy=bluetooth.target

@@ -1,0 +1,37 @@
+# ATLAS RADIOVISION (Atlas mini) - what stays OUT of the GitHub repo.
+# The PC folder and the Pi keep all of this; only source code goes to GitHub.
+
+# Python build junk
+__pycache__/
+*.pyc
+
+# Old copies / backups (backups live in 'atlas mini program archive')
+*.bak
+*_before_*
+*.tgz
+*.zip
+
+# User data: pictures, clips, audio, albums, saves, chat history, settings
+sstv/gallery/
+teletype/data/
+comm_terminal/data/
+config/master.json
+rx_raw_*.wav
+
+# Generated caches (rebuilt on the Pi)
+intro/cache/
+comm_terminal/lora/ring_cache/
+
+# Source media and design files not needed to run
+atlas_mini_sketch.ai
+*.ai
+static sound.wav
+logo sound.mp3
+buzzer.mp3
+
+# Secrets, in case any ever land here
+*.key
+*.pem
+.env
+secrets*
+*credentials*

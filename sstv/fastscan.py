@@ -1,0 +1,971 @@
+"""
+FAST SCAN (Atlas only, Jase 2026-12-02).
+
+A short video clip sent store-and-forward as analog FM over radio audio,
+the same way SSTV sends a picture: 1500 Hz = black, 2300 Hz = white,
+1200 Hz sync pulse at the start of every line.
+
+    header   standard SSTV leader + VIS with our own code (the "ID tone",
+             17 = B/W, 19 = CLR), so receivers that do not know the mode
+             just ignore it; then one more VIS-style word (start bit, 9 bits,
+             parity, stop bit, 360 ms) saying QUALITY, LENGTH, SOUND and
+             SCRAMBLE, so the receiver needs no settings
+    line     1200 Hz sync 1.5 ms, porch 0.8 ms (1500 Hz, 1900 on chroma lines),
+             W pixels x 0.22 ms, last pixel held 0.8 ms
+    B/W      frames x H lines (grey)
+    CLR      frames x (H Y lines + H/2 chroma lines); chroma line = W/2 R-Y +
+             W/2 B-Y samples in the W pixel slots, averaged over 2 Y rows
+    QUALITY  SHARP 96x72 @ 10 fps, SMOOTH 64x48 @ 20 fps, DETAIL 128x96 @ 5 fps
+    LENGTH   1-15 s
+    SOUND    after the last line: marker (1900 Hz 300 ms, 1200 Hz 100 ms),
+             then the clip's own sound, as it is (analog): VOICE = real speed
+             (LENGTH seconds), LO-FI = squeezed to double speed (LENGTH / 2 s,
+             the receiver slows it back: half the bandwidth, rough on purpose)
+    SCRAMBLE the sound's 300-3000 Hz band turned upside down on air / tape
+             (garbled); the receiver turns it back (Jase 2026-12-02)
+
+Raw and grainy on purpose: the receiver averages each pixel's own slot and
+nothing else, no smoothing between pixels or frames. The decoder follows the
+line syncs (phase + speed), so a sender running slightly fast or slow still
+lines up.
+"""
+import math
+import os
+import time
+import wave
+
+import numpy as np
+
+FS = 11025                    # SSTV audio rate (config.SAMPLE_RATE)
+SYNC_MS = 1.5
+PORCH_MS = 0.8
+PX_MS = 0.22
+HOLD_MS = 0.8                 # last pixel held a little, so the next sync can't smear into it
+F_CPORCH = 1900.0             # chroma line porch = neutral colour
+F_SYNC, F_PORCH, F_BLACK, F_WHITE = 1200.0, 1500.0, 1500.0, 2300.0
+MAX_MISSED = 175               # lines without a sync (~3 s) before RX gives up
+QUIET_LINES = 90               # lines of near silence (~1.5 s) before RX gives up
+
+MODE_FS = "FAST SCAN"         # the one TX mode entry (colour etc. in its settings menu)
+MODE_BW = "FAST SCAN B/W"
+MODE_CLR = "FAST SCAN CLR"
+MODES = (MODE_BW, MODE_CLR)
+VIS = {MODE_BW: 17, MODE_CLR: 19}             # unused by the standard SSTV modes
+MODE_FROM_VIS = {v: k for k, v in VIS.items()}
+SHORT = {MODE_BW: "FSBW", MODE_CLR: "FSCLR"}  # file name tags
+MODE_FROM_SHORT = {v: k for k, v in SHORT.items()}
+
+# QUALITY (Jase 2026-12-02): name -> (width, height, fps)
+QUALITY = {'SHARP': (96, 72, 10), 'SMOOTH': (64, 48, 20), 'DETAIL': (128, 96, 5)}
+QUALITIES = ('SHARP', 'SMOOTH', 'DETAIL')
+MIN_LEN, MAX_LEN = 1, 15
+
+# defaults = SHARP, 5 s (what every clip was before the settings menu)
+W, H = 96, 72
+N_FRAMES = 50
+CLIP_FPS = 10
+LINE_MS = SYNC_MS + PORCH_MS + W * PX_MS + HOLD_MS   # 24.22 ms
+
+LEAD_MS = 50.0                # receiver starts this long before the ID tone's line-0 estimate
+VIS_MS = 300 + 10 + 300 + 30 + 8 * 30 + 30     # leader, break, leader, VIS (910 ms)
+EXT_BITS = 9
+EXT_MS = 30 + (EXT_BITS + 1) * 30 + 30         # settings word (360 ms)
+HEADER_MS = VIS_MS + EXT_MS
+MARK_HI_MS, MARK_LO_MS = 300, 100              # sound marker
+TAIL_MS = 300
+SOUND_PEAK = 24000
+SOUNDS = ('', 'VOICE', 'LOFI')                 # '' = no sound
+SCRAMBLE_HZ = (300.0, 3000.0)
+
+
+class Spec:
+    """What a clip is: colour mode, quality, length (s), sound on/off."""
+
+    def __init__(self, mode=MODE_CLR, quality='SHARP', length=5, sound='', scramble=False):
+        self.mode = mode if mode in MODES else MODE_CLR
+        self.quality = quality if quality in QUALITY else 'SHARP'
+        self.length = int(min(MAX_LEN, max(MIN_LEN, int(length))))
+        if sound is True:
+            sound = 'VOICE'
+        self.sound = sound if sound in SOUNDS else ''
+        self.scramble = bool(scramble) and bool(self.sound)
+
+    @property
+    def sound_air_s(self):
+        """Seconds of sound on air (LO-FI goes at double speed)."""
+        if not self.sound:
+            return 0.0
+        return self.length / 2.0 if self.sound == 'LOFI' else float(self.length)
+
+    @property
+    def w(self):
+        return QUALITY[self.quality][0]
+
+    @property
+    def h(self):
+        return QUALITY[self.quality][1]
+
+    @property
+    def size(self):
+        return self.w, self.h
+
+    @property
+    def fps(self):
+        return QUALITY[self.quality][2]
+
+    @property
+    def n_frames(self):
+        return self.fps * self.length
+
+    @property
+    def line_ms(self):
+        return SYNC_MS + PORCH_MS + self.w * PX_MS + HOLD_MS
+
+    def lines_per_frame(self):
+        return self.h + self.h // 2 if self.mode == MODE_CLR else self.h
+
+    def total_lines(self):
+        return self.n_frames * self.lines_per_frame()
+
+    def code(self):
+        """The settings word: bits 0-1 quality, 2-5 length-1, 6-7 sound
+        (0 none, 1 VOICE, 2 LO-FI), 8 scramble."""
+        return (QUALITIES.index(self.quality) | ((self.length - 1) << 2)
+                | (SOUNDS.index(self.sound) << 6) | (0x100 if self.scramble else 0))
+
+    @classmethod
+    def from_code(cls, mode, code):
+        q = code & 3
+        snd = (code >> 6) & 3
+        if q >= len(QUALITIES) or snd >= len(SOUNDS):
+            return None
+        return cls(mode, QUALITIES[q], ((code >> 2) & 15) + 1, SOUNDS[snd], bool(code & 0x100))
+
+    def replace(self, **kw):
+        d = dict(mode=self.mode, quality=self.quality, length=self.length, sound=self.sound,
+                 scramble=self.scramble)
+        d.update(kw)
+        return Spec(**d)
+
+    def _key(self):
+        return (self.mode, self.quality, self.length, self.sound, self.scramble)
+
+    def __eq__(self, o):
+        return isinstance(o, Spec) and self._key() == o._key()
+
+    def __repr__(self):
+        return (f"Spec({self.mode}, {self.quality} {self.w}x{self.h}@{self.fps}, "
+                f"{self.length}s{', ' + self.sound if self.sound else ''}"
+                f"{', scrambled' if self.scramble else ''})")
+
+
+def as_spec(x):
+    if isinstance(x, Spec):
+        return x
+    return Spec(x if x in MODES else MODE_CLR)
+
+
+def lines_per_frame(spec):
+    return as_spec(spec).lines_per_frame()
+
+
+def total_lines(spec):
+    return as_spec(spec).total_lines()
+
+
+def send_seconds(spec):
+    """Estimated air time, shown before TX."""
+    sp = as_spec(spec)
+    ms = HEADER_MS + sp.total_lines() * sp.line_ms + TAIL_MS
+    if sp.sound:
+        ms += MARK_HI_MS + MARK_LO_MS + sp.sound_air_s * 1000.0
+    return ms / 1000.0
+
+
+def is_fastscan(mode_name):
+    return mode_name in MODES or mode_name == MODE_FS
+
+
+# ─── frames ────────────────────────────────────────────────────────────────
+
+def _ycc(rgb):
+    rgb = rgb.astype(np.float32)
+    y = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+    cr = 128.0 + 0.713 * (rgb[..., 0] - y)
+    cb = 128.0 + 0.564 * (rgb[..., 2] - y)
+    return y, cr, cb
+
+
+def _rgb(y, cr, cb):
+    r = y + (cr - 128.0) / 0.713
+    b = y + (cb - 128.0) / 0.564
+    g = (y - 0.299 * r - 0.114 * b) / 0.587
+    return np.clip(np.stack((r, g, b), -1), 0, 255).astype(np.uint8)
+
+
+def shrink(frame, mode, size=None):
+    """Any RGB frame -> size (default W x H) (centre crop to 4:3, box average).
+    Grey for B/W."""
+    W_, H_ = size or (W, H)
+    f = np.asarray(frame)
+    if f.ndim == 2:
+        f = np.stack((f, f, f), -1)
+    f = f[..., :3]
+    h, w = f.shape[:2]
+    if w * 3 > h * 4:              # too wide
+        nw = h * 4 // 3
+        f = f[:, (w - nw) // 2:(w - nw) // 2 + nw]
+    elif w * 3 < h * 4:
+        nh = w * 3 // 4
+        f = f[(h - nh) // 2:(h - nh) // 2 + nh]
+    h, w = f.shape[:2]
+    if h == H_ and w == W_:
+        out = np.ascontiguousarray(f).astype(np.uint8)
+        return _grey_u8(out) if mode == MODE_BW else out
+    if h < H_ or w < W_:
+        # smaller than a frame (an older 64x48 clip): plain pixel repeat
+        out = f[(np.arange(H_) * h) // H_][:, (np.arange(W_) * w) // W_].astype(np.uint8)
+        return _grey_u8(out) if mode == MODE_BW else out
+    k = min(h // H_, w // W_)
+    if k >= 2 and (h != k * H_ or w != k * W_):
+        # trim the edges to a whole number of blocks (640x480 -> 576x432 for
+        # 96x72): keeps the cheap block average below (the cumsum path takes
+        # ~0.3 s a frame on the Pi)
+        y0, x0 = (h - k * H_) // 2, (w - k * W_) // 2
+        f = f[y0:y0 + k * H_, x0:x0 + k * W_]
+        h, w = f.shape[:2]
+    if h % H_ == 0 and w % W_ == 0:
+        # camera preview: plain block average, cheap on the Pi
+        # summed with strided slices: ~8 ms a frame on the Pi (numpy's
+        # multi-axis mean took ~70 ms)
+        ky, kx = h // H_, w // W_
+        r = f[0::ky].astype(np.uint32)
+        for i in range(1, ky):
+            r += f[i::ky]
+        c = r[:, 0::kx].copy()
+        for i in range(1, kx):
+            c += r[:, i::kx]
+        out = (c // (ky * kx)).astype(np.uint8)
+        if mode == MODE_BW:
+            out = _grey_u8(out)
+        return out
+    ys = (np.arange(H_ + 1) * h) // H_
+    xs = (np.arange(W_ + 1) * w) // W_
+    # box average via cumulative sums
+    c = np.zeros((h + 1, w + 1, 3), dtype=np.float64)
+    c[1:, 1:] = f.astype(np.float64).cumsum(0).cumsum(1)
+    s = c[ys[1:]][:, xs[1:]] - c[ys[:-1]][:, xs[1:]] - c[ys[1:]][:, xs[:-1]] + c[ys[:-1]][:, xs[:-1]]
+    area = np.outer(np.diff(ys), np.diff(xs))[..., None]
+    out = (s / area).astype(np.uint8)
+    if mode == MODE_BW:
+        out = _grey_u8(out)
+    return out
+
+
+def clip_crop(h, w, size=None):
+    """(y0, y1, x0, x1): the part of an h x w (4:3) camera frame a clip keeps."""
+    W_, H_ = size or (W, H)
+    k = min(h // H_, w // W_)
+    if k < 2:
+        return 0, h, 0, w
+    y0, x0 = (h - k * H_) // 2, (w - k * W_) // 2
+    return y0, y0 + k * H_, x0, x0 + k * W_
+
+
+def _grey_u8(out):
+    g = (0.299 * out[..., 0] + 0.587 * out[..., 1] + 0.114 * out[..., 2]).astype(np.uint8)
+    return np.stack((g, g, g), -1)
+
+
+def fit_frames(frames, spec):
+    """Exactly spec.n_frames frames of the spec's size (repeats/drops evenly
+    over the whole clip, so the clip keeps its running time)."""
+    sp = as_spec(spec)
+    frames = list(frames)
+    if not frames:
+        frames = [np.zeros((sp.h, sp.w, 3), np.uint8)]
+    idx = np.linspace(0, len(frames) - 1, sp.n_frames).round().astype(int)
+    cache = {}
+    out = []
+    for i in idx:
+        if i not in cache:
+            cache[i] = shrink(frames[i], sp.mode, sp.size)
+        out.append(cache[i])
+    return out
+
+
+def fit_sound(sound, spec, fs=FS):
+    """The clip's sound, exactly LENGTH seconds, peak at SOUND_PEAK."""
+    sp = as_spec(spec)
+    n = int(sp.length * fs)
+    a = np.zeros(n, np.float64)
+    if sound is not None and len(sound):
+        x = np.asarray(sound, dtype=np.float64)[:n]
+        a[:len(x)] = x
+    return loud(a)
+
+
+def _invert_band(x, fs=FS):
+    """Turn the 300-3000 Hz band upside down (f -> 3300 - f). Doing it twice
+    gives the sound back (scramble on TX, unscramble on RX)."""
+    x = np.asarray(x, dtype=np.float64)
+    n = len(x)
+    if n < 16:
+        return x
+    S = np.fft.rfft(x)
+    df = fs / float(n)
+    lo, hi = SCRAMBLE_HZ
+    K = int(round((lo + hi) / df))
+    k = np.arange(int(np.ceil(lo / df)), int(np.floor(hi / df)) + 1)
+    k = k[(K - k >= 0) & (K - k < len(S)) & (k < len(S))]
+    out = np.zeros_like(S)
+    out[k] = np.conj(S[K - k])
+    return np.fft.irfft(out, n)
+
+
+def _speed(x, factor):
+    """Play x factor times faster (factor 2: low-passed first, half the samples)."""
+    x = np.asarray(x, dtype=np.float64)
+    n = len(x)
+    if n < 4:
+        return x
+    if factor > 1:
+        S = np.fft.rfft(x)
+        cut = int(len(S) / factor * 0.95)
+        S[cut:] = 0
+        x = np.fft.irfft(S, n)
+    m = max(1, int(round(n / float(factor))))
+    return np.interp(np.arange(m) * (n - 1) / float(max(1, m - 1)), np.arange(n), x)
+
+
+def loud(a):
+    """Clip sound made loud (Jase 2026-12-02: it was a whisper): the busy part
+    of the sound (95th percentile) driven past full scale, peaks
+    rounded off (soft clip) instead of setting the level."""
+    a = np.asarray(a, dtype=np.float64)
+    if not len(a):
+        return a.astype(np.int16)
+    a = a - a.mean()
+    p = float(np.percentile(np.abs(a), 95))
+    if p < 30.0:
+        return np.clip(a, -32767, 32767).astype(np.int16)    # silence: leave it
+    y = a * min(80.0, 45000.0 / p)        # driven into the soft clip: ~+11 dB on a typical clip
+    return (32000.0 * np.tanh(y / 32000.0)).astype(np.int16)
+
+
+def _peak(a):
+    a = np.asarray(a, dtype=np.float64)
+    a = a - (a.mean() if len(a) else 0.0)
+    pk = float(np.max(np.abs(a))) if len(a) else 0.0
+    if pk > 50.0:
+        a = a * (SOUND_PEAK / pk)
+    return np.clip(a, -32767, 32767).astype(np.int16)
+
+
+def sound_to_air(sound, spec, fs=FS):
+    """The clip's sound (LENGTH s) as it goes on air: LO-FI squeezed, scrambled."""
+    sp = as_spec(spec)
+    a = fit_sound(sound, sp, fs).astype(np.float64)
+    if sp.sound == 'LOFI':
+        a = _speed(a, 2.0)
+    if sp.scramble:
+        a = _invert_band(a, fs)
+    a = _peak(a)
+    n = int(round(sp.sound_air_s * fs))
+    out = np.zeros(n, np.int16)
+    out[:min(n, len(a))] = a[:n]
+    return out
+
+
+def sound_from_air(air, spec, fs=FS, speed=1.0):
+    """What the receiver cut from the air back to the clip's sound. speed: the
+    decoder's line length / nominal (tape slow > 1), undone first so pitch and
+    the unscramble line up."""
+    sp = as_spec(spec)
+    a = np.asarray(air, dtype=np.float64)
+    if abs(speed - 1.0) > 0.001:
+        a = _speed(a, speed)
+    if sp.scramble:
+        a = _invert_band(a, fs)
+    if sp.sound == 'LOFI':
+        a = _speed(a, 0.5)
+    return fit_sound(a, sp, fs)
+
+
+# ─── encoder ───────────────────────────────────────────────────────────────
+
+class _Tone:
+    """Frequency segments -> one phase-continuous sine (sample-exact timing)."""
+
+    def __init__(self, fs):
+        self.fs = fs
+        self.t = 0.0          # running time in samples (float)
+        self.parts = []
+
+    def add(self, freq, ms):
+        t1 = self.t + ms * self.fs / 1000.0
+        n = int(round(t1)) - int(round(self.t))
+        if n > 0:
+            self.parts.append(np.full(n, freq, dtype=np.float32))
+        self.t = t1
+
+    def add_pixels(self, freqs, ms_each):
+        """Many equal-length segments at once (one line of pixels)."""
+        edges = np.round(self.t + np.arange(len(freqs) + 1) * ms_each * self.fs / 1000.0).astype(int)
+        counts = np.diff(edges)
+        self.parts.append(np.repeat(np.asarray(freqs, dtype=np.float32), counts))
+        self.t += len(freqs) * ms_each * self.fs / 1000.0
+
+    def render(self, amp=30000.0):
+        f = np.concatenate(self.parts) if self.parts else np.zeros(0, np.float32)
+        phase = 2.0 * np.pi * np.cumsum(f.astype(np.float64)) / self.fs
+        return (np.sin(phase) * amp).astype(np.int16)
+
+
+def _bits(tone, value, n):
+    """start bit, n data bits (LSB first, 1100 = 1, 1300 = 0), even parity, stop bit"""
+    tone.add(1200, 30)
+    par = 0
+    for i in range(n):
+        bit = (value >> i) & 1
+        par ^= bit
+        tone.add(1100 if bit else 1300, 30)
+    tone.add(1100 if par else 1300, 30)
+    tone.add(1200, 30)
+
+
+def _vis(tone, code):
+    tone.add(1900, 300)
+    tone.add(1200, 10)
+    tone.add(1900, 300)
+    _bits(tone, code, 7)
+
+
+def _px_freq(v):
+    return F_BLACK + (F_WHITE - F_BLACK) * (np.asarray(v, dtype=np.float32) / 255.0)
+
+
+def encode(frames, spec, sound=None, fs=FS, progress=None):
+    """frames: list of RGB frames (any size), spec: Spec (or a colour mode for
+    SHARP 5 s), sound: the clip's own sound at fs (used when spec.sound).
+    Returns int16 audio."""
+    sp = as_spec(spec)
+    frames = fit_frames(frames, sp)
+    w, h = sp.size
+    tone = _Tone(fs)
+    _vis(tone, VIS[sp.mode])
+    _bits(tone, sp.code(), EXT_BITS)
+    for k, fr in enumerate(frames):
+        y, cr, cb = _ycc(fr)
+        for row in range(h):
+            tone.add(F_SYNC, SYNC_MS)
+            tone.add(F_PORCH, PORCH_MS)
+            fy = _px_freq(y[row])
+            tone.add_pixels(fy, PX_MS)
+            tone.add(float(fy[-1]), HOLD_MS)
+            if sp.mode == MODE_CLR and row % 2 == 1:
+                # one chroma line after every second Y line: rows (row-1, row)
+                r2 = slice(row - 1, row + 1)
+                crl = cr[r2].reshape(2, w // 2, 2).mean(axis=(0, 2))
+                cbl = cb[r2].reshape(2, w // 2, 2).mean(axis=(0, 2))
+                tone.add(F_SYNC, SYNC_MS)
+                tone.add(F_CPORCH, PORCH_MS)
+                fc = _px_freq(np.concatenate((crl, cbl)))
+                tone.add_pixels(fc, PX_MS)
+                tone.add(float(fc[-1]), HOLD_MS)
+        if progress:
+            progress(k + 1, len(frames))
+    if not sp.sound:
+        tone.add(1500, TAIL_MS)
+        return tone.render()
+    tone.add(1900, MARK_HI_MS)
+    tone.add(1200, MARK_LO_MS)
+    head = tone.render()
+    tail = _Tone(fs)
+    tail.add(1500, TAIL_MS)
+    return np.concatenate((head, sound_to_air(sound, sp, fs), tail.render()))
+
+
+# ─── ID tone (VIS code) + settings byte reader ────────────────────────────
+
+def _goertzel(seg, freq, fs):
+    t = np.arange(len(seg)) / fs
+    return abs(np.sum(seg * np.exp(-2j * np.pi * freq * t)))
+
+
+def read_bits(audio, start_bit, n, fs=FS):
+    """Read n data bits + even parity after a start bit beginning at start_bit
+    (+-5 ms). Returns the value, or None if parity/levels look wrong."""
+    best = None
+    for shift_ms in (0.0, -4.0, 4.0):
+        bits = []
+        ok = True
+        for i in range(n + 1):
+            c = start_bit + (30.0 * (i + 1) + 15.0 + shift_ms) * fs / 1000.0
+            a, b = int(c - 0.009 * fs), int(c + 0.009 * fs)
+            if a < 0 or b > len(audio):
+                return None
+            seg = np.asarray(audio[a:b], dtype=np.float64)
+            e1 = _goertzel(seg, 1100, fs)
+            e3 = _goertzel(seg, 1300, fs)
+            if max(e1, e3) < 1e-6 or max(e1, e3) < 1.6 * min(e1, e3):
+                ok = False
+            bits.append(1 if e1 > e3 else 0)
+        code = sum(b << i for i, b in enumerate(bits[:n]))
+        par = 0
+        for b in bits[:n]:
+            par ^= b
+        if ok and par == bits[n]:
+            return code
+        if best is None and par == bits[n]:
+            best = code
+    return best
+
+
+def read_vis_code(audio, start_bit, fs=FS):
+    """audio: samples holding the VIS, start_bit: index where the start bit
+    begins (+-5 ms). Returns the code or None if parity/levels look wrong."""
+    return read_bits(audio, start_bit, 7, fs)
+
+
+def read_spec(audio, start_bit, mode, fs=FS):
+    """The settings byte right after the VIS stop bit (start_bit = where the VIS
+    stop bit ends). Returns a Spec, or None for a clip from before the settings
+    menu (no settings byte: line 0 starts there)."""
+    a = int(start_bit + 5e-3 * fs)
+    b = int(start_bit + 25e-3 * fs)
+    if a < 0 or b > len(audio):
+        return None
+    seg = np.asarray(audio[a:b], dtype=np.float64)
+    e12 = _goertzel(seg, 1200, fs)
+    other = max(_goertzel(seg, f, fs) for f in (1500, 1700, 1900, 2100, 2300))
+    if e12 < 1.5 * other:
+        return None                     # pixels there, not a start bit
+    code = read_bits(audio, start_bit, EXT_BITS, fs)
+    if code is None:
+        return None
+    return Spec.from_code(mode, code)
+
+
+# ─── decoder ──────────────────────────────────────────────────────────────
+
+def _lowpass(fs, cutoff, taps):
+    n = np.arange(taps) - (taps - 1) / 2.0
+    h = np.sinc(2 * cutoff / fs * n) * np.hamming(taps)
+    return (h / h.sum()).astype(np.float64)
+
+
+class FastScanDecoder:
+    """Feed audio after the ID tone; frames come out line by line.
+
+    spec: Spec (or a colour mode = SHARP 5 s).
+    t0: sample index (within what is fed) where line 0's sync starts.
+    With SOUND, after the last line it finds the marker and sets sound_at
+    (sample index within what was fed where the clip's sound starts); the
+    caller cuts the sound from its own unfiltered audio.
+    """
+    F_MIX = 1900.0
+    KEEP_S = 20                       # buffer size; older audio is dropped as lines are done
+
+    def __init__(self, spec, t0=0.0, fs=FS):
+        sp = as_spec(spec)
+        self.spec = sp
+        self.mode = sp.mode
+        self.W, self.H = sp.w, sp.h
+        self.n_frames = sp.n_frames
+        self.fs = fs
+        self.lpf = _lowpass(fs, 1100.0, 17)
+        self._tail = np.zeros(len(self.lpf) - 1, dtype=np.complex128)
+        self._n = 0                       # samples fed so far
+        self._last_z = 0j
+        self._buf = np.zeros(int(fs * self.KEEP_S), dtype=np.float32)
+        self._mag = np.zeros_like(self._buf)   # signal strength in the band
+        self._len = 0                     # valid samples in _buf
+        self._shift = 0                   # samples dropped from the front of _buf
+        self._ref = None                  # typical line strength while synced
+        self.quiet = 0                    # consecutive lines with (almost) no signal
+        self.L = sp.line_ms * fs / 1000.0  # line length (samples), tracked
+        self.L_nom = self.L
+        self.next_pred = float(t0)        # predicted sync start of the next line
+        self.first = True
+        self._first_tries = 0
+        self.line = 0                     # next line index
+        self.total = sp.total_lines()
+        self.lpf_delay = (len(self.lpf) - 1) / 2.0
+        N, H_, W_ = self.n_frames, self.H, self.W
+        self.frames = np.zeros((N, H_, W_, 3), dtype=np.uint8)
+        self._y = np.zeros((N, H_, W_), dtype=np.float32)
+        self._cr = np.full((N, H_ // 2, W_ // 2), 128.0, dtype=np.float32)
+        self._cb = np.full((N, H_ // 2, W_ // 2), 128.0, dtype=np.float32)
+        self.good_syncs = 0
+        self.missed = 0                   # consecutive lines without a sync
+        self.frames_done = 0              # complete frames
+        self.lines_done = False           # all picture lines in
+        self.done = False
+        self.lost = False                 # signal gone before the end
+        self.sound_at = None              # (fed-sample index) start of the clip's sound
+        self.sound_len = int(round(sp.sound_air_s * fs))   # samples on air
+        self._snd_from = None
+        self.speed = 1.0                  # sender/tape speed (line length found / nominal)
+
+    # front end: complex mix to 1900 Hz, low-pass, instantaneous frequency
+    def _demod(self, x):
+        n = np.arange(self._n, self._n + len(x))
+        z = np.asarray(x, dtype=np.float64) * np.exp(-2j * np.pi * self.F_MIX * n / self.fs)
+        zz = np.concatenate((self._tail, z))
+        y = np.convolve(zz, self.lpf, mode='valid')
+        self._tail = zz[-(len(self.lpf) - 1):]
+        prev = np.concatenate(([self._last_z], y[:-1]))
+        self._last_z = y[-1] if len(y) else self._last_z
+        f = self.F_MIX + np.angle(y * np.conj(prev)) * self.fs / (2 * np.pi)
+        self._n += len(x)
+        return f.astype(np.float32), np.abs(y).astype(np.float32)
+
+    def _make_room(self, n):
+        """Drop audio no longer needed (a 15 s clip is up to ~6.5 minutes of
+        audio: the Pi Zero can't keep it all)."""
+        keep_from = int(min(self.next_pred, self._snd_from if self._snd_from is not None
+                            else self.next_pred) - 2 * self.L - 0.1 * self.fs)
+        drop = max(0, min(keep_from, self._len))
+        if drop > 0:
+            self._buf[:self._len - drop] = self._buf[drop:self._len]
+            self._mag[:self._len - drop] = self._mag[drop:self._len]
+            self._len -= drop
+            self._shift += drop
+            self.next_pred -= drop
+            if self._snd_from is not None:
+                self._snd_from -= drop
+        if self._len + n > len(self._buf):
+            grow = np.zeros(self._len + n - len(self._buf) + 2 * self.fs, np.float32)
+            self._buf = np.concatenate((self._buf, grow))
+            self._mag = np.concatenate((self._mag, grow))
+
+    def feed(self, samples):
+        """Returns list of (frame, row_kind, row) for every line decoded."""
+        if self.done or samples is None or len(samples) == 0:
+            return []
+        f, mag = self._demod(samples)
+        if self._len + len(f) > len(self._buf):
+            self._make_room(len(f))
+        self._buf[self._len:self._len + len(f)] = f
+        self._mag[self._len:self._len + len(f)] = mag
+        self._len += len(f)
+        out = []
+        D = self.lpf_delay
+        while not self.lines_done:
+            # after a few lines without a sync, look further out to win lock back
+            # (mic/speaker audio smears the short sync pulses, 2026-12-02)
+            wide = self.missed >= 4
+            win = (40.0e-3 * self.fs if self.first else
+                   (0.45 * self.L if wide else 4.0e-3 * self.fs))
+            end_needed = self.next_pred + D + win + self.L
+            if end_needed >= self._len:
+                break
+            # signal strength of this line: silence (sender stopped) must not
+            # throw up false syncs from noise
+            a0 = int(self.next_pred + D)
+            lvl = float(np.median(self._mag[max(0, a0):a0 + int(self.L)]))
+            quiet = (not self.first and self._ref is not None and lvl < 0.15 * self._ref)
+            if self.first:
+                pos = self._find_first(self.next_pred + D)
+            elif quiet:
+                pos = None
+            else:
+                pos = self._find_sync(self.next_pred + D, win, strict=wide)
+            self.quiet = self.quiet + 1 if quiet else 0
+            if pos is not None:
+                start = pos - D
+                if not self.first:
+                    err = start - self.next_pred
+                    if wide:
+                        # re-lock: jump to the sync found, keep the speed
+                        start = self.next_pred + err
+                    else:
+                        # phase follows quickly, speed slowly (sender clock off by up to ~1-2 %)
+                        self.L += 0.03 * err
+                        self.L = min(self.L_nom * 1.03, max(self.L_nom * 0.97, self.L))
+                        start = self.next_pred + 0.6 * err
+                self.first = False
+                self._ref = lvl if self._ref is None else 0.95 * self._ref + 0.05 * lvl
+                self.good_syncs += 1
+                self.missed = 0
+            elif self.first:
+                # line 0 not found yet: look a little further on (no line used up)
+                self._first_tries += 1
+                self.next_pred += 10e-3 * self.fs
+                if self._first_tries > 40:
+                    self.done = self.lost = self.lines_done = True
+                continue
+            else:
+                start = self.next_pred
+                self.missed += 1
+            out.append(self._decode_line(start + D))
+            self.next_pred = start + self.L
+            self.line += 1
+            if self.line >= self.total:
+                self.lines_done = True
+                if self.sound_len:
+                    self._snd_from = self.next_pred        # the marker starts here
+                else:
+                    self.done = True
+            elif self.good_syncs > 0 and (self.missed > MAX_MISSED or self.quiet > QUIET_LINES):
+                # no sync for ~3 s: the sender has stopped
+                self.done = self.lost = self.lines_done = True
+        if self.lines_done and not self.done:
+            self._sound_step()
+        return out
+
+    def _sound_step(self):
+        """After the last line: find the marker's 1900 -> 1200 Hz drop, then
+        wait until the sound is all in."""
+        D = self.lpf_delay
+        fs = self.fs
+        if self.sound_at is None:
+            p = self._snd_from + D
+            want = p + MARK_HI_MS * fs / 1000.0
+            a = int(want - 0.18 * fs)
+            b = int(want + 0.18 * fs)
+            w = int(0.02 * fs)
+            if b + w >= self._len:
+                return
+            a = max(w, a)
+            c = np.concatenate(([0.0], np.cumsum(self._buf[a - w:b + w].astype(np.float64))))
+            idx = np.arange(a, b)
+            j = idx - (a - w)
+            before = (c[j] - c[j - w]) / w
+            after = (c[j + w] - c[j]) / w
+            score = before - after
+            ok = (before > 1700.0) & (after < 1400.0)
+            if not ok.any():
+                print("[FASTSCAN] sound marker not found")
+                self.done = True
+                return
+            score[~ok] = -1e9
+            edge = idx[int(np.argmax(score))]
+            start = edge - D + MARK_LO_MS * fs / 1000.0
+            self.sound_at = int(round(self._shift + start))
+            # a tape running slow/fast stretches the sound as it did the lines
+            self.speed = self.L / self.L_nom
+            self.sound_len = int(round(self.spec.sound_air_s * fs * self.speed))
+            self._snd_from = start
+        end = self._snd_from + self.sound_len + 0.05 * fs + D
+        if end <= self._len:
+            self.done = True
+
+    @property
+    def freq(self):
+        return self._buf[:self._len]
+
+    def _find_first(self, centre):
+        """Line 0: the header bits, stop bit and first sync are all below 1350 Hz,
+        so line 0's sync ends at the first rise to the porch near the expected
+        spot (the ID tone's timing is only good to ~5 ms)."""
+        a = int(max(0, centre - 40e-3 * self.fs))
+        b = int(min(self._len - 8, centre + 12e-3 * self.fs))
+        if b <= a:
+            return None
+        seg = self._buf[a:b + 8]
+        ns = int(round(SYNC_MS * self.fs / 1000.0))
+        low = seg < 1350.0
+        want = centre - a + ns          # where the sync should end
+        best = None
+        for i in range(ns, b - a):
+            if not low[i] and low[i - 1] and not low[i + 1:i + 4].any() \
+                    and low[i - ns:i].mean() > 0.8:
+                if best is None or abs(i - want) < abs(best - want):
+                    best = i
+        if best is None:
+            return None
+        # crossing sits ~half way up the filtered rise: back off a little
+        return a + best - SYNC_MS * self.fs / 1000.0 - 1.0
+
+    def _find_sync(self, centre, win, strict=False):
+        """Start of the 1200 Hz sync pulse near centre, or None.
+
+        Soft score: 1200 Hz counts fully, 1500 Hz (porch/black) not at all, so a
+        sync blurred by a speaker and mic still stands out (2026-12-02)."""
+        a = int(max(0, centre - win))
+        ns = int(round(SYNC_MS * self.fs / 1000.0))
+        b = int(min(self._len - ns - 1, centre + win))
+        if b <= a:
+            return None
+        seg = self._buf[a:b + ns]
+        ind = np.clip((1450.0 - seg) / 200.0, 0.0, 1.0).astype(np.float32)
+        c = np.concatenate(([0.0], np.cumsum(ind)))
+        box = c[ns:] - c[:-ns]                      # low samples in a sync-long window
+        # prefer windows followed by porch/pixels (>1400), i.e. the sync's real end
+        k = min(3, ns)
+        hi = (seg >= 1400.0).astype(np.float32)
+        ch = np.concatenate(([0.0], np.cumsum(hi)))
+        idx = np.arange(len(box))
+        j = np.minimum(idx + ns + k, len(seg))
+        after = ch[j] - ch[np.minimum(idx + ns, len(seg))]
+        score = box + 0.5 * after
+        m = score.max()
+        if box[np.argmax(score)] < (0.6 if strict else 0.45) * ns:
+            return None
+        best = np.flatnonzero(score >= m - 0.25)
+        return a + float(best[len(best) // 2])
+
+    def _px(self, start, first_ms, n, each_ms):
+        """Mean frequency of n slots (each_ms long) starting first_ms after start."""
+        r = self.fs / 1000.0 * (self.L / self.L_nom)
+        edges = start + (first_ms + np.arange(n + 1) * each_ms) * r
+        # average 4 points inside each slot (own slot only: no smoothing across pixels)
+        pts = edges[:-1, None] + (np.arange(4)[None, :] + 0.5) / 4.0 * np.diff(edges)[:, None]
+        p = np.clip(pts.ravel(), 0, self._len - 2)
+        i0 = p.astype(np.int64)
+        fr = p - i0
+        f = self._buf[i0] * (1 - fr) + self._buf[i0 + 1] * fr
+        v = f.reshape(n, 4).mean(1)
+        return np.clip((v - F_BLACK) / (F_WHITE - F_BLACK) * 255.0, 0, 255)
+
+    def _decode_line(self, s):
+        lpf = self.spec.lines_per_frame()
+        W_ = self.W
+        fr, k = divmod(self.line, lpf)
+        if self.mode == MODE_BW:
+            row = k
+            v = self._px(s, SYNC_MS + PORCH_MS, W_, PX_MS)
+            self._y[fr, row] = v
+            self.frames[fr, row] = v[:, None].astype(np.uint8)
+            kind = 'y'
+        else:
+            # Y0 Y1 C0 Y2 Y3 C1 ...
+            grp, j = divmod(k, 3)
+            if j < 2:
+                row = grp * 2 + j
+                self._y[fr, row] = self._px(s, SYNC_MS + PORCH_MS, W_, PX_MS)
+                kind = 'y'
+            else:
+                row = grp
+                c = self._px(s, SYNC_MS + PORCH_MS, W_, PX_MS)
+                self._cr[fr, row] = c[:W_ // 2]
+                self._cb[fr, row] = c[W_ // 2:]
+                kind = 'c'
+            rows = slice(grp * 2, grp * 2 + 2)
+            cr = np.repeat(np.repeat(self._cr[fr, grp:grp + 1], 2, 0), 2, 1)
+            cb = np.repeat(np.repeat(self._cb[fr, grp:grp + 1], 2, 0), 2, 1)
+            self.frames[fr, rows] = _rgb(self._y[fr, rows], cr, cb)
+        if k == lpf - 1:
+            self.frames_done = fr + 1
+        return fr, kind, row
+
+    def current_frame(self):
+        return min(self.n_frames - 1, self.line // self.spec.lines_per_frame())
+
+    def clip(self):
+        """Frames received so far (complete ones, plus the one in progress)."""
+        n = min(self.n_frames,
+                self.line // self.spec.lines_per_frame() + (0 if self.lines_done else 1))
+        return [self.frames[i].copy() for i in range(max(1, n))]
+
+
+# ─── files: GIF (the picture) + WAV beside it (the sound, if any) ─────────
+
+def save_gif(frames, path, fps=CLIP_FPS):
+    from PIL import Image
+    imgs = [Image.fromarray(np.asarray(f, dtype=np.uint8)) for f in frames]
+    imgs = [im.convert('P', palette=Image.ADAPTIVE, colors=256) for im in imgs]
+    tmp = str(path) + '.tmp'
+    with open(tmp, 'wb') as fh:
+        imgs[0].save(fh, format='GIF', save_all=True, append_images=imgs[1:],
+                     duration=int(round(1000.0 / fps)), loop=0, optimize=False)
+        _sync(fh)
+    _commit(tmp, path)
+
+
+def _sync(fh):
+    """Push a file's bytes to the SD card before it is renamed into place.
+    Without this a power cut soon after saving left 0-byte clips (2026-12-02)."""
+    fh.flush()
+    os.fsync(fh.fileno())
+
+
+def _commit(tmp, path):
+    os.replace(tmp, str(path))
+    try:                                  # make the rename itself stick too
+        d = os.open(os.path.dirname(os.path.abspath(str(path))), os.O_RDONLY)
+        try:
+            os.fsync(d)
+        finally:
+            os.close(d)
+    except (OSError, AttributeError):
+        pass                              # (Windows test runs)
+
+
+def load_gif(path, with_fps=False):
+    """Frames of a stored clip (with_fps: (frames, fps))."""
+    from PIL import Image, ImageSequence
+    raw = []
+    with Image.open(str(path)) as im:          # (closed after: lets albums be renamed)
+        for f in ImageSequence.Iterator(im):
+            raw.append((np.array(f.convert('RGB')), int(f.info.get('duration', 100) or 100)))
+    # GIF writers merge identical frames into one longer frame: unmerge by
+    # the shortest frame (= 1 / the clip's fps)
+    step = min(d for _, d in raw) if raw else 100
+    fps = min((5, 10, 20), key=lambda r: abs(1000.0 / r - step))
+    step = 1000.0 / fps
+    out = []
+    for a, d in raw:
+        out.extend([a] * max(1, int(round(d / step))))
+    return (out, fps) if with_fps else out
+
+
+def sound_path(gif_path):
+    return os.path.splitext(str(gif_path))[0] + '.wav'
+
+
+def save_sound(gif_path, samples, fs=FS):
+    p = sound_path(gif_path)
+    with open(p + '.tmp', 'wb') as fh:
+        with wave.open(fh, 'wb') as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(fs)
+            wf.writeframes(np.asarray(samples, dtype=np.int16).tobytes())
+        _sync(fh)
+    _commit(p + '.tmp', p)
+
+
+def load_sound(gif_path):
+    p = sound_path(gif_path)
+    if not os.path.isfile(p):
+        return None
+    try:
+        with wave.open(p, 'rb') as wf:
+            return np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).copy()
+    except Exception:
+        return None
+
+
+def clip_name(tag, mode):
+    """clip_SENT_FSBW_20261202_134500.gif"""
+    return f"clip_{tag}_{SHORT[mode]}_{time.strftime('%Y%m%d_%H%M%S')}.gif"
+
+
+def parse_name(name):
+    """(tag, mode) from a clip file name, or (None, None)."""
+    parts = os.path.basename(str(name)).split('_')
+    if len(parts) >= 3 and parts[0] == 'clip':
+        return parts[1], MODE_FROM_SHORT.get(parts[2])
+    return None, None
+
+
+def make_test_clip(photo_path, out_path, mode=MODE_CLR):
+    """Stored test clip for when no camera is fitted: a slow zoom/pan over a photo."""
+    from PIL import Image
+    src = np.array(Image.open(str(photo_path)).convert('RGB'))
+    h, w = src.shape[:2]
+    frames = []
+    for i in range(N_FRAMES):
+        t = i / (N_FRAMES - 1)
+        z = 1.0 - 0.45 * t                       # zoom in
+        cw, ch = int(w * z), int(h * z)
+        cw = min(cw, ch * 4 // 3)
+        ch = cw * 3 // 4
+        x = int((w - cw) * (0.5 + 0.35 * math.sin(t * math.pi * 1.5)))
+        y = int((h - ch) * (0.5 - 0.3 * t))
+        frames.append(shrink(src[y:y + ch, x:x + cw], mode))
+    save_gif(frames, out_path)
+    return frames

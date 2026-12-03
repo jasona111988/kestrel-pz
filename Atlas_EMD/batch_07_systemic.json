@@ -1,0 +1,782 @@
+{
+  "batch": 7,
+  "region": "systemic",
+  "source_documents": [
+    "BSA Wilderness First Aid Curriculum and Doctrine Guidelines (680-008)",
+    "American Red Cross Wilderness and Remote First Aid Emergency Reference Guide",
+    "Where There Is No Doctor (Werner et al., Hesperian, 2010 ed.) — diagrams under CC BY-NC-SA 3.0; medical content paraphrased"
+  ],
+  "conditions": [
+    {
+      "condition_id": "sys_024",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "First Steps: Checking an Injured or Sick Person",
+      "treatment_steps": [
+        "1. Stop and look before you go in. Is the scene safe from traffic, falling rock, water, fire, fumes, live wires, or the thing that hurt them? Don't become a second patient.",
+        "2. Put on gloves if you have them. Count how many people are hurt, and note what happened (a fall, a crash, a bite, a sudden collapse).",
+        "3. Check responsiveness: are they Alert, responding to Voice, responding only to Pain, or Unresponsive? Shout for help early.",
+        "4. X - EXTREME BLEEDING: stop heavy or spurting bleeding first, before anything else (see Severe Bleeding).",
+        "5. A - AIRWAY: can they speak or breathe freely? If not, open the airway with a head tilt and chin lift, and clear anything visible from the mouth.",
+        "6. B - BREATHING: look, listen, and feel for 10 seconds. Not breathing, or only gasping, means start CPR (see CPR).",
+        "7. C - CIRCULATION: check the pulse and skin. Pale, cool, sweaty skin with a fast pulse means shock (see Shock).",
+        "8. D - DISABILITY: if the injury could involve the spine, keep the head and neck still (see Spinal Injury). Note confusion, and whether they can move and feel all four limbs.",
+        "9. E - ENVIRONMENT: check the whole body for hidden injuries, then protect the person from cold, heat, wet ground, and sun.",
+        "10. Now do a head-to-toe check: look and gently feel from scalp to feet for pain, swelling, deformity, bleeding, or wounds.",
+        "11. Ask (or ask bystanders): Symptoms, Allergies, Medicines, Past illnesses, Last food and drink, Events leading up to it (SAMPLE).",
+        "12. Take vital signs every 15 minutes: responsiveness, pulse rate, breathing rate, skin color and temperature. Write them down with the time. Changes over time matter more than any single reading.",
+        "13. Decide: treat in place, walk out, or evacuate. When in doubt, get help early."
+      ],
+      "resources_standard": [
+        "disposable gloves",
+        "watch with a second hand",
+        "pen and paper for notes",
+        "flashlight"
+      ],
+      "resources_wilderness": [
+        "any watch or phone timer",
+        "pencil and any paper",
+        "any light source"
+      ],
+      "escalation_warning": "If the person is unresponsive, not breathing normally, bleeding heavily, in shock, or getting worse between checks, evacuate rapidly and keep re-checking X-A-B-C on the way.",
+      "evacuation": "go_slow",
+      "illustrations": [
+        {
+          "file": "first_steps_xabcde.png",
+          "caption": "Check in this order: X-A-B-C-D-E",
+          "step": 4
+        }
+      ]
+    },
+    {
+      "condition_id": "sys_023",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "CPR (Cardiopulmonary Resuscitation)",
+      "treatment_steps": [
+        "1. Make sure the scene is safe. Tap the person and shout. If there is no response, shout for help and send someone for an AED if one exists.",
+        "2. Check breathing for no more than 10 seconds. Gasping or occasional gulps are NOT normal breathing. Treat that as not breathing.",
+        "3. Lay the person on their back on a firm surface.",
+        "4. Adult: place the heel of one hand on the center of the chest (lower half of the breastbone) and the other hand on top. Keep your arms straight, shoulders over your hands.",
+        "5. Push hard and fast: at least 2 inches (5 cm) deep, 100 to 120 times a minute. Let the chest come all the way back up between pushes.",
+        "6. After 30 compressions, give 2 rescue breaths: tilt the head back, lift the chin, pinch the nose, seal your mouth over theirs, and blow for about 1 second until the chest rises. If you can't or won't give breaths, do continuous compressions only.",
+        "7. Keep going: 30 compressions, 2 breaths. Keep pauses short. Swap rescuers every 2 minutes if you can.",
+        "8. Drowning: give 5 rescue breaths first, then start 30 compressions and 2 breaths.",
+        "9. Child (1 year to puberty): same method with one or two hands, about 2 inches (5 cm) deep. If you are alone, do 2 minutes of CPR before leaving to get help.",
+        "10. Infant (under 1 year): use two fingers on the center of the chest just below the nipple line, about 1.5 inches (4 cm) deep. Cover the mouth and nose with your mouth and give gentle puffs.",
+        "11. AED: turn it on as soon as it arrives and follow its voice prompts. Keep pushing while the pads go on.",
+        "12. Severe hypothermia: check breathing and pulse for up to 60 seconds before starting (see Hypothermia, Severe). Lightning strike: start CPR right away; people struck by lightning often recover with it.",
+        "13. Continue until the person starts breathing normally, an AED or trained help takes over, you are too exhausted to continue, or the scene becomes unsafe.",
+        "14. If the person starts breathing normally, place them in the recovery position and keep watching their breathing."
+      ],
+      "resources_standard": [
+        "CPR face shield or pocket mask",
+        "AED if available",
+        "disposable gloves"
+      ],
+      "resources_wilderness": [
+        "thin cloth over the mouth as a barrier",
+        "firm flat ground"
+      ],
+      "escalation_warning": "Anyone who needed CPR needs hospital care. Evacuate rapidly. In a remote setting with no response after about 30 minutes of CPR, it is reasonable to stop, unless the person is severely hypothermic or was struck by lightning.",
+      "evacuation": "go_fast",
+      "illustrations": [{"file": "cpr_hand_position.png", "caption": "Hand position for chest compressions", "step": 4}]
+    },
+    {
+      "condition_id": "sys_025",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Recovery Position and Airway",
+      "treatment_steps": [
+        "1. Use the recovery position for a person who is unresponsive but breathing normally. It keeps the airway open and lets vomit or blood drain out of the mouth.",
+        "2. If a spine injury is possible, use the H.A.IN.E.S. version instead (see Spinal Injury): roll them as one unit with their lower arm stretched above the head to support it.",
+        "3. Kneel beside the person. Remove glasses and bulky items from their pockets.",
+        "4. Place the arm nearest you at a right angle to the body, elbow bent, palm up.",
+        "5. Bring the far arm across the chest and hold the back of that hand against their near cheek.",
+        "6. With your other hand, pull the far knee up so the foot is flat on the ground.",
+        "7. Keeping their hand pressed to their cheek, pull on the far knee to roll them toward you onto their side.",
+        "8. Adjust the upper leg so the hip and knee are both bent at right angles. This stops them rolling onto their face.",
+        "9. Tilt the head back gently so the airway stays open, with the mouth angled down so fluids can drain.",
+        "10. Check breathing every minute. If breathing stops or becomes gasping, roll them onto their back and start CPR (see CPR).",
+        "11. Keep them warm and insulated from the ground. If they stay on their side more than 30 minutes, turn them to the other side to protect the lower arm."
+      ],
+      "resources_standard": [
+        "blanket or sleeping pad",
+        "disposable gloves"
+      ],
+      "resources_wilderness": [
+        "jacket or pack as padding",
+        "any insulation from the ground"
+      ],
+      "escalation_warning": "An unresponsive person needs evacuation. Evacuate rapidly. Never leave them alone on their back, because the tongue or vomit can block the airway.",
+      "evacuation": "go_fast",
+      "illustrations": [
+        {
+          "file": "recovery_position.png",
+          "caption": "Recovery position",
+          "step": 8
+        }
+      ]
+    },
+    {
+      "condition_id": "sys_001",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Shock",
+      "treatment_steps": [
+        "1. Identify and treat the condition causing the shock (bleeding, dehydration, allergic reaction, injury) immediately if possible.",
+        "2. Keep the person calm and reassured.",
+        "3. Have the person lie down or move into a position of comfort.",
+        "4. Maintain an open airway.",
+        "5. Keep the person from getting chilled or overheated — use a sleeping pad to insulate from the ground, cover the person if shivering.",
+        "6. DO NOT give fluids to an unconscious person or to a person with a serious head or abdominal injury.",
+        "7. If the person vomits, do not give fluids.",
+        "8. If evacuation will be delayed more than 2 hours, give a conscious person small sips of water every 5 minutes if tolerated without vomiting.",
+        "9. Monitor vital signs: level of consciousness, pulse rate, breathing rate, skin color/temperature/moisture."
+      ],
+      "resources_standard": ["blanket or sleeping pad for insulation", "water for sips"],
+      "resources_wilderness": ["sleeping pad", "spare clothing or emergency blanket for warmth"],
+      "escalation_warning": "Untreated shock leads to death. If mental status decreases or vital signs worsen (especially increasing heart rate, disappearing wrist pulse), evacuate rapidly. The person must be carried.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_002",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Hypothermia — Mild to Moderate",
+      "treatment_steps": [
+        "1. Get the person out of wind and cold into shelter — even waterproof, windproof clothing counts.",
+        "2. Cover all exposed skin, especially the head and neck.",
+        "3. Replace wet clothes with dry ones.",
+        "4. If the person can eat, give simple carbohydrates: candy, juice, sugar.",
+        "5. If the person can drink, give warm sweet fluids (warm gelatin dessert, warm water with sugar). Give cold fluids if warm ones are not available.",
+        "6. Do NOT give caffeine or alcohol.",
+        "7. If the person cannot exercise muscles easily, keep them warm by: insulating from the ground, bundling in dry insulation, having them snuggle with warm people in a sleeping bag.",
+        "8. Place hot water bottles or chemical heat packs near the heart, armpits, and groin — not against bare skin.",
+        "9. If the person goes to sleep, wake them periodically to check on them.",
+        "10. Wait until the person returns to normal and can exercise muscles before continuing to move."
+      ],
+      "resources_standard": ["dry clothing", "sleeping bag", "chemical heat packs", "warm sweet drinks", "simple carbohydrates"],
+      "resources_wilderness": ["dry spare clothing", "sleeping bag or emergency blanket", "hot water in bottles from heated pot", "candy or sugar"],
+      "escalation_warning": "If shivering becomes violent and uncontrollable, confusion worsens, or the person cannot care for themselves, this is progressing to severe hypothermia. Act quickly.",
+      "evacuation": "go_slow",
+      "wtnid_source": "WTNID 2010, p.408",
+      "illustrations": [
+        {
+          "file": "hypothermia_rewarming.png",
+          "caption": "Insulate from the ground; place external heat sources near the body, not on bare skin",
+          "step": 7
+        }
+      ]
+    },
+    {
+      "condition_id": "sys_003",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Hypothermia — Severe",
+      "treatment_steps": [
+        "1. Handle the person VERY gently — rough handling can cause the cold heart to stop.",
+        "2. Check for breathing and a pulse for up to 60 seconds. In severe hypothermia they can be very slow and faint. If there is none, begin CPR (see CPR).",
+        "3. Take the same warming steps as mild/moderate hypothermia: remove wet clothing, insulate from ground, bundle in dry insulation.",
+        "4. Create a hypothermia wrap (vapor barrier): wrap the person in a tent fly, plastic sheeting, garbage bags, or any material that traps heat. The wrap should be like a cocoon, open only at the mouth and nose.",
+        "5. Place hot water bottles or heat packs wrapped in cloth on the upper torso (chest, armpits, back).",
+        "6. DO NOT try to force food or drink.",
+        "7. Care for the person even if they appear dead. DO NOT assume death unless the person has been rewarmed and still does not respond.",
+        "8. Call for help immediately.",
+        "9. Evacuate gently — rough transport can be fatal. If gentle evacuation is not possible, shelter in place and rewarm."
+      ],
+      "resources_standard": ["sleeping bag", "vapor barrier material (plastic, tent fly)", "chemical heat packs", "warm water bottles"],
+      "resources_wilderness": ["garbage bags or tent fly for vapor barrier", "sleeping bag", "hot water in bottles", "all available dry insulation"],
+      "escalation_warning": "This is life-threatening. Evacuate rapidly but with extreme gentleness. Warming too quickly or moving too roughly can send cold blood to the core and cause cardiac arrest.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_004",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Heat Cramps",
+      "treatment_steps": [
+        "1. Help the person move to a cool, shady place to rest.",
+        "2. Give a carbohydrate-electrolyte solution such as a sports drink or fruit juice. Water may also be given.",
+        "3. DO NOT give salt tablets — they are too concentrated.",
+        "4. Lightly stretch the cramping muscle and gently massage the area.",
+        "5. When the cramps stop, the person can usually resume activity.",
+        "6. Monitor the person for further signs of heat illness — cramps are often the first warning sign."
+      ],
+      "resources_standard": ["sports drink or fruit juice", "water", "shade"],
+      "resources_wilderness": ["water with a pinch of salt", "shade or shelter from sun"],
+      "escalation_warning": "Heat cramps can progress to heat exhaustion or heat stroke. If the person develops headache, nausea, confusion, or stops sweating, treat for the more serious condition.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "sys_005",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Heat Exhaustion",
+      "treatment_steps": [
+        "1. Have the person stop all activity and rest in a cool, shady place.",
+        "2. Help the person replace lost fluids and salt: give small amounts of sports drink, fruit juice, or water with a pinch of salt per cup.",
+        "3. DO NOT give salt tablets.",
+        "4. Loosen or remove as much clothing as possible.",
+        "5. Wet the person down and fan them to increase the rate of cooling.",
+        "6. If drowsy, allow the person to sleep in a cool setting.",
+        "7. Recovery may take up to 24 hours. Continue to observe for recurrence.",
+        "8. The person can continue activity if they feel better.",
+        "9. How to tell this from hyponatremia: heat exhaustion patients are thirsty, have low urine output, and yellowish urine. Hyponatremia patients have been drinking lots of water, recently urinated clear urine, and deny thirst."
+      ],
+      "resources_standard": ["sports drink or electrolyte solution", "water", "shade", "fan or cloth for cooling"],
+      "resources_wilderness": ["water with salt (pinch per cup)", "shade or shelter", "wet cloth for cooling"],
+      "escalation_warning": "If the person does not fully recover, evacuate slowly. If mental status changes (confusion, disorientation, combativeness) or temperature rises above 104°F, treat as heat stroke — a life-threatening emergency.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "sys_006",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Heat Stroke",
+      "treatment_steps": [
+        "1. This is a life-threatening emergency. Rapid cooling is the ONLY way to save the person.",
+        "2. Move the person to a cooler environment.",
+        "3. Remove heat-retaining clothing.",
+        "4. Immerse the person up to the neck in cold water if available and safe. This is the most effective cooling method. Keep them immersed until they become alert.",
+        "5. If cold water immersion is not possible: drench the person with the coldest water available, concentrate on head and neck, place cold packs on neck, armpits, groin, hands, and feet. Fan the person constantly.",
+        "6. Monitor closely — stop cooling when normal mental status returns.",
+        "7. When the person can drink, give cool water or a sports drink.",
+        "8. DO NOT give fever-reducing drugs — they do not work for heat stroke.",
+        "9. The person MUST see a health care provider even if they appear recovered — relapses are common.",
+        "10. Watch carefully during evacuation for deterioration."
+      ],
+      "resources_standard": ["cold water source for immersion", "cold packs", "sports drink"],
+      "resources_wilderness": ["stream, lake, or any cold water source", "wet clothing for evaporative cooling", "fanning"],
+      "escalation_warning": "This is a life-threatening emergency. Evacuate rapidly even if the person appears to recover. Relapses are common and can be fatal. The person must be carried.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_007",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Hyponatremia (Water Intoxication)",
+      "treatment_steps": [
+        "1. This looks like heat exhaustion but is caused by drinking too much water while not eating. DO NOT give more water — this will make it worse.",
+        "2. How to tell: the person has been drinking lots of water, has recently urinated clear urine, and denies being thirsty. (Heat exhaustion patients are thirsty with low dark urine output.)",
+        "3. Have the person rest in shade with NO fluid intake.",
+        "4. Gradually give salty foods: salty snacks, bouillon, crackers with salt.",
+        "5. Wait for the kidneys to re-establish sodium balance.",
+        "6. The problem is resolved when the person develops hunger and thirst combined with normal urine output.",
+        "7. If the person has a normal mental status throughout, evacuation is not necessary."
+      ],
+      "resources_standard": ["salty foods or snacks", "shade"],
+      "resources_wilderness": ["salt from camp supplies", "salty snacks", "bouillon cubes"],
+      "escalation_warning": "If mental status is altered (disorientation, irritability, combativeness, seizures), this is severe water intoxication. Evacuate rapidly. Seizures, coma, and death can result if untreated.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "sys_008",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Acute Mountain Sickness (AMS)",
+      "treatment_steps": [
+        "1. Recognize the signs at altitudes of 6,500 to 8,000+ feet: headache, loss of appetite, nausea, vomiting, insomnia, unusual tiredness (feels like a hangover).",
+        "2. Stop ascending. Descend to a lower altitude or wait for improvement before going higher.",
+        "3. The person may take aspirin or acetaminophen for headache if they can swallow and have no contraindications.",
+        "4. If prescribed altitude medication (acetazolamide, dexamethasone), help the person self-administer following label instructions.",
+        "5. Administer supplemental oxygen if available, especially during sleep.",
+        "6. Most people respond to rest and medication within 12 to 24 hours.",
+        "7. Do NOT continue ascending until symptoms fully resolve."
+      ],
+      "resources_standard": ["aspirin or acetaminophen", "prescription altitude medication if available", "supplemental oxygen if available"],
+      "resources_wilderness": ["aspirin from first aid kit", "rest and descent"],
+      "escalation_warning": "If symptoms do not resolve or worsen, descent is mandatory. AMS can progress to HACE or HAPE, both of which are life-threatening. Watch for: loss of coordination, severe headache, cough with frothy or pink sputum, shortness of breath at rest.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "sys_009",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "High Altitude Cerebral Edema (HACE)",
+      "treatment_steps": [
+        "1. The most important early sign is ataxia — the person cannot walk a straight line or stand with feet together and eyes closed without swaying or falling.",
+        "2. DESCEND IMMEDIATELY. Go down at least 1,000 to 1,500 feet. Even a small descent may produce remarkable improvement.",
+        "3. Keep the person from getting chilled or overheated.",
+        "4. Administer supplemental oxygen if available.",
+        "5. If prescribed altitude medication (dexamethasone), help the person self-administer following label instructions.",
+        "6. Use a portable hyperbaric chamber (Gamow bag) if available, but DO NOT use it instead of descending — descent is the only definitive treatment.",
+        "7. The person must be evaluated by a health care provider once a lower altitude is reached."
+      ],
+      "resources_standard": ["supplemental oxygen", "prescription dexamethasone if available", "Gamow bag if available"],
+      "resources_wilderness": ["descent is the primary treatment — no equipment substitute"],
+      "escalation_warning": "This is life-threatening. HACE progresses to bizarre personality changes, seizures, coma, and death. Descend immediately. If the person cannot walk, they must be carried down.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_010",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "High Altitude Pulmonary Edema (HAPE)",
+      "treatment_steps": [
+        "1. Recognize the progression: starts with a dry cough, then shortness of breath even at rest, then chest pain, then cough producing frothy sputum that turns reddish.",
+        "2. DESCEND IMMEDIATELY. Go down at least 1,000 to 1,500 feet. Even a small descent may produce remarkable improvement.",
+        "3. Keep the person from getting chilled — cold temperatures put additional stress on the respiratory system.",
+        "4. Administer supplemental oxygen if available.",
+        "5. Use a portable hyperbaric chamber (Gamow bag) if available, but DO NOT use it instead of descending.",
+        "6. The person must be evaluated by a health care provider once a lower altitude is reached."
+      ],
+      "resources_standard": ["supplemental oxygen", "Gamow bag if available"],
+      "resources_wilderness": ["descent is the primary treatment — keep the person warm during descent"],
+      "escalation_warning": "This is life-threatening. If the person cannot breathe adequately, death will result. Descend immediately. The person may need to be carried.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_011",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Allergic Reaction (Non-Life-Threatening)",
+      "treatment_steps": [
+        "1. Remove the allergen or move the person away from it (bees, food, plants, etc.).",
+        "2. If the person can swallow and has no contraindications, help them self-administer an oral antihistamine (such as diphenhydramine/Benadryl).",
+        "3. For skin reactions (hives, itching, rash): antihistamine and cool compresses may help.",
+        "4. Monitor the person closely for signs of worsening — a mild reaction can progress to anaphylaxis.",
+        "5. Watch for: trouble breathing, swelling of face/lips/tongue, signs of shock (pale, cool, sweaty skin), dizziness, weakness.",
+        "6. Non-life-threatening reactions that can be managed in the field do not require evacuation."
+      ],
+      "resources_standard": ["oral antihistamine (diphenhydramine)", "cool compresses"],
+      "resources_wilderness": ["antihistamine from first aid kit"],
+      "escalation_warning": "If ANY of these develop, treat as anaphylaxis immediately: difficulty breathing, swelling of face/lips/tongue, signs of shock, widespread hives plus breathing trouble. Anaphylaxis is fatal without epinephrine.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "sys_012",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Anaphylaxis (Severe Allergic Reaction)",
+      "treatment_steps": [
+        "1. This is a life-threatening emergency. The ONLY treatment is epinephrine injection.",
+        "2. Look for the person's epinephrine auto-injector (EpiPen or Auvi-Q). Check medical ID tags.",
+        "3. Check that the auto-injector is for this person. If it is expired or the liquid is discolored, use it anyway if nothing else is available. An old dose is far better than none.",
+        "4. Using an EpiPen: pull off the blue safety cap. Hold the orange tip against the outer middle thigh at 90 degrees (can go through thin clothing). Push firmly until you hear a click. Hold in place for 10 seconds.",
+        "5. Remove and massage the injection site for several seconds.",
+        "6. Lay the person flat with legs raised. If breathing is hard, let them sit up instead. Do not let them stand or walk, because they can collapse.",
+        "7. The person's breathing and heart rate will be elevated after the injection — this is expected.",
+        "8. After epinephrine, when the person can breathe and swallow, give an oral antihistamine.",
+        "9. Keep the person well hydrated.",
+        "10. If symptoms do not improve after 5 to 15 minutes, or they come back, give a second dose. Each auto-injector provides only one dose.",
+        "11. Save the used auto-injector to give to medical personnel."
+      ],
+      "resources_standard": ["epinephrine auto-injector (EpiPen or Auvi-Q)", "oral antihistamine", "water"],
+      "resources_wilderness": ["person's own epinephrine auto-injector — there is no substitute"],
+      "escalation_warning": "Evacuate rapidly even after successful epinephrine injection. During evacuation, keep the person hydrated and on oral antihistamines. Relapse can occur. Without epinephrine, anaphylaxis is fatal.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_013",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Poisoning (Ingested Substance)",
+      "treatment_steps": [
+        "1. If the scene is unsafe (fumes, chemicals), move the person to safety first.",
+        "2. Check the person's level of consciousness, movement, and breathing.",
+        "3. Reassure the person.",
+        "4. Look for containers that may reveal what was swallowed. Try to determine: what type of poison, how much was taken, and when.",
+        "5. If the person is conscious and you have phone access, call the National Poison Control Center: 1-800-222-1222.",
+        "6. DO NOT give the person anything to eat or drink unless directed by Poison Control or EMS.",
+        "7. DO NOT induce vomiting unless specifically directed to do so by Poison Control or EMS.",
+        "8. If the person vomits on their own, place them in the recovery position (on their side) to keep the airway clear.",
+        "9. Monitor airway, breathing, and consciousness continuously."
+      ],
+      "resources_standard": ["phone for Poison Control (1-800-222-1222)", "disposable gloves"],
+      "resources_wilderness": ["satellite phone or radio if available — otherwise evacuate"],
+      "escalation_warning": "Evacuate rapidly if the person is unconscious, has a change in level of consciousness, has difficulty breathing, or shows any other life-threatening condition.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_014",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Poisonous Plant Contact (Poison Ivy, Oak, Sumac)",
+      "treatment_steps": [
+        "1. If skin is exposed, immediately wash the affected area thoroughly with soap and water. Wear disposable gloves while washing.",
+        "2. The sooner you wash, the less severe the reaction — plant oils can be removed within the first 10 to 30 minutes.",
+        "3. If a rash or open sores develop, apply a paste of baking soda and water several times a day to reduce discomfort.",
+        "4. Calamine lotion or similar anti-itch lotion may help soothe the area.",
+        "5. An oral antihistamine may reduce itching if the person has no contraindications.",
+        "6. Wash all clothing that was exposed to plant oils with soap — the oils can remain active on fabric.",
+        "7. Wash your hands thoroughly after handling exposed clothing.",
+        "8. DO NOT scratch — this can cause infection."
+      ],
+      "resources_standard": ["soap and water", "disposable gloves", "baking soda", "calamine lotion", "oral antihistamine"],
+      "resources_wilderness": ["soap and water", "baking soda from camp supplies"],
+      "escalation_warning": "If the reaction covers large areas of the body, affects the face, or worsens despite treatment, evacuate slowly. If signs of allergic reaction or anaphylaxis develop (difficulty breathing, swelling), treat as anaphylaxis.",
+      "evacuation": "go_slow"
+    },
+    {
+      "condition_id": "sys_015",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Seizure",
+      "treatment_steps": [
+        "1. Reassure the person (if conscious before the seizure) that you are going to help.",
+        "2. Remove nearby objects that might cause injury during the seizure.",
+        "3. Protect the person's head by placing a thinly folded towel or clothing beneath it. DO NOT restrict the airway doing so.",
+        "4. DO NOT hold or restrain the person.",
+        "5. DO NOT place anything between the person's teeth.",
+        "6. When the seizure stops, place the person on their side to drain fluids from the mouth.",
+        "7. If the seizure was caused by a sudden rise in body temperature, loosen clothing and fan the person. Do NOT immerse in cold water or use rubbing alcohol.",
+        "8. When the seizure is over, check the airway and breathing. Check for injuries sustained during the seizure.",
+        "9. Comfort and stay with the person until they are fully conscious."
+      ],
+      "resources_standard": ["soft material for under the head", "nothing else needed — protect and wait"],
+      "resources_wilderness": ["clothing or pack for head cushion"],
+      "escalation_warning": "Evacuate rapidly if: the seizure lasts more than a few minutes, seizures repeat, the person is pregnant or diabetic, the seizure occurred in water, or the person does not regain consciousness.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_016",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Diabetic Emergency",
+      "treatment_steps": [
+        "1. Look for a medical ID tag, bracelet, or necklace.",
+        "2. If the person is alert and can safely swallow and is known to have diabetes, give sugar: fruit juice, non-diet soda, sugar packets, cake decorating gel, candy, or oral glucose.",
+        "3. Monitor the person for changes in consciousness.",
+        "4. Have the person check their own blood sugar level if they know how.",
+        "5. If the person has insulin, you can get it for them, but the person must self-administer — do NOT inject insulin for them.",
+        "6. If the person is unconscious: DO NOT give anything to eat or drink. Care for the conditions you find (airway, breathing, positioning).",
+        "7. Place an unconscious person in the recovery position to protect the airway."
+      ],
+      "resources_standard": ["sugar source (juice, candy, glucose tablets, cake gel)", "person's own blood glucose meter and insulin if available"],
+      "resources_wilderness": ["sugar, candy, juice from camp supplies"],
+      "escalation_warning": "Evacuate rapidly if the person does not feel better within about 5 minutes of receiving sugar. Evacuate rapidly if the person is unconscious.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_017",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Stroke",
+      "treatment_steps": [
+        "1. Use FAST to check for stroke:",
+        "2. F — FACE: Ask the person to smile. Look for weakness or drooping on one side.",
+        "3. A — ARM: Ask the person to raise both arms. Does one drift downward?",
+        "4. S — SPEECH: Ask the person to say a simple sentence. Is speech slurred or hard to understand?",
+        "5. T — TIME: Note the exact time signs first appeared. If ANY one sign is present, the person is having a stroke.",
+        "6. Monitor and care for airway, breathing, and circulation (ABCDEs).",
+        "7. If unconscious, make sure the airway is open.",
+        "8. If fluid or vomit is in the mouth, turn the person on one side to let fluids drain.",
+        "9. Do NOT give food, water, or medications by mouth."
+      ],
+      "resources_standard": ["none required — recognition and evacuation are the treatment"],
+      "resources_wilderness": ["none — get the person to medical care as fast as possible"],
+      "escalation_warning": "This is a life-threatening emergency. Evacuate rapidly. Note the time symptoms began — this is critical information for the hospital. Every minute matters.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_018",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Lightning Strike",
+      "treatment_steps": [
+        "1. Make sure the scene is safe before approaching — lightning CAN strike the same place twice.",
+        "2. Begin CPR immediately if the person is not breathing or has no pulse. Lightning victims who appear dead can often be resuscitated.",
+        "3. Check for and treat any injuries: burns (look for entry and exit marks on skin), fractures, dislocations.",
+        "4. Be ready to treat secondary conditions — a wet, injured person can quickly become hypothermic.",
+        "5. Check for dazed or confused behavior, trouble breathing, weak or irregular pulse.",
+        "6. Even if the person seems to recover quickly, serious problems can develop later."
+      ],
+      "resources_standard": ["CPR barrier", "first aid supplies for burns and trauma"],
+      "resources_wilderness": ["CPR skills are the primary tool — treat secondary injuries with what you have"],
+      "escalation_warning": "Evacuate rapidly — always, even if the person appears to have recovered. Serious cardiac, neurological, and other problems can develop hours later.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_019",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Drowning / Submersion",
+      "treatment_steps": [
+        "1. Ensure the scene is safe. Do NOT become a second victim.",
+        "2. Use the Reach-Throw-Row-Go progression: reach with a hand/stick/paddle from shore first. Throw a flotation device. Use a boat. Only swim to the victim if you are trained in water rescue.",
+        "3. Once the person is out of the water:",
+        "4. If unconscious and not breathing, give 5 rescue breaths, then begin CPR immediately (see CPR).",
+        "5. DO NOT attempt to clear water from the lungs.",
+        "6. Be ready to roll the person to the side to clear the airway if water or vomit comes up.",
+        "7. If you suspect a head, neck, or back injury (especially from a diving accident), immobilize the spine.",
+        "8. Care for shock and hypothermia.",
+        "9. Anyone who lost consciousness in the water, even briefly, or who keeps coughing or has trouble breathing, must be evacuated. Breathing problems can develop over the next several hours (usually within 8 hours)."
+      ],
+      "resources_standard": ["CPR barrier", "reaching/throwing rescue aids", "blankets for warmth"],
+      "resources_wilderness": ["paddle, stick, rope, or thrown flotation for rescue", "dry clothing and insulation for warming"],
+      "escalation_warning": "Evacuate rapidly anyone who was unconscious during the incident, had breathing problems afterwards, or keeps coughing. Breathing can worsen over the next several hours even if the person first seems fine.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_020",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Choking (Conscious Adult, Child, or Infant)",
+      "treatment_steps": [
+        "1. Ask 'Are you choking?' If the person can cough forcefully, encourage them to keep coughing. If they cannot speak, cough, or breathe, act immediately.",
+        "2. Back blows: stand slightly behind the person, support their chest with one hand, and lean them forward. Give up to 5 firm blows between the shoulder blades with the heel of your other hand.",
+        "3. Abdominal thrusts: if back blows don't clear it, stand behind the person and wrap your arms around their waist. Place your fist, thumb side in, just above the navel and well below the breastbone. Grasp it with your other hand and give up to 5 quick inward-and-upward thrusts.",
+        "4. Keep alternating 5 back blows and 5 abdominal thrusts until the object comes out, the person can breathe or cough forcefully, or they become unconscious.",
+        "5. Pregnant or very large person: use chest thrusts instead of abdominal thrusts. Put your fist on the center of the breastbone and pull straight back.",
+        "6. Infant under 1 year: NO abdominal thrusts. Lay the infant face-down along your forearm, head lower than the body, supporting the jaw. Give 5 back blows. Then turn the infant face-up and give 5 chest thrusts with two fingers on the center of the chest, just below the nipple line. Repeat.",
+        "7. If the person becomes unconscious, lower them to the ground and begin CPR (see CPR). Before giving breaths, look in the mouth. If you see an object, remove it. Do not sweep blindly with your finger.",
+        "8. Continue CPR until the object is cleared and the person breathes, or help arrives.",
+        "9. Anyone who needed abdominal or chest thrusts should be checked by a health care provider. The thrusts can cause internal injury."
+      ],
+      "resources_standard": ["no equipment needed — technique only"],
+      "resources_wilderness": ["no equipment needed"],
+      "escalation_warning": "If the object cannot be cleared and the person loses consciousness, begin CPR and evacuate rapidly.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_022",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Frostbite — Recognition and Field Rewarming",
+      "treatment_steps": [
+        "1. Frostbite is freezing of body tissue. Most common in fingers, toes, ears, nose, and cheeks. Risk rises sharply below freezing, especially with wind.",
+        "2. Recognize the stages: superficial — skin looks white or waxy and feels numb but the deeper tissue is still soft when pressed. Deep — skin is hard, woody, no give to pressure; sensation is gone.",
+        "3. Get the person out of the wind and cold first. Treating frostbite in cold conditions makes it worse. Treat hypothermia first if it is present.",
+        "4. Do NOT rub or massage the frozen area. Ice crystals in the tissue cut cells when rubbed.",
+        "5. Do NOT thaw the part if there is any chance it will refreeze. Walking out on frozen feet causes less damage than thawing them and refreezing them.",
+        "6. If safe rewarming is possible: immerse the affected part in warm water at 37 to 39 °C (98 to 102 °F). Keep the water moving and reheat to keep the temperature stable. Lukewarm water near body temperature is correct — hot water burns the numb tissue.",
+        "7. Mild frostbite (numb, white skin that is still soft): warming with skin-to-skin contact, such as a warm hand, armpit, or belly, is enough.",
+        "8. Rewarming takes 20 to 40 minutes. The skin will turn red, swelling and pain will be intense as feeling returns. Give pain relief (ibuprofen helps with both pain and tissue damage).",
+        "9. After thawing, the part is fragile. Place dry sterile gauze between fingers or toes; wrap loosely; protect from any pressure or further cold.",
+        "10. Blisters may form within 24 hours. Leave them intact unless they break on their own.",
+        "11. Do NOT give alcohol. Do NOT smoke — both reduce blood flow to the extremities.",
+        "12. The full extent of damage may not be clear for weeks. Some tissue that looks lost may recover; some that looks fine may darken and die. All frostbite needs medical follow-up."
+      ],
+      "resources_standard": ["large container", "water heated to 37–39 °C", "thermometer", "sterile gauze", "ibuprofen", "loose dry insulation"],
+      "resources_wilderness": ["pot of water heated by camp stove or fire", "hand for temperature check (water should feel comfortably warm, not hot)", "any clean dry cloth"],
+      "escalation_warning": "Deep frostbite, frostbite of large areas, frostbite plus hypothermia, blackening tissue, or any frostbite that has been thawed must reach medical care. Tissue may need surgical care to remove dead portions. Refrozen tissue almost always dies — never thaw if refreezing is likely.",
+      "evacuation": "go_slow",
+      "wtnid_source": "WTNID 2010, p.409",
+      "illustrations": [
+        {
+          "file": "frostbite_rewarming.png",
+          "caption": "Rewarm using body heat or lukewarm water — never direct fire or hot surfaces",
+          "step": 6
+        }
+      ]
+    },
+    {
+      "condition_id": "sys_026",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Carbon Monoxide Poisoning",
+      "treatment_steps": [
+        "1. Carbon monoxide (CO) is an invisible, odorless gas from burning fuel: stoves, heaters, lanterns, generators, grills, vehicle engines, and fires in tents, shelters, or closed rooms.",
+        "2. Suspect it when people sharing the same space get headache, dizziness, nausea, tiredness, or confusion, and they feel better outside. Pets may fall ill too.",
+        "3. Get everyone into fresh air immediately. Open doors and windows on the way. Do not stay inside to find the source.",
+        "4. Turn off the fuel-burning device only if you can do it quickly and safely on your way out.",
+        "5. Check everyone's responsiveness and breathing. Unresponsive but breathing: recovery position. Not breathing: start CPR (see CPR).",
+        "6. Give oxygen if you have it and are trained to use it.",
+        "7. Keep the person resting and warm in fresh air. Do not let them go back inside until the space is well ventilated and the source is fixed.",
+        "8. Prevention: never run a generator, grill, camp stove, or charcoal indoors, in a tent, garage, or shelter. Keep generators at least 20 feet from doors and windows. Use a battery CO alarm wherever people sleep near fuel-burning heat."
+      ],
+      "resources_standard": [
+        "CO alarm",
+        "oxygen if trained",
+        "blankets"
+      ],
+      "resources_wilderness": [
+        "fresh air",
+        "any insulation for warmth"
+      ],
+      "escalation_warning": "Evacuate rapidly if the person was unconscious, is confused, has chest pain or trouble breathing, is pregnant, or symptoms do not clear within a few hours of fresh air. Even people who recover can have memory or heart problems later and need medical evaluation.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_027",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Sepsis (Blood Infection) Recognition",
+      "treatment_steps": [
+        "1. Sepsis is the body's life-threatening reaction to an infection anywhere: a wound, the lungs, the urine, the belly, a tooth. It is what makes infections kill.",
+        "2. Suspect sepsis in anyone with an infection who suddenly looks much sicker, especially with two or more of these:",
+        "3. - Fever above 100.4°F (38°C), or a LOW temperature below 96.8°F (36°C) with shivering.",
+        "4. - Fast heart rate: more than 90 beats a minute at rest.",
+        "5. - Fast breathing: more than 22 breaths a minute at rest.",
+        "6. - New confusion, drowsiness, or slurred speech.",
+        "7. - Cold, pale, blotchy, or bluish skin; very little urine; feeling like they might die.",
+        "8. Sepsis is a medical emergency. Begin evacuation immediately. Every hour without treatment raises the risk of death.",
+        "9. If antibiotics are available and the person is trained, start them now. Do not wait to see if things improve.",
+        "10. Give fluids by mouth in small, frequent sips if the person is alert and can swallow.",
+        "11. Keep them lying down, warm, and comfortable. Treat for shock (see Shock).",
+        "12. Treat the source if you can: open and drain an infected wound, keep the person hydrated if it's a urine infection.",
+        "13. Record temperature, pulse, breathing rate, and alertness every 15 to 30 minutes."
+      ],
+      "resources_standard": [
+        "thermometer",
+        "watch for pulse and breathing",
+        "antibiotics if trained",
+        "fluids"
+      ],
+      "resources_wilderness": [
+        "any watch",
+        "clean water",
+        "insulation and blankets"
+      ],
+      "escalation_warning": "Confusion, low blood pressure signs (weak fast pulse, pale cold skin), very fast breathing, or no urine mean septic shock. Evacuate by the fastest available means.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_028",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Panic Attack and Acute Stress",
+      "treatment_steps": [
+        "1. After a frightening event, shaking, crying, racing heart, fast breathing, nausea, numbness, and trouble thinking are normal reactions, not weakness.",
+        "2. Rule out physical causes first: chest pain in an older person (see Heart Attack), asthma, low blood sugar, head injury, carbon monoxide, or blood loss can all look like panic.",
+        "3. Move the person to a quieter, safer spot away from the scene if possible.",
+        "4. Stay with them. Speak calmly and simply. Tell them who you are and that they are safe right now.",
+        "5. Slow the breathing: breathe in through the nose for 4 counts, out through the mouth for 6 counts. Breathe along with them. DO NOT have them breathe into a paper bag.",
+        "6. Ground them: ask them to name 5 things they can see, 4 they can hear, 3 they can touch.",
+        "7. Give simple facts about what happened and what happens next. Don't argue with what they feel.",
+        "8. Meet basic needs: warmth, water, food, rest, and contact with people they trust.",
+        "9. Give a simple task when they're ready, such as holding a light or keeping the log. Doing something helps.",
+        "10. Check on them again in the following hours and days. Sleeplessness, flashbacks, and jumpiness are common for a few weeks."
+      ],
+      "resources_standard": [
+        "water",
+        "blanket",
+        "quiet space"
+      ],
+      "resources_wilderness": [
+        "shelter from wind and noise",
+        "any warm drink"
+      ],
+      "escalation_warning": "Get help urgently if the person talks about harming themselves or others, cannot recognize where they are, or does not calm at all over several hours. Severe reactions lasting more than a month need professional care.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "sys_029",
+      "region": "systemic",
+      "category": "illness",
+      "condition_name": "Fainting",
+      "treatment_steps": [
+        "1. Fainting is a brief loss of consciousness, often after standing up fast, standing still in heat, pain, fear, the sight of blood, or dehydration. Warning signs: lightheaded, pale, sweaty, tunnel vision.",
+        "2. If someone feels faint, have them lie down or sit with the head between the knees before they fall.",
+        "3. If they have fainted, lay them flat on their back and raise the legs about 12 inches (30 cm). Most people wake within a minute.",
+        "4. Check breathing. If they are not breathing normally, start CPR (see CPR). If they don't wake within a minute or two but are breathing, place them in the recovery position.",
+        "5. Loosen tight clothing. Cool them if hot, warm them if cold.",
+        "6. Check for injuries from the fall, especially the head.",
+        "7. When they wake, keep them lying down for 10 to 15 minutes, then let them sit, then stand slowly.",
+        "8. Give water, and food if they haven't eaten.",
+        "9. Ask what they were doing just before, and whether this has happened before."
+      ],
+      "resources_standard": [
+        "water",
+        "snack",
+        "something to raise the legs"
+      ],
+      "resources_wilderness": [
+        "pack or log to raise the legs",
+        "clean water"
+      ],
+      "escalation_warning": "Evacuate rapidly if the faint happened during exercise or while lying down, came with chest pain, palpitations, or shortness of breath, the person is pregnant or older, there was a seizure or head injury, or they don't fully recover within a few minutes.",
+      "evacuation": "go_slow",
+      "illustrations": [
+        {
+          "file": "fainting_legs_raised.png",
+          "caption": "Lay flat, raise the legs",
+          "step": 3
+        }
+      ]
+    },
+    {
+      "condition_id": "sys_030",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Sunburn",
+      "treatment_steps": [
+        "1. Get out of the sun, into shade or under cover.",
+        "2. Cool the skin with cool (not ice-cold) water, damp cloths, or a cool bath for 10 to 20 minutes.",
+        "3. Apply aloe vera gel or a plain moisturizer. Avoid butter, oils, and creams ending in -caine, which can irritate the skin.",
+        "4. Give ibuprofen or acetaminophen for pain and swelling if there are no contraindications.",
+        "5. Drink extra water. Sunburn pulls fluid to the skin and can dehydrate.",
+        "6. Leave blisters intact. If they break, keep them clean and cover with a light dressing.",
+        "7. Cover burned skin with loose, light clothing and stay out of the sun until it heals.",
+        "8. Prevention: shade between 10 AM and 4 PM, hat, long sleeves, sunglasses, and sunscreen SPF 30 or higher reapplied every 2 hours and after sweating or swimming."
+      ],
+      "resources_standard": [
+        "aloe vera gel",
+        "ibuprofen or acetaminophen",
+        "sunscreen",
+        "water"
+      ],
+      "resources_wilderness": [
+        "shade",
+        "cool water and cloth",
+        "loose clothing"
+      ],
+      "escalation_warning": "Blistering over a large area, fever, chills, vomiting, headache, confusion, or dizziness mean severe sunburn or heat illness (see Heat Exhaustion). Evacuate slowly; evacuate rapidly if confused.",
+      "evacuation": "not_required"
+    },
+    {
+      "condition_id": "sys_031",
+      "region": "systemic",
+      "category": "injury",
+      "condition_name": "Electric Shock (Power Lines and Household Current)",
+      "treatment_steps": [
+        "1. DO NOT touch the person until the power is off. Switch off the power at the switch, plug, or breaker.",
+        "2. Downed power lines or high voltage: stay at least 33 feet (10 m) away. You cannot safely move the line, even with wood. Keep others back and get the power company or emergency services.",
+        "3. Once safe, check responsiveness and breathing. Electric shock can stop the heart: if not breathing normally, start CPR (see CPR) and use an AED if available.",
+        "4. Look for burns where the current went in and where it came out, often a hand and a foot. They can look small but go deep.",
+        "5. Cool the burns with water and cover them with a clean, dry dressing (see Burns).",
+        "6. Check for injuries from being thrown or falling, including the spine (see Spinal Injury).",
+        "7. Keep the person lying down and warm. Watch breathing and pulse closely for the next hours."
+      ],
+      "resources_standard": [
+        "AED if available",
+        "dry sterile dressings",
+        "disposable gloves"
+      ],
+      "resources_wilderness": [
+        "clean dry cloth",
+        "any insulation for warmth"
+      ],
+      "escalation_warning": "Everyone shocked by high voltage, anyone who lost consciousness, had current pass across the chest (hand to hand or hand to foot), has burns, an irregular pulse, or chest pain needs hospital evaluation. Evacuate rapidly. Heart rhythm problems can appear hours later.",
+      "evacuation": "go_fast"
+    },
+    {
+      "condition_id": "sys_032",
+      "region": "systemic",
+      "category": "environmental",
+      "condition_name": "Making Water Safe to Drink",
+      "treatment_steps": [
+        "1. If water is cloudy, let it settle and pour off the clear top, or strain it through a clean cloth or coffee filter first. Disinfectants work poorly in cloudy water.",
+        "2. BOIL (best): bring water to a rolling boil for 1 minute. Above 6,500 feet (2,000 m), boil for 3 minutes. Let it cool covered.",
+        "3. BLEACH: use plain, unscented household bleach (5 to 9% sodium hypochlorite). Add 2 drops per liter, or 8 drops per gallon. Double it if the water is cloudy or very cold. Stir and wait 30 minutes. It should smell faintly of chlorine; if not, repeat and wait 15 more minutes.",
+        "4. TABLETS: chlorine dioxide or iodine tablets work. Follow the package for dose and wait time. Chlorine dioxide also kills Cryptosporidium if given the full time (up to 4 hours).",
+        "5. FILTERS: a filter rated 0.1 to 0.2 micron removes bacteria and parasites but not viruses. Add a disinfectant step if sewage or people could have contaminated the water.",
+        "6. SUN (last resort): fill clear plastic (PET) bottles, up to 2 liters, with clear water. Lay them in full sun for 6 hours, or 2 days if cloudy.",
+        "7. Store treated water in clean, covered containers. Pour from them, don't dip hands or cups in.",
+        "8. None of these remove radioactive fallout, chemicals, or fuel. For fallout see Food and Water Safety After Fallout."
+      ],
+      "resources_standard": [
+        "pot and stove",
+        "unscented bleach and dropper",
+        "water treatment tablets",
+        "water filter",
+        "clean containers"
+      ],
+      "resources_wilderness": [
+        "fire and any metal pot",
+        "cloth to pre-filter",
+        "clear plastic bottles and sun"
+      ],
+      "escalation_warning": "Diarrhea, vomiting, or cramps after drinking untreated water may be infection. See Diarrhea, Giardia, or Dysentery.",
+      "evacuation": "not_required",
+      "illustrations": [
+        {
+          "file": "water_disinfection.png",
+          "caption": "Boil, bleach, or sun",
+          "step": 2
+        }
+      ]
+    }
+  ]
+}
