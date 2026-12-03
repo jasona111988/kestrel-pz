@@ -522,6 +522,33 @@ class AudioInput:
             self._cleanup_locked()
 
 
+def _upsample_chunks(samples, src_rate, dst_rate, out_ch=1, chunk_s=1.0):
+    """Linear upsample src_rate -> dst_rate a piece at a time, yielding bytes
+    of S16 with out_ch channels. Same result as resampling the whole thing at
+    once, but a 2-5 minute transmission no longer needs ~300 MB of float
+    arrays (an 8 s FAST SCAN clip ran the Pi out of memory, 2026-12-02)."""
+    samples = np.asarray(samples, dtype=np.int16)
+    n = len(samples)
+    if n == 0:
+        return
+    n_out = int(n * dst_rate / src_rate)
+    if n_out <= 1:
+        n_out = 1
+    step = (n - 1) / (n_out - 1) if n_out > 1 else 0.0
+    per = max(1024, int(chunk_s * dst_rate))
+    for o0 in range(0, n_out, per):
+        o1 = min(n_out, o0 + per)
+        idx = np.arange(o0, o1, dtype=np.float64) * step
+        lo = idx.astype(np.int64)
+        hi = np.minimum(lo + 1, n - 1)
+        fr = idx - lo
+        mono = (samples[lo] * (1.0 - fr) + samples[hi] * fr).astype(np.int16)
+        if out_ch == 1:
+            yield mono.tobytes()
+        else:
+            yield np.repeat(mono, out_ch).tobytes()
+
+
 class AudioOutput:
     def __init__(self, sample_rate=11025):
         self.sample_rate = sample_rate
@@ -559,16 +586,6 @@ class AudioOutput:
             pass
         lead = np.zeros(int(BT_TX_LEAD_S * self.sample_rate), dtype=np.int16)
         samples = np.concatenate((lead, np.asarray(samples, dtype=np.int16)))
-        n_out = int(len(samples) * hw_rate / self.sample_rate)
-        idx = np.linspace(0, len(samples) - 1, n_out)
-        lo = idx.astype(int)
-        hi = np.minimum(lo + 1, len(samples) - 1)
-        fr = idx - lo
-        mono = (samples[lo] * (1.0 - fr) + samples[hi] * fr).astype(np.int16)
-        if out_ch == 1:
-            data = mono.astype(np.int16).tobytes()
-        else:
-            data = np.column_stack((mono, mono)).astype(np.int16).tobytes()
         proc = subprocess.Popen(
             ['aplay', '-q', '-D', dev, '-f', 'S16_LE', '-r', str(hw_rate), '-c', str(out_ch),
              '-t', 'raw'], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -580,7 +597,10 @@ class AudioOutput:
             try:
                 if on_start:
                     on_start(BT_TX_LEAD_S)
-                proc.stdin.write(data)
+                for data in _upsample_chunks(samples, self.sample_rate, hw_rate, out_ch):
+                    if not self.playing:
+                        break
+                    proc.stdin.write(data)
                 proc.stdin.close()
                 proc.wait()
             except Exception:
@@ -638,36 +658,29 @@ class AudioOutput:
             )
             print(f"[AudioOutput] Opened device {dev_idx} S16 stereo at {hw_rate}Hz")
 
-            # Upsample 11025 -> 48000
-            ratio = hw_rate / self.sample_rate
-            num_out = int(len(samples) * ratio)
-            indices = np.linspace(0, len(samples) - 1, num_out)
-            idx_floor = indices.astype(int)
-            frac = indices - idx_floor
-            idx_ceil = np.minimum(idx_floor + 1, len(samples) - 1)
-            mono = (samples[idx_floor] * (1.0 - frac) + samples[idx_ceil] * frac).astype(np.int16)
-
-            # Duplicate mono to stereo (interleaved L R L R)
-            stereo = np.column_stack((mono, mono)).flatten().astype(np.int16)
-
+            # Upsample 11025 -> 48000 and write a second at a time (low memory)
+            stream = self._stream
+            chunks = _upsample_chunks(samples, self.sample_rate, hw_rate, 2)
             self.playing = True
-            data = stereo.tobytes()
             if on_start:
                 on_start(0.0)
-            if blocking:
-                self._stream.write(data)
+
+            def _write_all():
+                self._writing = True
+                try:
+                    for data in chunks:
+                        if not self.playing:
+                            break
+                        stream.write(data)
+                except Exception as e:
+                    print(f"[AudioOutput] write error: {e}")
                 self.playing = False
+                self._writing = False
                 self._cleanup()
+            if blocking:
+                _write_all()
             else:
-                def _play_thread():
-                    try:
-                        self._stream.write(data)
-                    except Exception:
-                        pass
-                    self.playing = False
-                    self._cleanup()
-                t = threading.Thread(target=_play_thread, daemon=True)
-                t.start()
+                threading.Thread(target=_write_all, daemon=True).start()
         except Exception as e:
             print(f"[AudioOutput] Error: {e}")
             self.playing = False
@@ -727,7 +740,10 @@ class AudioOutput:
             pygame.mixer.music.stop()
         except Exception:
             pass
-        self._cleanup()
+        if not getattr(self, '_writing', False):
+            # a writer thread ends within ~1 s on its own and closes the
+            # stream itself (closing it under a write crashed PyAudio)
+            self._cleanup()
 
     def _save_wav(self, samples, path):
         with wave.open(path, 'w') as wf:

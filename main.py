@@ -158,6 +158,14 @@ def main():
     # Load master settings and the colour theme first (no display needed), so
     # the boot static can be picked up in the right colour
     master_settings = config.load_master_settings()
+    # Settings > UPDATE: note a rollback done by ~/atlas_start.sh (Jase, 2026-12-03)
+    try:
+        from .common import updater
+    except Exception as e:
+        updater = None
+        print(f"Updater unavailable: {e}")
+    if updater:
+        updater.note_boot()
     from .common import theme
     theme.load_from_settings(master_settings)
     theme.apply_crt(master_settings)
@@ -323,6 +331,8 @@ def main():
         import threading as _th2
         _th2.Thread(target=work, daemon=True).start()
 
+    if updater:
+        updater.mark_started()   # display is up: the start-up watchdog stands down
     boot_pad = lock_screen.LockPad() if lock_screen.enabled() else None
     malfunction.set_context('lock' if boot_pad else 'paused')
     intro_ok = run_intro(screen, clock, input_handler,
@@ -403,6 +413,13 @@ def main():
     last_time = time.time()
     running = True
     secret = ['', 0.0]      # hidden-code digits so far, time of the last one
+    # a just-installed update is kept once Atlas has reached the menu and run
+    # a while (a timer, so it also happens while a program is open)
+    if updater and updater.pending():
+        import threading as _th3
+        _upd_timer = _th3.Timer(updater.CONFIRM_AFTER_S, updater.confirm)
+        _upd_timer.daemon = True
+        _upd_timer.start()
 
     while running:
         # Delta time

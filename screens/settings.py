@@ -15,6 +15,7 @@ import threading
 from .base_screen import BaseScreen
 from ..common import config
 from ..common import netinfo
+from ..common import updater
 from .main_menu import MainMenuScreen
 
 try:  # colour theme (AMBER / GREEN / B/W), see common/theme.py
@@ -24,7 +25,7 @@ except ImportError:
         return rgb
 
 
-VIEW_LIST, VIEW_WIFI, VIEW_WIFI_PW, VIEW_WIFI_MSG, VIEW_INFO, VIEW_PROC, VIEW_BT, VIEW_BT_MSG, VIEW_BT_DEV, VIEW_BT_ASK, VIEW_LOCK_CODE = range(11)
+VIEW_LIST, VIEW_WIFI, VIEW_WIFI_PW, VIEW_WIFI_MSG, VIEW_INFO, VIEW_PROC, VIEW_BT, VIEW_BT_MSG, VIEW_BT_DEV, VIEW_BT_ASK, VIEW_LOCK_CODE, VIEW_UPDATE = range(12)
 
 
 class SettingsScreen(BaseScreen):
@@ -50,6 +51,8 @@ class SettingsScreen(BaseScreen):
         ('_g_security', 'SECURITY', 'group', None),
         ('_g_sstv', 'SSTV', 'group', None),
         ('_g_network', 'NETWORK', 'group', None),
+        # software update from GitHub releases or a USB stick (Jase, 2026-12-03)
+        ('_g_update', 'UPDATE', 'group', None),
         # KNOB row removed (Jase, 2026-12-01): knob type is fixed in
         # common/input_handler.py KNOB_MODE, not a setting
     ]
@@ -124,6 +127,14 @@ class SettingsScreen(BaseScreen):
             ('_wifi', 'WIFI', 'action', None),
             ('_device', 'DEVICE INFO', 'action', None),
         ]),
+        # common/updater.py: manual only, never during RX/TX, auto-rollback.
+        # RESTORE PREVIOUS shows only when a backup is kept.
+        '_g_update': ('UPDATE', [
+            ('_upd_version', 'VERSION', 'info', None),
+            ('_upd_check', 'CHECK FOR UPDATES', 'action', None),
+            ('_upd_usb', 'UPDATE FROM USB', 'action', None),
+            ('_upd_restore', 'RESTORE PREVIOUS', 'action', None),
+        ]),
     }
 
     def _group_defs(self):
@@ -137,6 +148,8 @@ class SettingsScreen(BaseScreen):
             hide.update(('_lock_code', 'lock_after'))
         if str(self.settings.get('malfunction', 'off')).lower() != 'on':
             hide.update(('malfunction_freq', 'malfunction_severity', '_g_faults'))
+        if self.group == '_g_update' and not updater.has_backup():
+            hide.add('_upd_restore')
         _, defs = self.GROUPS.get(self.group, ('', []))
         return [self._scan_label(d) for d in defs if d[0] not in hide]
 
@@ -239,6 +252,8 @@ class SettingsScreen(BaseScreen):
         self.bt_busy = False
         self.bt_msg = ''
         self._last_bt = 0.0
+        self.shared_state = None     # set by the state manager (mesh radio busy check)
+        self.upd = {}                # UPDATE view state (see _upd_*)
         if str(self.settings.get('bluetooth', 'off')).lower() == 'on':
             self._refresh_bt()
 
@@ -440,6 +455,8 @@ class SettingsScreen(BaseScreen):
             self.bt_dev_sel = (self.bt_dev_sel + direction) % len(self._bt_actions())
         elif self.view == VIEW_BT_ASK:
             self.bt_ask_sel = (self.bt_ask_sel + direction) % len(self.ASK_ITEMS)
+        elif self.view == VIEW_UPDATE and self.upd.get('items'):
+            self.upd['sel'] = (self.upd['sel'] + direction) % len(self.upd['items'])
 
     def handle_select(self):
         if self.view == VIEW_WIFI:
@@ -501,6 +518,9 @@ class SettingsScreen(BaseScreen):
         if self.view == VIEW_INFO:
             self._back_to_group()
             return
+        if self.view == VIEW_UPDATE:
+            self._upd_select()
+            return
 
         if self.view == VIEW_PROC:
             gdefs = self._group_defs()
@@ -511,7 +531,12 @@ class SettingsScreen(BaseScreen):
             self.selected_index %= len(defs)
             key, _, stype, options = defs[self.selected_index]
 
+        if stype == 'info':
+            return
+
         if stype == 'group':
+            if key == '_g_update':
+                self._upd_show_result()
             if self.view == VIEW_PROC and self.group:
                 # a group inside a group: remember where to come back to
                 self.group_stack.append((self.group, self.proc_sel))
@@ -540,6 +565,9 @@ class SettingsScreen(BaseScreen):
                 self._refresh_bt()
                 if not self.bt_devices:
                     self._bt_scan()
+                return
+            if key in ('_upd_check', '_upd_usb', '_upd_restore'):
+                self._upd_start(key)
                 return
             if key == '_wifi':
                 self.view = VIEW_WIFI
@@ -716,6 +744,9 @@ class SettingsScreen(BaseScreen):
             self.crt.update_settings(self.settings)
 
     def handle_back(self):
+        if self.view == VIEW_UPDATE:
+            self._upd_back()
+            return
         if self.view == VIEW_PROC and self.group_stack:
             self.group, self.proc_sel = self.group_stack.pop()   # back to SPFX
             self.proc_target = self.proc_sel
@@ -782,6 +813,8 @@ class SettingsScreen(BaseScreen):
 
     def update(self, dt):
         self.pulse_time += dt
+        if self.view == VIEW_UPDATE:
+            self._upd_update()
         if self.view == VIEW_LOCK_CODE and self.lock_pad.update() == 'done':
             self.settings['lock_code'] = self.lock_pad.entered
             self.dirty = True
@@ -815,6 +848,12 @@ class SettingsScreen(BaseScreen):
     # ─── drawing ────────────────────────────────────────────────────────────
 
     def _value_str(self, key, stype, value):
+        if key == '_upd_version':
+            return updater.show_tag(updater.installed_tag())
+        if key == '_upd_restore':
+            return updater.show_tag(updater.backup_tag())
+        if key in ('_upd_check', '_upd_usb'):
+            return ''
         if key == '_wifi':
             return (self.net.get('ssid') or 'OFF')[:14].upper()
         if key == '_device':
@@ -1021,6 +1060,8 @@ class SettingsScreen(BaseScreen):
             self._text_c(self.msg, 240, self.font_value, col)
             if not self.busy:
                 self._footer("SELECT OR BACK: CONTINUE")
+        elif self.view == VIEW_UPDATE:
+            self._upd_render()
         elif self.view == VIEW_INFO:
             self._draw_title("DEVICE INFO")
             rows = [("DEVICE NAME", self.net.get('host') or '?'),
@@ -1038,6 +1079,209 @@ class SettingsScreen(BaseScreen):
             self._footer("BACK: SETTINGS")
 
         self.apply_crt_and_mask()
+
+    # ─── UPDATE (common/updater.py), Jase 2026-12-03 ────────────────────────
+    # One view with phases: 'working' (stage + progress bar), 'ask' (lines +
+    # a short choice list), 'message' (lines; SELECT or BACK returns).
+
+    def _upd_set(self, phase, lines=(), items=(), kind='', job=None, found=None, label=''):
+        self.upd = {'phase': phase, 'lines': list(lines), 'items': list(items), 'sel': 0,
+                    'kind': kind, 'job': job, 'found': found, 'label': label}
+        self.view = VIEW_UPDATE
+
+    def _upd_message(self, *lines):
+        self._upd_set('message', lines=lines)
+
+    def _upd_show_result(self):
+        """Opening UPDATE right after an update: say how it went, once."""
+        r = updater.take_result()
+        if r:
+            self._upd_result = r
+
+    def _upd_result_view(self):
+        r = getattr(self, '_upd_result', None)
+        self._upd_result = None
+        if not r:
+            return
+        if r.get('kind') == 'rolled_back':
+            self._upd_message(('UPDATE FAILED TO START', 'hi'),
+                              (f"{updater.show_tag(r.get('tag'))} REMOVED", 'text'),
+                              (f"BACK ON {updater.show_tag(r.get('from'))}", 'text'))
+        else:
+            self._upd_message(('UPDATE COMPLETE', 'hi'),
+                              (f"NOW ON {updater.show_tag(r.get('tag'))}", 'text'))
+
+    def _upd_start(self, key):
+        if key == '_upd_restore':
+            if not updater.has_backup():
+                self._upd_message(('NO BACKUP KEPT', 'hi'))
+                return
+            self._upd_set('ask', kind='restore',
+                          lines=[('RESTORE PREVIOUS', 'dim'),
+                                 (updater.show_tag(updater.backup_tag()), 'big'),
+                                 (f"NOW ON {updater.show_tag(updater.installed_tag())}", 'dim')],
+                          items=[('_restore', 'RESTORE'), ('_cancel', 'CANCEL')])
+            return
+        busy = updater.radio_busy(self.shared_state)
+        if busy:
+            self._upd_message(('RADIO BUSY', 'hi'), (busy, 'text'), ('TRY AGAIN LATER', 'dim'))
+            return
+        if key == '_upd_check':
+            self._upd_set('working', kind='check', job=updater.Job(updater.check_online),
+                          label='CHECKING')
+        else:
+            self._upd_set('working', kind='usb', job=updater.Job(updater.check_usb),
+                          label='READING USB')
+
+    def _upd_update(self):
+        if self.view == VIEW_PROC and self.group == '_g_update' and getattr(self, '_upd_result', None):
+            self._upd_result_view()
+            return
+        u = self.upd
+        job = u.get('job')
+        if u.get('phase') != 'working' or job is None or not job.done:
+            return
+        if job.error:
+            if u['kind'] in ('install', 'restore'):
+                self._upd_message(('UPDATE STOPPED', 'hi'), (job.error, 'text'),
+                                  ('NOTHING CHANGED' if 'RESTORED' not in job.error
+                                   else 'OLD VERSION KEPT', 'dim'))
+            else:
+                self._upd_message((job.error, 'hi'))
+            return
+        if u['kind'] in ('install', 'restore'):
+            # only reached when Atlas isn't running as a service (PC test)
+            self._upd_message(('INSTALLED', 'hi'), ('RESTART ATLAS', 'text'))
+            return
+        found = job.result
+        cur = updater.show_tag(updater.installed_tag())
+        if found.get('newer'):
+            self._upd_set('ask', kind='offer', found=found,
+                          lines=[('NEW VERSION' if found['source'] == 'wifi' else 'ON USB STICK', 'dim'),
+                                 (updater.show_tag(found['tag']), 'big'),
+                                 (f"NOW ON {cur}", 'dim')],
+                          items=[('_install', 'INSTALL'), ('_cancel', 'CANCEL')])
+        elif found['source'] == 'usb':
+            self._upd_set('ask', kind='offer', found=found,
+                          lines=[('ON USB STICK', 'dim'),
+                                 (updater.show_tag(found['tag']), 'big'),
+                                 ('SAME AS INSTALLED', 'dim')],
+                          items=[('_install', 'INSTALL ANYWAY'), ('_cancel', 'CANCEL')])
+        else:
+            self._upd_message(('UP TO DATE', 'hi'), (cur, 'text'))
+
+    def _upd_select(self):
+        u = self.upd
+        if u.get('phase') == 'message':
+            self._back_to_group()
+            return
+        if u.get('phase') != 'ask':
+            return
+        act = u['items'][u['sel'] % len(u['items'])][0]
+        if act == '_cancel':
+            self._back_to_group()
+            return
+        busy = updater.radio_busy(self.shared_state)
+        if busy:
+            self._upd_message(('RADIO BUSY', 'hi'), (busy, 'text'), ('TRY AGAIN LATER', 'dim'))
+            return
+        if act == '_install':
+            self._upd_set('working', kind='install', found=u.get('found'), label='STARTING',
+                          job=updater.Job(self._upd_install_job, u.get('found'), with_progress=True))
+        elif act == '_restore':
+            self._upd_set('working', kind='restore', label='RESTORING',
+                          job=updater.Job(self._upd_restore_job, with_progress=True))
+
+    def _upd_back(self):
+        u = self.upd
+        if u.get('phase') == 'working' and u.get('kind') in ('install', 'restore'):
+            return                       # can't stop half way
+        self._back_to_group()
+
+    def _upd_save(self):
+        """Keep unsaved Settings changes across the restart."""
+        if self.dirty:
+            try:
+                config.save_master_settings(self.settings)
+                self.dirty = False
+            except Exception as e:
+                print(f"[SETTINGS] save before restart failed: {e}")
+
+    def _upd_install_job(self, found, progress):
+        ok = updater.install(found, self.shared_state, progress=progress)
+        progress('RESTARTING', 1.0, 0)
+        self._upd_save()
+        time.sleep(1.5)
+        return updater.restart_atlas() if ok else ok
+
+    def _upd_restore_job(self, progress):
+        progress('RESTORING', None, 0)
+        updater.restore_previous()
+        progress('RESTARTING', 1.0, 0)
+        self._upd_save()
+        time.sleep(1.5)
+        return updater.restart_atlas()
+
+    def _upd_color(self, style):
+        return {'hi': config.COLOR_HIGHLIGHT, 'big': config.COLOR_BRIGHT, 'text': config.COLOR_TEXT,
+                'dim': config.COLOR_DIM}.get(style, config.COLOR_TEXT)
+
+    def _upd_render(self):
+        self._draw_title("UPDATE")
+        u = self.upd
+        phase = u.get('phase')
+        if phase == 'working':
+            job = u.get('job')
+            stage = (job.stage if job and job.stage else u.get('label', '')) or ''
+            dots = '.' * (int(self.pulse_time * 3) % 4)
+            s = self.font_value.render(stage, True, config.COLOR_HIGHLIGHT)
+            d = self.font_value.render(dots, True, config.COLOR_HIGHLIGHT)
+            r = s.get_rect(center=(self.center_x, 180))
+            self.screen.blit(s, r)
+            self.screen.blit(d, (r.right + 2, r.y))
+            # progress bar (theme colours only)
+            bar = pygame.Rect(self.center_x - 150, 222, 300, 24)
+            pygame.draw.rect(self.screen, self.outline_color, bar, 2)
+            inner = bar.inflate(-8, -8)
+            frac = job.fraction if job else None
+            if frac is None:
+                # size unknown: a block sweeps back and forth
+                w = 60
+                x = inner.x + int((inner.w - w) * (0.5 + 0.5 * math.sin(self.pulse_time * 3.0)))
+                pygame.draw.rect(self.screen, config.COLOR_TEXT, (x, inner.y, w, inner.h))
+            else:
+                pygame.draw.rect(self.screen, config.COLOR_TEXT,
+                                 (inner.x, inner.y, int(inner.w * max(0.0, min(1.0, frac))), inner.h))
+            if frac is not None:
+                info = f"{int(frac * 100)}%"
+            elif job and job.bytes:
+                info = f"{job.bytes / 1e6:.1f} MB"
+            else:
+                info = ''
+            if info:
+                self._text_c(info, 272, self.font_row, config.COLOR_DIM)
+            if u.get('kind') in ('install', 'restore'):
+                self._text_c("DO NOT TURN OFF", 312, self.font_row, config.COLOR_DIM)
+            return
+        lines = u.get('lines', [])
+        if phase == 'message':
+            y = 240 - (len(lines) - 1) * 18
+            for text, style in lines:
+                font = self.font_value if style in ('hi', 'big') else self.font_row
+                self._text_c(text, y, font, self._upd_color(style))
+                y += 36
+            return
+        # ask: lines at the top, the choice list on the centre line
+        y = 122
+        for text, style in lines:
+            font = self._sel_font(40) if style == 'big' else self.font_row
+            self._text_c(text, y, font, self._upd_color(style))
+            y += 38 if style == 'big' else 28
+        items = [(name, '') for _, name in u.get('items', [])]
+        self.screen.set_clip(pygame.Rect(0, 206, self.width, self.LIST_BOTTOM - 206))
+        self._draw_rolodex(items, float(u['sel']), u['sel'])
+        self.screen.set_clip(None)
+        self._text_c("ATLAS WILL RESTART", 352, self.font_small, config.COLOR_DIM)
 
     def _text_c(self, text, y, font, color):
         s = font.render(text, True, color)

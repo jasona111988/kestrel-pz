@@ -209,6 +209,8 @@ class LauncherStateManager:
 
         elif state == config.STATE_SETTINGS:
             self.screens[state] = SettingsScreen(self.screen, self.master_settings)
+            # Settings > UPDATE checks the mesh radio isn't mid-send
+            self.screens[state].shared_state = self.shared_state
 
         elif state in (config.STATE_MODULE_SSTV, config.STATE_MODULE_COMM,
                        config.STATE_MODULE_RADIO, config.STATE_MODULE_TELETYPE):

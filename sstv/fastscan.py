@@ -416,10 +416,33 @@ class _Tone:
         self.parts.append(np.repeat(np.asarray(freqs, dtype=np.float32), counts))
         self.t += len(freqs) * ms_each * self.fs / 1000.0
 
-    def render(self, amp=30000.0):
-        f = np.concatenate(self.parts) if self.parts else np.zeros(0, np.float32)
-        phase = 2.0 * np.pi * np.cumsum(f.astype(np.float64)) / self.fs
-        return (np.sin(phase) * amp).astype(np.int16)
+    def render(self, amp=30000.0, block=16384):
+        """Rendered a block at a time with the phase carried over, so a 7
+        minute clip needs ~20 MB instead of ~150 MB (Pi OOM, 2026-12-02)."""
+        parts = self.parts
+        total = sum(len(p) for p in parts)
+        out = np.empty(total, np.int16)
+        k = pos = 0
+        ph = 0.0
+        w = 2.0 * np.pi / self.fs
+        while k < len(parts):
+            grp = []
+            n = 0
+            while k < len(parts) and (n < block or not grp):
+                grp.append(parts[k])
+                n += len(parts[k])
+                k += 1
+            f = np.concatenate(grp).astype(np.float64)
+            phase = np.cumsum(f)
+            phase *= w
+            phase += ph
+            ph = float(phase[-1]) % (2.0 * np.pi)
+            np.sin(phase, out=phase)
+            phase *= amp
+            out[pos:pos + n] = phase
+            pos += n
+        self.parts = []
+        return out
 
 
 def _bits(tone, value, n):
