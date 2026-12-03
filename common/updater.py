@@ -305,7 +305,7 @@ def _download(url, dst, progress):
     req = urllib.request.Request(url, headers=_headers())
     got = 0
     try:
-        with urllib.request.urlopen(req, timeout=30) as r, open(dst, 'wb') as f:
+        with urllib.request.urlopen(req, timeout=60) as r, open(dst, 'wb') as f:
             total = int(r.headers.get('Content-Length') or 0)
             while True:
                 chunk = r.read(64 * 1024)
@@ -392,8 +392,17 @@ def install(found, shared_state=None, progress=lambda *a: None):
     if busy:
         raise UpdateError(busy)
     archive = os.path.join(WORK, 'release.tar.gz')
-    progress('DOWNLOADING', 0.0, 0)
-    _download(found['url'], archive, progress)
+    # GitHub builds the archive on the first request for a new version and
+    # can stall a read (seen on the Pi 2026-12-03), so try up to 3 times
+    for attempt in range(3):
+        progress('DOWNLOADING', 0.0, 0)
+        try:
+            _download(found['url'], archive, progress)
+            break
+        except UpdateError:
+            if attempt == 2:
+                raise
+            time.sleep(5)
     root = _unpack(archive, os.path.join(WORK, 'unpacked'), progress)
     files = _release_files(root)
     _check_code(root, files, progress)
