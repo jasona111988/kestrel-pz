@@ -305,8 +305,8 @@ CLIP_RECT = (256, 192)
 CLIP_VIEW_LABEL = {'256': "VIEW 256", 'fill': "VIEW FULL", 'native': "VIEW 1:1"}
 
 # Settings menus on the mode box (Jase, 2026-12-02), kept in master settings
-FS_DEFAULTS = {'color': 'CLR', 'quality': 'SHARP', 'length': 5, 'sound': '', 'scramble': True,
-               'view': '256'}       # sound: '' (off) or 'VOICE'; scramble on by default
+FS_DEFAULTS = {'color': 'CLR', 'quality': 'SHARP', 'length': 5, 'sound': 'VOICE', 'scramble': True,
+               'view': '256'}       # sound: '' (off) or 'VOICE' (default, Jase 2026-12-03); scramble on
 # LO-FI (2x squeeze) taken off the SOUND row (Jase, 2026-12-03); clips sent
 # with it by other sets still decode (fastscan keeps it)
 SOUND_CHOICES = ('', 'VOICE')
