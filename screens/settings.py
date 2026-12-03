@@ -51,7 +51,7 @@ class SettingsScreen(BaseScreen):
         ('_g_security', 'SECURITY', 'group', None),
         ('_g_sstv', 'SSTV', 'group', None),
         ('_g_network', 'NETWORK', 'group', None),
-        # software update from GitHub releases or a USB stick (Jase, 2026-12-03)
+        # software update from GitHub over Wi-Fi (Jase, 2026-12-03)
         ('_g_update', 'UPDATE', 'group', None),
         # KNOB row removed (Jase, 2026-12-01): knob type is fixed in
         # common/input_handler.py KNOB_MODE, not a setting
@@ -132,7 +132,7 @@ class SettingsScreen(BaseScreen):
         '_g_update': ('UPDATE', [
             ('_upd_version', 'VERSION', 'info', None),
             ('_upd_check', 'CHECK FOR UPDATES', 'action', None),
-            ('_upd_usb', 'UPDATE FROM USB', 'action', None),
+            # UPDATE FROM USB removed (Jase, 2026-12-03: never needed)
             ('_upd_restore', 'RESTORE PREVIOUS', 'action', None),
         ]),
     }
@@ -566,7 +566,7 @@ class SettingsScreen(BaseScreen):
                 if not self.bt_devices:
                     self._bt_scan()
                 return
-            if key in ('_upd_check', '_upd_usb', '_upd_restore'):
+            if key in ('_upd_check', '_upd_restore'):
                 self._upd_start(key)
                 return
             if key == '_wifi':
@@ -852,7 +852,7 @@ class SettingsScreen(BaseScreen):
             return updater.show_tag(updater.installed_tag())
         if key == '_upd_restore':
             return updater.show_tag(updater.backup_tag())
-        if key in ('_upd_check', '_upd_usb'):
+        if key == '_upd_check':
             return ''
         if key == '_wifi':
             return (self.net.get('ssid') or 'OFF')[:14].upper()
@@ -1126,12 +1126,8 @@ class SettingsScreen(BaseScreen):
         if busy:
             self._upd_message(('RADIO BUSY', 'hi'), (busy, 'text'), ('TRY AGAIN LATER', 'dim'))
             return
-        if key == '_upd_check':
-            self._upd_set('working', kind='check', job=updater.Job(updater.check_online),
-                          label='CHECKING')
-        else:
-            self._upd_set('working', kind='usb', job=updater.Job(updater.check_usb),
-                          label='READING USB')
+        self._upd_set('working', kind='check', job=updater.Job(updater.check_online),
+                      label='CHECKING')
 
     def _upd_update(self):
         if self.view == VIEW_PROC and self.group == '_g_update' and getattr(self, '_upd_result', None):
@@ -1157,16 +1153,10 @@ class SettingsScreen(BaseScreen):
         cur = updater.show_tag(updater.installed_tag())
         if found.get('newer'):
             self._upd_set('ask', kind='offer', found=found,
-                          lines=[('NEW VERSION' if found['source'] == 'wifi' else 'ON USB STICK', 'dim'),
+                          lines=[('NEW VERSION', 'dim'),
                                  (updater.show_tag(found['tag']), 'big'),
                                  (f"NOW ON {cur}", 'dim')],
                           items=[('_install', 'INSTALL'), ('_cancel', 'CANCEL')])
-        elif found['source'] == 'usb':
-            self._upd_set('ask', kind='offer', found=found,
-                          lines=[('ON USB STICK', 'dim'),
-                                 (updater.show_tag(found['tag']), 'big'),
-                                 ('SAME AS INSTALLED', 'dim')],
-                          items=[('_install', 'INSTALL ANYWAY'), ('_cancel', 'CANCEL')])
         else:
             self._upd_message(('UP TO DATE', 'hi'), (cur, 'text'))
 

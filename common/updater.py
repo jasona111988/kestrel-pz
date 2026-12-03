@@ -1,16 +1,16 @@
 """
 Software update for Atlas (Settings > UPDATE), Jase 2026-12-03.
 
-Manual only: nothing is checked or downloaded until CHECK FOR UPDATES or
-UPDATE FROM USB is chosen.
+Manual only: nothing is checked or downloaded until CHECK FOR UPDATES is
+chosen. (UPDATE FROM USB removed, Jase 2026-12-03.)
 
   * Wi-Fi: asks GitHub for the newest *release* of the public repo named in
     REPO below (not every commit) and downloads its source archive. No key is
     needed (Jase made the repo public, 2026-12-03). A key file is still used
     if one is ever put at ~/.config/atlas/update_token (e.g. repo made private
     again), but nothing needs one.
-  * USB stick: the same archive ("Source code (tar.gz)" or ".zip" from the
-    GitHub release page) copied onto a stick.
+  * Claude publishes versions for Jase as git tags (v1.0, v1.1 ...). A
+    GitHub release, if one exists, wins; otherwise the highest vX.Y tag.
 
 Install: unpack -> check every .py compiles -> back up every file that will
 change (plus a list of new files) -> copy the new files in -> mark the update
@@ -26,6 +26,7 @@ User data (pictures, saves, chat history, settings) is never touched.
 """
 import hashlib
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -34,7 +35,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-import zipfile
 
 # The ONE place the GitHub repo is named. If the repo is renamed, change this
 # line and publish a release; GitHub also redirects the old name for a while.
@@ -47,7 +47,6 @@ HOME = os.path.expanduser('~')
 STATE_DIR = os.environ.get('ATLAS_UPDATE_DIR', os.path.join(HOME, '.atlas_update'))
 TOKEN_FILES = [os.path.join(HOME, '.config', 'atlas', 'update_token'),
                '/etc/atlas/update_token']
-USB_MOUNT = '/mnt/atlas_usb'
 
 INSTALLED = os.path.join(STATE_DIR, 'installed.json')   # {tag, time, source}
 PENDING = os.path.join(STATE_DIR, 'pending')            # json, while unconfirmed
@@ -243,13 +242,39 @@ def _api(path, timeout=15):
         return json.load(r)
 
 
+def _version_key(tag):
+    parts = re.findall(r'\d+', norm_tag(tag))
+    return tuple(int(p) for p in parts) if parts else None
+
+
+def _latest():
+    """Newest GitHub release, else the highest version tag (vX.Y)."""
+    try:
+        return _api(f'/repos/{REPO}/releases/latest')
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+    tags = _api(f'/repos/{REPO}/tags?per_page=100')
+    best = None
+    for t in tags or []:
+        name = t.get('name', '')
+        if not re.fullmatch(r'[vV]?\d+(\.\d+)*', name):
+            continue
+        if best is None or _version_key(name) > _version_key(best['name']):
+            best = t
+    if best is None:
+        return None
+    return {'tag_name': best['name'], 'name': best['name'],
+            'tarball_url': f"{API_BASE}/repos/{REPO}/tarball/{best['name']}"}
+
+
 def check_online():
     """Newest GitHub release -> {'tag', 'name', 'url', 'source':'wifi', 'newer'}."""
     from . import netinfo
     if not netinfo.ip_address():
         raise UpdateError('NO WI-FI')
     try:
-        rel = _api(f'/repos/{REPO}/releases/latest')
+        rel = _latest()
     except urllib.error.HTTPError as e:
         if e.code == 404:
             raise UpdateError('NO RELEASES YET')
@@ -265,98 +290,13 @@ def check_online():
         raise UpdateError('NO INTERNET')
     except Exception:
         raise UpdateError('NO INTERNET')
+    if rel is None:
+        raise UpdateError('NO RELEASES YET')
     tag = rel.get('tag_name') or ''
     url = rel.get('tarball_url') or f'{API_BASE}/repos/{REPO}/tarball/{tag}'
     cur = installed_tag()
     return {'tag': tag, 'name': rel.get('name') or tag, 'url': url, 'source': 'wifi',
             'newer': norm_tag(tag) != norm_tag(cur)}
-
-
-def _usb_partitions():
-    """USB disk partitions with a filesystem: [(device, mountpoint or None)]."""
-    try:
-        out = subprocess.run(['lsblk', '-J', '-p', '-o', 'NAME,TRAN,FSTYPE,MOUNTPOINT,TYPE'],
-                             capture_output=True, text=True, timeout=8).stdout
-        data = json.loads(out or '{}')
-    except Exception:
-        return []
-    parts = []
-
-    def walk(devs, usb):
-        for d in devs or []:
-            is_usb = usb or d.get('tran') == 'usb'
-            if is_usb and d.get('fstype') and d.get('type') in ('part', 'disk'):
-                parts.append((d['name'], d.get('mountpoint')))
-            walk(d.get('children'), is_usb)
-    walk(data.get('blockdevices'), False)
-    return parts
-
-
-def _is_update_name(name):
-    n = name.lower()
-    return ('atlas' in n or REPO_NAME.lower() in n) and (n.endswith('.tar.gz') or n.endswith('.tgz') or n.endswith('.zip'))
-
-
-def _tag_from_name(name):
-    n = os.path.basename(name)
-    for ext in ('.tar.gz', '.tgz', '.zip'):
-        if n.lower().endswith(ext):
-            n = n[:-len(ext)]
-    for pre in (REPO_NAME.lower() + '-', 'atlas-mini-', 'atlas_mini-', 'atlas-mini_', 'atlas_mini_'):
-        if n.lower().startswith(pre):
-            return n[len(pre):]
-    return n
-
-
-def check_usb():
-    """Look for an update file on a USB stick. Copies it off the stick (so the
-    stick can be pulled) -> {'tag', 'name', 'path', 'source':'usb', 'newer'}."""
-    found = None
-    mounted_here = []
-    try:
-        for dev, mnt in _usb_partitions():
-            if not mnt:
-                mnt = USB_MOUNT
-                subprocess.run(['sudo', '-n', 'mkdir', '-p', mnt], timeout=5)
-                r = subprocess.run(['sudo', '-n', 'mount', '-o', f'ro,uid={os.getuid()}', dev, mnt],
-                                   capture_output=True, timeout=15)
-                if r.returncode != 0:
-                    r = subprocess.run(['sudo', '-n', 'mount', '-o', 'ro', dev, mnt],
-                                       capture_output=True, timeout=15)
-                if r.returncode != 0:
-                    continue
-                mounted_here.append(mnt)
-            cands = []
-            for root, dirs, files in os.walk(mnt):
-                if root.count(os.sep) - mnt.count(os.sep) >= 2:
-                    dirs[:] = []
-                dirs[:] = [d for d in dirs if not d.startswith('.') and d != 'System Volume Information']
-                for f in files:
-                    if _is_update_name(f) and not f.startswith('._'):
-                        p = os.path.join(root, f)
-                        cands.append((os.path.getmtime(p), p))
-            if cands:
-                cands.sort()
-                src = cands[-1][1]                   # newest file on the stick
-                os.makedirs(WORK, exist_ok=True)
-                ext = '.zip' if src.lower().endswith('.zip') else '.tar.gz'
-                dst = os.path.join(WORK, 'usb' + ext)
-                shutil.copyfile(src, dst)
-                name = os.path.basename(src)
-                found = {'tag': _tag_from_name(name), 'name': name, 'path': dst, 'source': 'usb'}
-                break
-            if mounted_here and mounted_here[-1] == mnt:
-                subprocess.run(['sudo', '-n', 'umount', mnt], timeout=15)
-                mounted_here.pop()
-    finally:
-        for mnt in mounted_here:
-            subprocess.run(['sudo', '-n', 'umount', mnt], timeout=15)
-    if found is None:
-        if not _usb_partitions():
-            raise UpdateError('NO USB STICK')
-        raise UpdateError('NO UPDATE FILE ON USB')
-    found['newer'] = norm_tag(found['tag']) != norm_tag(installed_tag())
-    return found
 
 
 # ─── installing ─────────────────────────────────────────────────────────────
@@ -388,23 +328,15 @@ def _unpack(archive, dest, progress):
         shutil.rmtree(dest)
     os.makedirs(dest)
     try:
-        if archive.lower().endswith('.zip'):
-            with zipfile.ZipFile(archive) as z:
-                for m in z.namelist():
-                    p = os.path.normpath(m)
-                    if p.startswith('..') or os.path.isabs(p):
+        with tarfile.open(archive, 'r:*') as t:
+            try:
+                t.extractall(dest, filter='data')
+            except TypeError:            # Python without extraction filters
+                for m in t.getmembers():
+                    p = os.path.normpath(m.name)
+                    if p.startswith('..') or os.path.isabs(p) or m.issym() or m.islnk():
                         raise UpdateError('BAD UPDATE FILE')
-                z.extractall(dest)
-        else:
-            with tarfile.open(archive, 'r:*') as t:
-                try:
-                    t.extractall(dest, filter='data')
-                except TypeError:            # Python without extraction filters
-                    for m in t.getmembers():
-                        p = os.path.normpath(m.name)
-                        if p.startswith('..') or os.path.isabs(p) or m.issym() or m.islnk():
-                            raise UpdateError('BAD UPDATE FILE')
-                    t.extractall(dest)
+                t.extractall(dest)
     except UpdateError:
         raise
     except Exception:
@@ -453,18 +385,15 @@ def _digest(path):
 
 
 def install(found, shared_state=None, progress=lambda *a: None):
-    """Download (Wi-Fi) or take the USB copy, check, back up and install.
+    """Download, check, back up and install.
     Returns True when Atlas should now restart. Raises UpdateError."""
     os.makedirs(WORK, exist_ok=True)
     busy = radio_busy(shared_state)
     if busy:
         raise UpdateError(busy)
-    if found['source'] == 'wifi':
-        archive = os.path.join(WORK, 'release.tar.gz')
-        progress('DOWNLOADING', 0.0, 0)
-        _download(found['url'], archive, progress)
-    else:
-        archive = found['path']
+    archive = os.path.join(WORK, 'release.tar.gz')
+    progress('DOWNLOADING', 0.0, 0)
+    _download(found['url'], archive, progress)
     root = _unpack(archive, os.path.join(WORK, 'unpacked'), progress)
     files = _release_files(root)
     _check_code(root, files, progress)
