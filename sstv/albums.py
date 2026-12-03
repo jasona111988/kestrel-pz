@@ -342,7 +342,8 @@ class AlbumUI:
 
     def sound_clip(self):
         """The flicker whose sound should play (item view), or None."""
-        if self.screen_name == 'item' and self.files and self.share is None and self.picker is None:
+        if (self.screen_name == 'item' and self.files and self.share is None and self.picker is None
+                and S.sound_on()):
             p = self.files[self.idx]
             if S.kind_of(p) == 'flick':
                 c = self._clips.get(p)
@@ -368,7 +369,7 @@ class AlbumUI:
         elif self.g_rename:
             row = ['rename_on', 'cancel']
         else:
-            row = ['delete', 'create', 'rename']
+            row = ['delete', 'create', 'rename', 'sound']
         self._gstops = row + list(range(len(self._tiles)))
         if self.g_focus not in self._gstops:
             self.g_focus = row[0] if isinstance(self.g_focus, str) else 0
@@ -396,6 +397,10 @@ class AlbumUI:
                 print(f"[ALBUMS] created {name}")
                 self.open_gallery(name)
                 self._flash(f"{name} CREATED")
+            elif f == 'sound':
+                S.set_sound(not S.sound_on())          # kept across reboots
+                if not S.sound_on():
+                    self.app._stop_clip_sound()
             elif f == 'rename':
                 self.g_rename = True
                 self._g_stops()
@@ -441,8 +446,9 @@ class AlbumUI:
             self._row(screen, ["RENAME", "CANCEL"], 66,
                       focus_i={'rename_on': 0, 'cancel': 1}.get(f), lit=0)
         else:
-            self._row(screen, ["DELETE", "CREATE", "RENAME"], 66,
-                      focus_i={'delete': 0, 'create': 1, 'rename': 2}.get(f))
+            self._row(screen, ["DELETE", "CREATE", "RENAME", "SOUND ON" if S.sound_on() else "SOUND OFF"], 66,
+                      focus_i={'delete': 0, 'create': 1, 'rename': 2, 'sound': 3}.get(f),
+                      lit=3 if S.sound_on() else None)
         tiles = self._tiles
         if isinstance(f, int):
             r = f // 2

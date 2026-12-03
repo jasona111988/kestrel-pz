@@ -2139,6 +2139,7 @@ class SSTVApp:
                 or self.state == AppState.TRANSMITTING):
             return None
         c = None
+        self._snd_loop = False
         if self.state == AppState.GALLERY:
             c = self.albums.sound_clip()
         elif self.state == AppState.CLIP_BROWSER:
@@ -2150,6 +2151,9 @@ class SSTVApp:
                 rec = self._current_rx()
                 if isinstance(rec, RxClip):
                     c = rec.clip
+                    # a received flicker's sound loops until SAVE or CLEAR
+                    # (people missed it when it played once, Jase 2026-12-03)
+                    self._snd_loop = c is not None and not getattr(rec, 'saved', False)
         return c if c is not None and c.sound is not None else None
 
     def _clip_sound_tick(self):
@@ -2160,7 +2164,8 @@ class SSTVApp:
             self._snd_done = False
         # sound plays once each time a clip comes up, then the pictures loop
         # silently (Jase, 2026-12-02); in the CLIPS gallery it keeps looping
-        once = self.state not in (AppState.CLIP_BROWSER, AppState.GALLERY)
+        once = (self.state not in (AppState.CLIP_BROWSER, AppState.GALLERY)
+                and not getattr(self, '_snd_loop', False))
         if c is None or self._snd_busy or (once and getattr(self, '_snd_done', False)):
             return
         self._snd_busy = True

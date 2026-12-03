@@ -235,6 +235,17 @@ def set_last_used(name, root=IMAGES):
         _meta_set(_last_key(root), name)
 
 
+# ─── flicker sound in the albums: on / off (Jase, 2026-12-03) ─────────────
+
+def sound_on():
+    """ON unless turned off; the choice is kept in albums.json."""
+    return bool(_meta().get('sound', True))
+
+
+def set_sound(on):
+    _meta_set('sound', bool(on))
+
+
 # ─── SENT / RECEIVED ───────────────────────────────────────────────────────
 
 def load_sent():
