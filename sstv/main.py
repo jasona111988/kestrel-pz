@@ -305,8 +305,11 @@ CLIP_RECT = (256, 192)
 CLIP_VIEW_LABEL = {'256': "VIEW 256", 'fill': "VIEW FULL", 'native': "VIEW 1:1"}
 
 # Settings menus on the mode box (Jase, 2026-12-02), kept in master settings
-FS_DEFAULTS = {'color': 'CLR', 'quality': 'SHARP', 'length': 5, 'sound': '', 'scramble': False,
-               'view': '256'}       # sound: '' (off), 'VOICE' (1x) or 'LOFI' (2x squeeze)
+FS_DEFAULTS = {'color': 'CLR', 'quality': 'SHARP', 'length': 5, 'sound': '', 'scramble': True,
+               'view': '256'}       # sound: '' (off) or 'VOICE'; scramble on by default
+# LO-FI (2x squeeze) taken off the SOUND row (Jase, 2026-12-03); clips sent
+# with it by other sets still decode (fastscan keeps it)
+SOUND_CHOICES = ('', 'VOICE')
 SOUND_LABEL = {'': "SOUND OFF", 'VOICE': "VOICE", 'LOFI': "LO-FI"}
 STD_DEFAULTS = {'bw': False, 'view': 'FULL', 'enhance': 'OFF'}
 ENHANCE_LEVELS = ('OFF', 'LIGHT', 'STRONG')
@@ -2583,8 +2586,11 @@ class SSTVApp:
             except (TypeError, ValueError):
                 pass
             snd = fs.get('sound', '')
-            self.fs_set['sound'] = 'VOICE' if snd is True else (snd if snd in fsx.SOUNDS else '')
-            self.fs_set['scramble'] = bool(fs.get('scramble', False))
+            self.fs_set['sound'] = 'VOICE' if (snd is True or snd == 'LOFI') else (
+                snd if snd in SOUND_CHOICES else '')
+            if fs.get('scramble_default_on'):
+                self.fs_set['scramble'] = bool(fs.get('scramble', True))
+            # else: settings from before 2026-12-03 start with SCRAMBLE ON (Jase)
             if fs.get('view') in CLIP_SIZES:
                 self.fs_set['view'] = fs['view']
         std = ms.get('sstv_picture')
@@ -2601,7 +2607,7 @@ class SSTVApp:
         if self.shared_state is None:
             self.shared_state = {}
         ms = self.shared_state.setdefault('master_settings', {})
-        ms['sstv_fast_scan'] = dict(self.fs_set)
+        ms['sstv_fast_scan'] = dict(self.fs_set, scramble_default_on=True)
         ms['sstv_picture'] = dict(self.std_set)
         if _save_master_settings is not None:
             try:
@@ -2723,9 +2729,8 @@ class SSTVApp:
             print(f"[SSTV] settings: {'FAST SCAN ' if fs else ''}COLOR -> "
                   f"{(self.fs_set['color'] if fs else ('B/W' if self.std_set['bw'] else 'COLOR'))}")
         elif row == 'sound':
-            # OFF -> VOICE (real speed) -> LO-FI (double speed on air) (Jase, 2026-12-02)
-            i = fsx.SOUNDS.index(self.fs_set['sound']) if self.fs_set['sound'] in fsx.SOUNDS else 0
-            self.fs_set['sound'] = fsx.SOUNDS[(i + 1) % len(fsx.SOUNDS)]
+            # OFF <-> VOICE (LO-FI removed, Jase 2026-12-03)
+            self.fs_set['sound'] = '' if self.fs_set['sound'] else 'VOICE'
             print(f"[SSTV] settings: FAST SCAN SOUND {self.fs_set['sound'] or 'OFF'}")
         elif row == 'scramble':
             self.fs_set['scramble'] = not self.fs_set['scramble']
