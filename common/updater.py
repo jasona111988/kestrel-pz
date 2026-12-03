@@ -4,10 +4,11 @@ Software update for Atlas (Settings > UPDATE), Jase 2026-12-03.
 Manual only: nothing is checked or downloaded until CHECK FOR UPDATES or
 UPDATE FROM USB is chosen.
 
-  * Wi-Fi: asks GitHub for the newest *release* of the private atlas-mini
-    repo (not every commit) using a read-only key that lives OUTSIDE the code
-    folder (~/.config/atlas/update_token, put on the master SD image, never in
-    the repo). Downloads its source archive.
+  * Wi-Fi: asks GitHub for the newest *release* of the public repo named in
+    REPO below (not every commit) and downloads its source archive. No key is
+    needed (Jase made the repo public, 2026-12-03). A key file is still used
+    if one is ever put at ~/.config/atlas/update_token (e.g. repo made private
+    again), but nothing needs one.
   * USB stick: the same archive ("Source code (tar.gz)" or ".zip" from the
     GitHub release page) copied onto a stick.
 
@@ -35,6 +36,8 @@ import urllib.error
 import urllib.request
 import zipfile
 
+# The ONE place the GitHub repo is named. If the repo is renamed, change this
+# line and publish a release; GitHub also redirects the old name for a while.
 REPO = 'jasona111988/atlas-mini'
 API_BASE = os.environ.get('ATLAS_UPDATE_API', 'https://api.github.com')
 
@@ -223,12 +226,18 @@ def radio_busy(shared_state=None):
 
 # ─── finding an update ──────────────────────────────────────────────────────
 
-def _api(path, token, timeout=15):
-    req = urllib.request.Request(API_BASE + path, headers={
-        'Authorization': f'Bearer {token}',
-        'Accept': 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'atlas-mini-updater'})
+def _headers():
+    h = {'Accept': 'application/vnd.github+json',
+         'X-GitHub-Api-Version': '2022-11-28',
+         'User-Agent': 'atlas-updater'}
+    token = _token()             # optional: only if the repo is ever private
+    if token:
+        h['Authorization'] = f'Bearer {token}'
+    return h
+
+
+def _api(path, timeout=15):
+    req = urllib.request.Request(API_BASE + path, headers=_headers())
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
 
@@ -238,15 +247,14 @@ def check_online():
     from . import netinfo
     if not netinfo.ip_address():
         raise UpdateError('NO WI-FI')
-    token = _token()
-    if not token:
-        raise UpdateError('NO UPDATE KEY')
     try:
-        rel = _api(f'/repos/{REPO}/releases/latest', token)
+        rel = _api(f'/repos/{REPO}/releases/latest')
     except urllib.error.HTTPError as e:
         if e.code == 404:
             raise UpdateError('NO RELEASES YET')
-        if e.code in (401, 403):
+        if e.code in (403, 429):
+            raise UpdateError('GITHUB BUSY - TRY LATER')
+        if e.code == 401:
             raise UpdateError('UPDATE KEY REFUSED')
         raise UpdateError(f'GITHUB ERROR {e.code}')
     except urllib.error.URLError as e:
@@ -353,11 +361,7 @@ def check_usb():
 # ─── installing ─────────────────────────────────────────────────────────────
 
 def _download(url, dst, progress):
-    token = _token()
-    req = urllib.request.Request(url, headers={
-        'Authorization': f'Bearer {token}',
-        'Accept': 'application/vnd.github+json',
-        'User-Agent': 'atlas-mini-updater'})
+    req = urllib.request.Request(url, headers=_headers())
     got = 0
     try:
         with urllib.request.urlopen(req, timeout=30) as r, open(dst, 'wb') as f:
@@ -621,11 +625,11 @@ class Job:
 
 
 if __name__ == '__main__':
-    # python3 -m atlas_mini.common.updater  -> tests the update key (pi_setup/set_update_token.ps1)
+    # python3 -m atlas_mini.common.updater  -> what would CHECK FOR UPDATES say
     print(f"Installed version: {show_tag(installed_tag())}")
     try:
         r = check_online()
-        print(f"KEY WORKS. Newest release on GitHub: {r['tag']}"
+        print(f"Newest release on GitHub: {r['tag']}"
               f" ({'newer than installed' if r['newer'] else 'already installed'})")
     except UpdateError as e:
         print(f"Atlas says: {e}")

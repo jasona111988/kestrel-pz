@@ -28,23 +28,22 @@ Code: `common/updater.py` (logic), `screens/settings.py` (UPDATE group), `main.p
 
 | Path | What |
 |---|---|
-| `~/.config/atlas/update_token` | the read-only GitHub key (chmod 600). Put it there with `set_update_token.ps1` from the PC. |
 | `~/.atlas_update/installed.json` | installed version, e.g. `{"tag": "v1.0"}`; missing = shows DEV |
 | `~/.atlas_update/backup/` | the previous version's changed files |
+
+No key is needed: the repo is public (2026-12-03). The repo name lives in ONE place,
+`REPO` near the top of `common/updater.py`; after renaming the repo on GitHub, change that line,
+deploy/publish, and units follow the new name. (A key file at `~/.config/atlas/update_token` is
+still honoured if the repo is ever made private again.)
 
 ### Master SD image recipe additions
 
 Do these on the master Pi before taking the image, so all 10 units get them:
 
 1. Copy `pi_setup/atlas_start.sh` to `/home/atlasmini/atlas_start.sh` and `chmod +x` it.
-2. On the PC: `powershell -ExecutionPolicy Bypass -File pi_setup\set_update_token.ps1` (paste the key when asked;
-   it ends by testing the key from the Pi).
-3. Install the release you are imaging (Settings > UPDATE > CHECK FOR UPDATES), or stamp it by hand:
-   `echo '{"tag": "v1.0"}' > ~/.atlas_update/installed.json` (after `mkdir -p ~/.atlas_update`).
-4. Make sure `~/.atlas_update/backup` and `~/.atlas_update/pending` are NOT on the image
-   (`rm -rf ~/.atlas_update/backup ~/.atlas_update/pending ~/.atlas_update/attempts`).
-5. Passwordless sudo for `atlasmini` must stay (`/etc/sudoers.d/011_atlasmini`): the updater uses it to
+2. Install the release you are imaging (Settings > UPDATE > CHECK FOR UPDATES), or stamp it by hand:
+   `mkdir -p ~/.atlas_update && echo '{"tag": "v1.0"}' > ~/.atlas_update/installed.json`.
+3. Make sure no half-finished update is on the image:
+   `rm -rf ~/.atlas_update/backup ~/.atlas_update/pending ~/.atlas_update/attempts`.
+4. Passwordless sudo for `atlasmini` must stay (`/etc/sudoers.d/011_atlasmini`): the updater uses it to
    restart `atlas.service` and to mount the USB stick.
-
-The key is the same on every unit. If it ever leaks: delete it on GitHub (Settings > Developer settings >
-Fine-grained tokens), make a new one, and run `set_update_token.ps1` against each unit.
