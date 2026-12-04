@@ -43,8 +43,16 @@ PX_MS = 0.22
 HOLD_MS = 0.8                 # last pixel held a little, so the next sync can't smear into it
 F_CPORCH = 1900.0             # chroma line porch = neutral colour
 F_SYNC, F_PORCH, F_BLACK, F_WHITE = 1200.0, 1500.0, 1500.0, 2300.0
-MAX_MISSED = 175               # lines without a sync (~3 s) before RX gives up
-QUIET_LINES = 90               # lines of near silence (~1.5 s) before RX gives up
+MAX_MISSED_S = 20.0            # seconds without a sync before RX gives up, while there is
+                               # still signal (Jase + phone app, 2026-12-04; was ~3 s).
+                               # Lines decoded meanwhile are drawn as they come (glitches kept)
+QUIET_LINES = 90               # lines (~2 s) of silence or plain static before RX gives up
+                               # (a weak but clean signal is not quiet: only < 2 % of the synced level)
+# Plain static/hiss vs FAST SCAN tones: the demodulated frequency of real tones
+# moves smoothly (median sample-to-sample step ~5-45 Hz even at 3 dB SNR),
+# noise jumps about (~70-80 Hz). Averaged over ROUGH_AVG lines.
+NOISE_ROUGH = 62.0
+ROUGH_AVG = 25
 
 MODE_FS = "FAST SCAN"         # the one TX mode entry (colour etc. in its settings menu)
 MODE_BW = "FAST SCAN B/W"
@@ -607,6 +615,8 @@ class FastScanDecoder:
         self._shift = 0                   # samples dropped from the front of _buf
         self._ref = None                  # typical line strength while synced
         self.quiet = 0                    # consecutive lines with (almost) no signal
+        self._rough = []                  # recent lines' frequency roughness (static test)
+        self.max_missed = int(MAX_MISSED_S * 1000.0 / sp.line_ms)
         self.L = sp.line_ms * fs / 1000.0  # line length (samples), tracked
         self.L_nom = self.L
         self.next_pred = float(t0)        # predicted sync start of the next line
@@ -688,7 +698,17 @@ class FastScanDecoder:
             # throw up false syncs from noise
             a0 = int(self.next_pred + D)
             lvl = float(np.median(self._mag[max(0, a0):a0 + int(self.L)]))
-            quiet = (not self.first and self._ref is not None and lvl < 0.15 * self._ref)
+            seg = self._buf[max(0, a0):a0 + int(self.L)]
+            if len(seg) > 2:
+                self._rough.append(float(np.median(np.abs(np.diff(seg)))))
+                if len(self._rough) > ROUGH_AVG:
+                    del self._rough[0]
+            static = (len(self._rough) >= ROUGH_AVG // 2
+                      and sum(self._rough) / len(self._rough) > NOISE_ROUGH)
+            # quiet = sender gone: plain static, or (almost) nothing at all. A
+            # weak but clean signal (phone further from the mic) keeps going
+            quiet = (not self.first and self._ref is not None
+                     and (lvl < 0.02 * self._ref or static))
             if self.first:
                 pos = self._find_first(self.next_pred + D)
             elif quiet:
@@ -731,8 +751,8 @@ class FastScanDecoder:
                     self._snd_from = self.next_pred        # the marker starts here
                 else:
                     self.done = True
-            elif self.good_syncs > 0 and (self.missed > MAX_MISSED or self.quiet > QUIET_LINES):
-                # no sync for ~3 s: the sender has stopped
+            elif self.good_syncs > 0 and (self.missed > self.max_missed or self.quiet > QUIET_LINES):
+                # no sync for 20 s, or ~2 s of silence/static: the sender has stopped
                 self.done = self.lost = self.lines_done = True
         if self.lines_done and not self.done:
             self._sound_step()
