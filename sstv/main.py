@@ -2102,7 +2102,14 @@ class SSTVApp:
         if f is not self._rec_last:
             self._rec_last = f
             self._rec_frames.append((now - self._rec_t0, fsx.shrink(f, fsx.MODE_CLR, sp.size)))
-        if now - self._rec_t0 >= sp.length:
+        stop_early = getattr(self, '_rec_stop', False) and len(self._rec_frames) > 0
+        if now - self._rec_t0 >= sp.length or stop_early:
+            if stop_early and now - self._rec_t0 < sp.length:
+                # SELECT again: stop now and keep all of it (Jase 2026-12-04).
+                # Clips are whole seconds on air, so round UP: the last frame
+                # holds and the sound is padded with silence. Nothing is cut.
+                sp = sp.replace(length=max(fsx.MIN_LEN, int(math.ceil(now - self._rec_t0 - 1e-6))))
+            self._rec_stop = False
             got = self._rec_frames
             sound = None
             if self._rec_sound:
@@ -2119,7 +2126,11 @@ class SSTVApp:
     def _cam_select(self):
         """SELECT on the live picture."""
         if self._fs_mode():
+            if self._rec_armed:
+                self._rec_stop = True            # SELECT again: stop early, keep it
+                return
             if not self._rec_armed:
+                self._rec_stop = False
                 self._rec_frames = []
                 self._rec_sound = []
                 self._rec_t0 = 0.0
@@ -4701,7 +4712,9 @@ class SSTVApp:
             total = self._num_focus_items()
             self.focus_index = (self.focus_index + 1) % total
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            if self.focus_index == FOCUS_MODEBOX:
+            if self.cam_live and self._rec_armed:
+                self._cam_select()               # recording: SELECT anywhere stops it
+            elif self.focus_index == FOCUS_MODEBOX:
                 self._open_settings_menu()
             elif self._is_focus_on_canvas() and self.cam_live:
                 self._cam_select()
