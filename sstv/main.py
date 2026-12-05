@@ -207,8 +207,8 @@ class Clip:
 
     @property
     def length(self):
-        """Running time in whole seconds (1-15)."""
-        return int(min(fsx.MAX_LEN, max(fsx.MIN_LEN, round(len(self.frames) / float(self.fps)))))
+        """Running time in seconds, exact (a recording stopped early, 2026-12-04)."""
+        return len(self.frames) / float(self.fps)
 
     def index(self, now=None):
         n = len(self.frames)
@@ -2105,10 +2105,9 @@ class SSTVApp:
         stop_early = getattr(self, '_rec_stop', False) and len(self._rec_frames) > 0
         if now - self._rec_t0 >= sp.length or stop_early:
             if stop_early and now - self._rec_t0 < sp.length:
-                # SELECT again: stop now and keep all of it (Jase 2026-12-04).
-                # Clips are whole seconds on air, so round UP: the last frame
-                # holds and the sound is padded with silence. Nothing is cut.
-                sp = sp.replace(length=max(fsx.MIN_LEN, int(math.ceil(now - self._rec_t0 - 1e-6))))
+                # SELECT again: stop now and keep all of it (Jase 2026-12-04):
+                # the clip goes out as exactly the frames recorded, no padding
+                sp = sp.replace(frames=max(1, int(math.ceil((now - self._rec_t0) * sp.fps - 1e-6))))
             self._rec_stop = False
             got = self._rec_frames
             sound = None
@@ -2707,7 +2706,9 @@ class SSTVApp:
         c = self.tx_clip
         if c is None:
             return self._fs_spec()
-        return self._fs_spec(length=c.length, sound=self.fs_set['sound'] if c.sound is not None else '')
+        sp = self._fs_spec(sound=self.fs_set['sound'] if c.sound is not None else '')
+        # the clip's exact running time, in frames at the quality it goes out in
+        return sp.replace(frames=max(1, int(round(len(c.frames) * sp.fps / float(c.fps)))))
 
     def _tx_process(self, arr):
         """Standard modes: what actually goes out (B/W, ENHANCE)."""
@@ -3611,7 +3612,7 @@ class SSTVApp:
                 pygame.draw.rect(self.screen, config.COLOR_DIM, (x - 3, y - 3, pw + 6, ph + 6), 1)
             tag = {'SENT': 'SENT', 'RCVD': 'RECEIVED'}.get(c.tag, '')
             fh_, fw_ = c.frames[0].shape[:2] if c.frames else (0, 0)
-            info = f"{tag}  {c.mode}  {fw_}x{fh_}  {c.length}S{'  SOUND' if c.sound is not None else ''}"
+            info = f"{tag}  {c.mode}  {fw_}x{fh_}  {round(c.length, 1):g}S{'  SOUND' if c.sound is not None else ''}"
             self._draw_text_centered(info, y + ph + 12, self.font_small, config.COLOR_TEXT)
             self._draw_text_centered(f"{self.clip_idx + 1}/{len(self.clip_files)}",
                                      y + ph + 28, self.font_tiny, config.COLOR_DIM)

@@ -76,34 +76,46 @@ LINE_MS = SYNC_MS + PORCH_MS + W * PX_MS + HOLD_MS   # 24.22 ms
 
 LEAD_MS = 50.0                # receiver starts this long before the ID tone's line-0 estimate
 VIS_MS = 300 + 10 + 300 + 30 + 8 * 30 + 30     # leader, break, leader, VIS (910 ms)
-EXT_BITS = 9
-EXT_MS = 30 + (EXT_BITS + 1) * 30 + 30         # settings word (360 ms)
+EXT_BITS = 13                                  # settings word (exact frame count, 2026-12-04)
+EXT_MS = 30 + (EXT_BITS + 1) * 30 + 30         # settings word (480 ms)
 HEADER_MS = VIS_MS + EXT_MS
 MARK_HI_MS, MARK_LO_MS = 300, 100              # sound marker
 TAIL_MS = 300
 SOUND_PEAK = 24000
-SOUNDS = ('', 'VOICE', 'LOFI')                 # '' = no sound
+SOUNDS = ('', 'VOICE')                         # '' = no sound (LO-FI dropped 2026-12-03/04)
+MAX_FRAMES = 511                               # 9-bit frame count
 SCRAMBLE_HZ = (300.0, 3000.0)
 
 
 class Spec:
-    """What a clip is: colour mode, quality, length (s), sound on/off."""
+    """What a clip is: colour mode, quality, length, sound on/off.
 
-    def __init__(self, mode=MODE_CLR, quality='SHARP', length=5, sound='', scramble=False):
+    The clip goes out as an exact number of frames (Jase 2026-12-04: a
+    recording stopped at 3.4 s must not be padded to 4 s). `length` (whole
+    seconds, 1-15) sets the frame count when `frames` isn't given."""
+
+    def __init__(self, mode=MODE_CLR, quality='SHARP', length=5, sound='', scramble=False,
+                 frames=None):
         self.mode = mode if mode in MODES else MODE_CLR
         self.quality = quality if quality in QUALITY else 'SHARP'
-        self.length = int(min(MAX_LEN, max(MIN_LEN, int(length))))
-        if sound is True:
+        fps = QUALITY[self.quality][2]
+        if frames is None:
+            frames = fps * int(min(MAX_LEN, max(MIN_LEN, round(float(length)))))
+        self._frames = int(min(MAX_FRAMES, fps * MAX_LEN, max(1, int(frames))))
+        if sound is True or sound == 'LOFI':
             sound = 'VOICE'
         self.sound = sound if sound in SOUNDS else ''
         self.scramble = bool(scramble) and bool(self.sound)
 
     @property
+    def length(self):
+        """Running time in seconds (a clip stopped early can be e.g. 3.4 s)."""
+        return self._frames / float(self.fps)
+
+    @property
     def sound_air_s(self):
-        """Seconds of sound on air (LO-FI goes at double speed)."""
-        if not self.sound:
-            return 0.0
-        return self.length / 2.0 if self.sound == 'LOFI' else float(self.length)
+        """Seconds of sound on air (as long as the pictures' running time)."""
+        return self.length if self.sound else 0.0
 
     @property
     def w(self):
@@ -123,7 +135,7 @@ class Spec:
 
     @property
     def n_frames(self):
-        return self.fps * self.length
+        return self._frames
 
     @property
     def line_ms(self):
@@ -136,34 +148,40 @@ class Spec:
         return self.n_frames * self.lines_per_frame()
 
     def code(self):
-        """The settings word: bits 0-1 quality, 2-5 length-1, 6-7 sound
-        (0 none, 1 VOICE, 2 LO-FI), 8 scramble."""
-        return (QUALITIES.index(self.quality) | ((self.length - 1) << 2)
-                | (SOUNDS.index(self.sound) << 6) | (0x100 if self.scramble else 0))
+        """The 13-bit settings word: bits 0-1 quality (0 SHARP, 1 SMOOTH,
+        2 DETAIL), bit 2 sound, bit 3 scramble, bits 4-12 frame count."""
+        return (QUALITIES.index(self.quality) | (4 if self.sound else 0)
+                | (8 if self.scramble else 0) | (self._frames << 4))
 
     @classmethod
     def from_code(cls, mode, code):
         q = code & 3
-        snd = (code >> 6) & 3
-        if q >= len(QUALITIES) or snd >= len(SOUNDS):
+        frames = (code >> 4) & 0x1FF
+        if q >= len(QUALITIES) or frames < 1 or frames > QUALITY[QUALITIES[q]][2] * MAX_LEN:
             return None
-        return cls(mode, QUALITIES[q], ((code >> 2) & 15) + 1, SOUNDS[snd], bool(code & 0x100))
+        return cls(mode, QUALITIES[q], sound='VOICE' if code & 4 else '',
+                   scramble=bool(code & 8), frames=frames)
 
     def replace(self, **kw):
+        """A changed copy. A new quality or length (seconds) sets the frame
+        count again unless frames= is given too."""
         d = dict(mode=self.mode, quality=self.quality, length=self.length, sound=self.sound,
-                 scramble=self.scramble)
+                 scramble=self.scramble, frames=self._frames)
+        if ('quality' in kw or 'length' in kw) and 'frames' not in kw:
+            d['frames'] = None
         d.update(kw)
         return Spec(**d)
 
     def _key(self):
-        return (self.mode, self.quality, self.length, self.sound, self.scramble)
+        return (self.mode, self.quality, self._frames, self.sound, self.scramble)
 
     def __eq__(self, o):
         return isinstance(o, Spec) and self._key() == o._key()
 
     def __repr__(self):
         return (f"Spec({self.mode}, {self.quality} {self.w}x{self.h}@{self.fps}, "
-                f"{self.length}s{', ' + self.sound if self.sound else ''}"
+                f"{self.length:g}s{'' if self._frames % self.fps == 0 else ' (%d frames)' % self._frames}"
+                f"{', ' + self.sound if self.sound else ''}"
                 f"{', scrambled' if self.scramble else ''})")
 
 
@@ -201,11 +219,10 @@ def is_fastscan(mode_name):
 # through a receiver's band-pass filter), each black (1500 Hz) = 0 or white
 # (2300 Hz) = 1:
 #   slots 0-1   1 0                     start mark
-#   slots 2-20  19 data bits, LSB first: colour (1 = CLR), the 9-bit settings
+#   slots 2-24  23 data bits, LSB first: colour (1 = CLR), the 13-bit settings
 #               word (same as the header's), the 9-bit frame number (0 = first)
-#   slots 21-28 CRC-8 (poly 0x07, init 0, MSB-first shift) of the 19 data
+#   slots 25-31 CRC-7 (poly 0x09, init 0, MSB-first shift) of the 23 data
 #               bits, LSB first
-#   slots 29-31 0 1 1                   end mark
 # Line timing is unchanged, so receivers without this still decode the clip
 # (they show the data as a thin stripe along the top). Receivers that know it
 # redraw rows 0 and 1 from row 2.
@@ -213,16 +230,15 @@ BEACON_SLOTS = 32
 BEACON_ROWS = 2
 _SLOTS_PER_ROW = BEACON_SLOTS // BEACON_ROWS
 _BEACON_HEAD = (1, 0)
-_BEACON_TAIL = (0, 1, 1)
 
 
-def _crc8(bits):
+def _crc7(bits):
     c = 0
     for b in bits:
-        top = ((c >> 7) & 1) ^ (b & 1)
-        c = (c << 1) & 0xFF
+        top = ((c >> 6) & 1) ^ (b & 1)
+        c = (c << 1) & 0x7F
         if top:
-            c ^= 0x07
+            c ^= 0x09
     return c
 
 
@@ -230,10 +246,10 @@ def beacon_bits(spec, frame):
     sp = as_spec(spec)
     code = sp.code()
     data = ([1 if sp.mode == MODE_CLR else 0]
-            + [(code >> i) & 1 for i in range(9)]
+            + [(code >> i) & 1 for i in range(EXT_BITS)]
             + [(int(frame) >> i) & 1 for i in range(9)])
-    crc = _crc8(data)
-    return list(_BEACON_HEAD) + data + [(crc >> i) & 1 for i in range(8)] + list(_BEACON_TAIL)
+    crc = _crc7(data)
+    return list(_BEACON_HEAD) + data + [(crc >> i) & 1 for i in range(7)]
 
 
 def beacon_pixels(spec, frame, row):
@@ -266,14 +282,14 @@ def read_beacon(slots):
     if slots is None or len(slots) != BEACON_SLOTS:
         return None
     b = [1 if x >= 128.0 else 0 for x in slots]
-    if tuple(b[:2]) != _BEACON_HEAD or tuple(b[29:]) != _BEACON_TAIL:
+    if tuple(b[:2]) != _BEACON_HEAD:
         return None
-    data = b[2:21]
-    if _crc8(data) != sum(bit << i for i, bit in enumerate(b[21:29])):
+    data = b[2:25]
+    if _crc7(data) != sum(bit << i for i, bit in enumerate(b[25:32])):
         return None
     mode = MODE_CLR if data[0] else MODE_BW
-    code = sum(bit << i for i, bit in enumerate(data[1:10]))
-    frame = sum(bit << i for i, bit in enumerate(data[10:19]))
+    code = sum(bit << i for i, bit in enumerate(data[1:1 + EXT_BITS]))
+    frame = sum(bit << i for i, bit in enumerate(data[1 + EXT_BITS:]))
     sp = Spec.from_code(mode, code)
     if sp is None or frame >= sp.n_frames:
         return None
