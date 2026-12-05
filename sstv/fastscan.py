@@ -194,6 +194,92 @@ def is_fastscan(mode_name):
     return mode_name in MODES or mode_name == MODE_FS
 
 
+# ─── frame beacon: lets a receiver join a clip half way (Jase, 2026-12-04) ──
+# The top two picture rows (Y rows 0 and 1) of EVERY frame are sent as data
+# instead of picture: 16 equal slots across each row (row 0 = slots 0-15,
+# row 1 = slots 16-31; a slot is W/16 pixels, >= 0.9 ms, wide enough to get
+# through a receiver's band-pass filter), each black (1500 Hz) = 0 or white
+# (2300 Hz) = 1:
+#   slots 0-1   1 0                     start mark
+#   slots 2-20  19 data bits, LSB first: colour (1 = CLR), the 9-bit settings
+#               word (same as the header's), the 9-bit frame number (0 = first)
+#   slots 21-28 CRC-8 (poly 0x07, init 0, MSB-first shift) of the 19 data
+#               bits, LSB first
+#   slots 29-31 0 1 1                   end mark
+# Line timing is unchanged, so receivers without this still decode the clip
+# (they show the data as a thin stripe along the top). Receivers that know it
+# redraw rows 0 and 1 from row 2.
+BEACON_SLOTS = 32
+BEACON_ROWS = 2
+_SLOTS_PER_ROW = BEACON_SLOTS // BEACON_ROWS
+_BEACON_HEAD = (1, 0)
+_BEACON_TAIL = (0, 1, 1)
+
+
+def _crc8(bits):
+    c = 0
+    for b in bits:
+        top = ((c >> 7) & 1) ^ (b & 1)
+        c = (c << 1) & 0xFF
+        if top:
+            c ^= 0x07
+    return c
+
+
+def beacon_bits(spec, frame):
+    sp = as_spec(spec)
+    code = sp.code()
+    data = ([1 if sp.mode == MODE_CLR else 0]
+            + [(code >> i) & 1 for i in range(9)]
+            + [(int(frame) >> i) & 1 for i in range(9)])
+    crc = _crc8(data)
+    return list(_BEACON_HEAD) + data + [(crc >> i) & 1 for i in range(8)] + list(_BEACON_TAIL)
+
+
+def beacon_pixels(spec, frame, row):
+    """Beacon row 0 or 1 of a frame as pixel values (0/255), W wide."""
+    sp = as_spec(spec)
+    per = sp.w // _SLOTS_PER_ROW
+    bits = beacon_bits(sp, frame)[row * _SLOTS_PER_ROW:(row + 1) * _SLOTS_PER_ROW]
+    return np.repeat(np.array(bits, np.float32) * 255.0, per)
+
+
+def beacon_slots(row0, row1):
+    """Pixel values (0..255) of decoded rows 0 and 1 -> 32 slot values, from
+    the middle pixels of each slot (the edges are smeared by the filter)."""
+    out = []
+    for values in (row0, row1):
+        v = np.asarray(values, dtype=np.float32)
+        per = len(v) // _SLOTS_PER_ROW
+        if per < 1:
+            return None
+        v = v[:per * _SLOTS_PER_ROW].reshape(_SLOTS_PER_ROW, per)
+        if per >= 3:
+            e = max(1, per // 4)
+            v = v[:, e:per - e]
+        out.append(v.mean(1))
+    return np.concatenate(out)
+
+
+def read_beacon(slots):
+    """32 slot values -> (Spec, frame) or None."""
+    if slots is None or len(slots) != BEACON_SLOTS:
+        return None
+    b = [1 if x >= 128.0 else 0 for x in slots]
+    if tuple(b[:2]) != _BEACON_HEAD or tuple(b[29:]) != _BEACON_TAIL:
+        return None
+    data = b[2:21]
+    if _crc8(data) != sum(bit << i for i, bit in enumerate(b[21:29])):
+        return None
+    mode = MODE_CLR if data[0] else MODE_BW
+    code = sum(bit << i for i, bit in enumerate(data[1:10]))
+    frame = sum(bit << i for i, bit in enumerate(data[10:19]))
+    sp = Spec.from_code(mode, code)
+    if sp is None or frame >= sp.n_frames:
+        return None
+    return sp, frame
+
+
 # ─── frames ────────────────────────────────────────────────────────────────
 
 def _ycc(rgb):
@@ -491,7 +577,7 @@ def encode(frames, spec, sound=None, fs=FS, progress=None):
         for row in range(h):
             tone.add(F_SYNC, SYNC_MS)
             tone.add(F_PORCH, PORCH_MS)
-            fy = _px_freq(y[row])
+            fy = _px_freq(beacon_pixels(sp, k, row) if row < BEACON_ROWS else y[row])
             tone.add_pixels(fy, PX_MS)
             tone.add(float(fy[-1]), HOLD_MS)
             if sp.mode == MODE_CLR and row % 2 == 1:
@@ -598,7 +684,9 @@ class FastScanDecoder:
     F_MIX = 1900.0
     KEEP_S = 20                       # buffer size; older audio is dropped as lines are done
 
-    def __init__(self, spec, t0=0.0, fs=FS):
+    def __init__(self, spec, t0=0.0, fs=FS, start_line=0, locked=False):
+        """start_line: first line fed (a clip joined half way: a frame's line 0).
+        locked: t0 is that line's sync start exactly (no ID tone to lock on)."""
         sp = as_spec(spec)
         self.spec = sp
         self.mode = sp.mode
@@ -620,9 +708,12 @@ class FastScanDecoder:
         self.L = sp.line_ms * fs / 1000.0  # line length (samples), tracked
         self.L_nom = self.L
         self.next_pred = float(t0)        # predicted sync start of the next line
-        self.first = True
+        self.first = not locked
         self._first_tries = 0
-        self.line = 0                     # next line index
+        self.line = int(start_line)       # next line index
+        self.start_line = self.line
+        self.beacons = 1 if locked else 0  # frame beacons read (row 0 = data, not picture);
+                                           # a joined clip was found by its beacons
         self.total = sp.total_lines()
         self.lpf_delay = (len(self.lpf) - 1) / 2.0
         N, H_, W_ = self.n_frames, self.H, self.W
@@ -871,7 +962,10 @@ class FastScanDecoder:
             row = k
             v = self._px(s, SYNC_MS + PORCH_MS, W_, PX_MS)
             self._y[fr, row] = v
-            self.frames[fr, row] = v[:, None].astype(np.uint8)
+            self._row_beacon(fr, row, v)
+            self.frames[fr, row] = self._y[fr, row][:, None].astype(np.uint8)
+            if row == BEACON_ROWS and self.beacons:
+                self.frames[fr, :BEACON_ROWS] = self.frames[fr, BEACON_ROWS]
             kind = 'y'
         else:
             # Y0 Y1 C0 Y2 Y3 C1 ...
@@ -879,6 +973,7 @@ class FastScanDecoder:
             if j < 2:
                 row = grp * 2 + j
                 self._y[fr, row] = self._px(s, SYNC_MS + PORCH_MS, W_, PX_MS)
+                self._row_beacon(fr, row, self._y[fr, row])
                 kind = 'y'
             else:
                 row = grp
@@ -894,14 +989,201 @@ class FastScanDecoder:
             self.frames_done = fr + 1
         return fr, kind, row
 
+    def _row_beacon(self, fr, row, v):
+        """Rows 0-1 are the frame beacon: count it; row 2 then stands in."""
+        if row == BEACON_ROWS - 1:
+            got = read_beacon(beacon_slots(self._y[fr, 0], self._y[fr, 1]))
+            if got is not None and got[0] == self.spec and got[1] == fr:
+                if not self.beacons and fr > 0:
+                    # frames before the first clean beacon: their top was data too
+                    for r in range(BEACON_ROWS):
+                        self._y[:fr, r] = self._y[:fr, BEACON_ROWS]
+                        self.frames[:fr, r] = self.frames[:fr, BEACON_ROWS]
+                self.beacons += 1
+        elif row == BEACON_ROWS and self.beacons:
+            self._y[fr, :BEACON_ROWS] = self._y[fr, BEACON_ROWS]
+            if self.mode == MODE_CLR:
+                # rows 0-1 share chroma line 0, already in: redraw them now
+                cr = np.repeat(np.repeat(self._cr[fr, 0:1], 2, 0), 2, 1)
+                cb = np.repeat(np.repeat(self._cb[fr, 0:1], 2, 0), 2, 1)
+                self.frames[fr, 0:2] = _rgb(self._y[fr, 0:2], cr, cb)
+
     def current_frame(self):
         return min(self.n_frames - 1, self.line // self.spec.lines_per_frame())
 
     def clip(self):
-        """Frames received so far (complete ones, plus the one in progress)."""
-        n = min(self.n_frames,
-                self.line // self.spec.lines_per_frame() + (0 if self.lines_done else 1))
-        return [self.frames[i].copy() for i in range(max(1, n))]
+        """Frames received so far (complete ones, plus the one in progress).
+        A clip joined half way shows its first received frame until then."""
+        lpf = self.spec.lines_per_frame()
+        n = min(self.n_frames, self.line // lpf + (0 if self.lines_done else 1))
+        first = min(self.start_line // lpf, max(0, n - 1))
+        return [self.frames[max(i, first)].copy() for i in range(max(1, n))]
+
+
+class _BeaconProbe(FastScanDecoder):
+    """A decoder that only follows the lines and reads each one as a possible
+    frame beacon (used by FastScanJoiner; no pictures kept)."""
+
+    def __init__(self, quality, t0, fs=FS):
+        super().__init__(Spec(MODE_BW, quality, MIN_LEN), t0=t0, fs=fs)
+        self.total = 10 ** 9
+        self.q = quality
+        self.hits = []        # (line, Spec, frame, sync start counted in what was fed)
+
+    def _decode_line(self, s):
+        v = self._px(s, SYNC_MS + PORCH_MS, self.W, PX_MS)
+        prev = getattr(self, '_prev', None)
+        self._prev = (v, self._shift + s - self.lpf_delay)
+        if prev is not None:
+            got = read_beacon(beacon_slots(prev[0], v))
+            if got is not None and got[0].quality == self.q:
+                self.hits.append((self.line - 1, got[0], got[1], prev[1]))
+        return 0, 'y', 0
+
+
+class FastScanJoiner:
+    """Listens while no clip is coming in and finds a clip already under way
+    (Jase, 2026-12-04): the line rhythm of the sync pulses gives the line
+    length, then a probe decoder follows the lines until two frame beacons
+    agree (same settings, frame numbers matching the lines between them).
+
+    feed(samples) with every RX block; returns None, or (spec, frame, at):
+    the clip's settings and the frame whose line 0 sync starts at sample `at`
+    (counted in everything fed). Start FastScanDecoder(spec, t0, start_line=
+    frame * spec.lines_per_frame()) on audio() from just before `at`
+    (audio() begins at sample audio_start()).
+    """
+    KEEP_S = 12.0          # audio kept
+    FOLD_S = 1.5           # rhythm search window
+    EVERY_S = 1.0          # how often to look for a rhythm
+    LOCK = 3.0             # rhythm score needed (static stays under ~2.2)
+    PROBE_S = 25.0         # give a probe this long to find two beacons
+    SPEEDS = np.arange(-0.03, 0.0301, 0.0025)   # sender/tape speed error tried
+
+    def __init__(self, fs=FS):
+        self.fs = fs
+        self.lpf = _lowpass(fs, 1100.0, 17)
+        self.D = (len(self.lpf) - 1) / 2.0
+        self.reset()
+
+    def reset(self):
+        self._x = np.zeros(0, np.int16)     # band-passed audio (for a decoder)
+        self._f = np.zeros(0, np.float32)   # demodulated frequency, same samples
+        self._n = 0                         # samples fed in all
+        self._tail = np.zeros(len(self.lpf) - 1, dtype=np.complex128)
+        self._last_z = 0j
+        self._next_look = self.FOLD_S
+        self.probe = None
+        self._probe_base = 0
+        self._probe_until = 0
+
+    def audio_start(self):
+        return self._n - len(self._x)
+
+    def audio(self):
+        return self._x
+
+    def _demod(self, x):
+        n = np.arange(self._n, self._n + len(x))
+        z = np.asarray(x, dtype=np.float64) * np.exp(-2j * np.pi * 1900.0 * n / self.fs)
+        zz = np.concatenate((self._tail, z))
+        y = np.convolve(zz, self.lpf, mode='valid')
+        self._tail = zz[-(len(self.lpf) - 1):]
+        prev = np.concatenate(([self._last_z], y[:-1]))
+        if len(y):
+            self._last_z = y[-1]
+        return (1900.0 + np.angle(y * np.conj(prev)) * self.fs / (2 * np.pi)).astype(np.float32)
+
+    def feed(self, samples):
+        if samples is None or len(samples) == 0:
+            return None
+        x = np.asarray(samples, dtype=np.int16)
+        keep = int(self.KEEP_S * self.fs)
+        self._x = np.concatenate((self._x, x))[-keep:]
+        if self.probe is not None:
+            self._n += len(x)
+            self.probe.feed(x)
+            got = self._pair()
+            if got is not None:
+                self.probe = None
+                return got
+            if self.probe.done or self._n > self._probe_until:
+                self.probe = None
+                self._f = np.zeros(0, np.float32)    # look afresh
+                self._next_look = self._n / self.fs + self.FOLD_S
+            return None
+        f = self._demod(x)
+        self._n += len(x)
+        self._f = np.concatenate((self._f, f))[-int(self.FOLD_S * self.fs):]
+        if self._n / self.fs < self._next_look:
+            return None
+        self._next_look = self._n / self.fs + self.EVERY_S
+        return self._look()
+
+    def _rhythm(self, ind):
+        # fold the "sync-ness" of the samples over each possible line length,
+        # in 4-sample steps (the Pi Zero does this every second while idle)
+        n4 = len(ind) // 4
+        ind4 = ind[:n4 * 4].reshape(n4, 4).sum(1)
+        t4 = np.arange(n4) * 4.0 + 1.5
+        best = None
+        for q in QUALITIES:
+            L0 = Spec(MODE_BW, q).line_ms * self.fs / 1000.0
+            nb = int(L0 // 4)
+            for e in self.SPEEDS:
+                L = L0 * (1.0 + e)
+                pos = t4 % L
+                b = np.minimum((pos * nb / L).astype(np.int64), nb - 1)
+                fold = np.bincount(b, weights=ind4, minlength=nb)
+                w = fold + np.roll(fold, -1) + np.roll(fold, -2) + np.roll(fold, -3)
+                k = int(np.argmax(w))
+                score = w[k] / (4.0 * fold.mean() + 1e-9)
+                if best is None or score > best[0]:
+                    best = (score, q, L, k * L / nb)
+        return best
+
+    def _look(self):
+        f = self._f
+        nf = int(self.FOLD_S * self.fs)
+        if len(f) < nf:
+            return None
+        ind = np.clip((1450.0 - f) / 200.0, 0.0, 1.0)
+        # cheap checks first: plain static, silence, no low tones -> nothing
+        if (float(np.median(np.abs(np.diff(f)))) > NOISE_ROUGH
+                or not 0.02 < float(ind.mean()) < 0.5):
+            return None
+        r = self._rhythm(ind)
+        if r is None or r[0] < self.LOCK:
+            return None
+        _, q, L, phase = r
+        # a probe decoder from the start of the kept audio, first sync near
+        # the rhythm's phase (f[0] is input sample len(f) back, delayed by D)
+        x = self._x
+        start_in_x = len(x) - len(f)
+        t0 = start_in_x + phase - self.D
+        while t0 - L > 0:
+            t0 -= L                          # back to the oldest line kept
+        self.probe = _BeaconProbe(q, t0=t0, fs=self.fs)
+        self._probe_base = self.audio_start()
+        self._probe_until = self._n + int(self.PROBE_S * self.fs)
+        self.probe.feed(x)
+        return self._pair()
+
+    def _pair(self):
+        hits = self.probe.hits
+        for i in range(len(hits) - 1):
+            li, si, fi, pi = hits[i]
+            for j in range(i + 1, len(hits)):
+                lj, sj, fj, pj = hits[j]
+                if si == sj and fj > fi and lj - li == (fj - fi) * si.lines_per_frame():
+                    # start from the earlier frame if its audio is still kept
+                    at_i = self._probe_base + int(round(pi))
+                    if at_i - int(0.1 * self.fs) >= self.audio_start():
+                        return si, fi, at_i
+                    return sj, fj, self._probe_base + int(round(pj))
+        if len(hits) > 40:
+            del hits[:-40]
+        return None
 
 
 # ─── files: GIF (the picture) + WAV beside it (the sound, if any) ─────────

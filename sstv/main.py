@@ -532,6 +532,8 @@ class SSTVApp:
         self._fs_rx = None            # RxClip being received
         self._fs_ring = np.zeros(0, dtype=np.int16)   # last 2 s of RX audio (ID tone check)
         self._fs_pending = None       # line-0 sample of a VIS header not checked yet
+        self._fs_join = fsx.FastScanJoiner()   # finds a clip already under way (Jase 2026-12-04)
+        self._fs_join_base = 0        # _abs_samples of the joiner's first sample
         self.clip_files = []
         self.clip_idx = 0
         self.clip_focus = 0
@@ -1585,6 +1587,13 @@ class SSTVApp:
         # FAST SCAN: an ID tone with our code takes over until the clip is in
         was_on = self._fs_rx is not None
         self._fs_check_vis(samples)
+        if self._fs_rx is None:
+            if getattr(self.decoder, 'image_in_progress', False):
+                # a standard SSTV picture is coming in: no clip can be (saves CPU)
+                if self._fs_join._n:
+                    self._fs_join.reset()
+            else:
+                self._fs_join_feed(samples)
         if self._fs_rx is not None:
             if was_on:
                 self._fs_feed(samples, raw)  # (a clip that just started was fed from the ring)
@@ -2307,12 +2316,44 @@ class SSTVApp:
         dec = fsx.FastScanDecoder(spec or mode, t0=back)
         a = max(0, line0 - back - ring0)
         dec.feed(self._fs_ring[a:])
+        self._fs_start(dec, ring0 + a)
+        print(f"[RX] {dec.spec} clip starting (ID tone code {code}"
+              f"{', no settings byte' if spec is None else ''})")
+
+    def _fs_join_feed(self, samples):
+        """No clip coming in: listen for one already under way (its frame
+        beacons give the settings and the frame, Jase 2026-12-04)."""
+        j = self._fs_join
+        if j._n == 0:
+            self._fs_join_base = self._abs_samples - len(samples)
+        try:
+            got = j.feed(samples)
+        except Exception as e:
+            print(f"[RX] join error: {e}")
+            j.reset()
+            return
+        if got is None:
+            return
+        spec, frame, at = got
+        back = int(fsx.LEAD_MS * fsx.FS / 1000)
+        a0 = j.audio_start()
+        a = max(0, at - back - a0)
+        dec = fsx.FastScanDecoder(spec, t0=at - a0 - a, start_line=frame * spec.lines_per_frame(),
+                                  locked=True)
+        dec.feed(j.audio()[a:])
+        self._fs_start(dec, self._fs_join_base + a0 + a)
+        print(f"[RX] {spec} clip joined at frame {frame + 1}/{spec.n_frames}")
+
+    def _fs_start(self, dec, base):
+        """A clip is coming in (from its ID tone, or joined half way)."""
+        mode = dec.mode
+        self._fs_join.reset()
         # an SSTV picture can't be coming in at the same time
         self._reset_decoder()
         self._finish_rx_image()
         self._vis_line0_abs = None
         rec = RxClip(mode, dec)
-        rec.base = ring0 + a
+        rec.base = base
         if dec.spec.sound:
             self.audio_in.raw_tap = True    # the clip's sound comes after its pictures
         self.rx_images.append(rec)
@@ -2325,8 +2366,6 @@ class SSTVApp:
             self.view = 'rx'
             self.view_fit = self._std_rect()
             self._center_pan()
-        print(f"[RX] {dec.spec} clip starting (ID tone code {code}"
-              f"{', no settings byte' if spec is None else ''})")
 
     def _fs_feed(self, samples, raw=None):
         rec = self._fs_rx
@@ -2346,6 +2385,7 @@ class SSTVApp:
         if rec is None:
             return
         self._fs_rx = None
+        self._fs_join.reset()       # (never join the clip that just ended)
         dec = rec.dec
         frames = dec.clip()
         sound = None
