@@ -305,7 +305,7 @@ CLIP_RECT = (256, 192)
 CLIP_VIEW_LABEL = {'256': "VIEW 256", 'fill': "VIEW FULL", 'native': "VIEW 1:1"}
 
 # Settings menus on the mode box (Jase, 2026-12-02), kept in master settings
-FS_DEFAULTS = {'color': 'CLR', 'quality': 'SHARP', 'length': 5, 'sound': 'VOICE', 'scramble': True,
+FS_DEFAULTS = {'color': 'B/W', 'quality': 'SHARP', 'length': 5, 'sound': 'VOICE', 'scramble': True,
                'view': '256'}       # sound: '' (off) or 'VOICE' (default, Jase 2026-12-03); scramble on
 # LO-FI (2x squeeze) taken off the SOUND row (Jase, 2026-12-03); clips sent
 # with it by other sets still decode (fastscan keeps it)
@@ -578,6 +578,7 @@ class SSTVApp:
         self.folder_scrolling = False # True when IMAGE_WINDOW is active for scrolling
         self.folder_preview_surf = None
         self.folder_tx_active = False # TX running in background from folder
+        self._tx_aborted = False      # TX stopped part way (TX pressed while flashing)
         self.folder_hde_surf = None   # Fullscreen preview surface
         self.folder_preview_text = '' # text saved with the highlighted picture
         self.folder_text_t0 = 0.0
@@ -1345,7 +1346,8 @@ class SSTVApp:
             return states
         states = [False] * NUM_BUTTONS
         states[BTN_RX] = (self.state == AppState.RECEIVING)
-        states[BTN_TX] = (self.state == AppState.TRANSMITTING) or (
+        # sending: TX flashes, press it to stop (Jase 2026-12-04)
+        states[BTN_TX] = (self.state == AppState.TRANSMITTING and int(time.time() * 3) % 2 == 0) or (
             self.submenu.active and getattr(self, '_submenu_owner', 'tx') == 'tx')
         states[BTN_MODE] = self.mode_pick is not None and self.mode_pick['kind'] == 'tx'
         return states
@@ -1792,6 +1794,18 @@ class SSTVApp:
             print(f"[TX] text encode error: {e}")
             return None
 
+    def _abort_tx(self):
+        """Stop a transmission now (TX pressed while it flashes, or Back)."""
+        if self.state != AppState.TRANSMITTING:
+            return
+        self._tx_aborted = True
+        try:
+            self.encoder.abort()
+        except Exception:
+            pass
+        self.audio_out.stop()
+        print("[TX] stopped")
+
     def _do_transmit(self, encode_fresh=True):
         """Transmit the loaded TX image, then its text (if attached)."""
         if self.tx_image_arr is None:
@@ -1800,6 +1814,7 @@ class SSTVApp:
         mode_name = self.tx_modes[self.tx_mode_idx]
         audio_path = self._get_tx_audio_path()
         self._tx_sending_text = False
+        self._tx_aborted = False
         self.state = AppState.TRANSMITTING
         self.tx_progress = 0.0
         self.rx_mode_name = f"TX:{mode_name}"
@@ -1824,11 +1839,13 @@ class SSTVApp:
                     def progress(row, total):
                         self.tx_progress = row / max(1, total)
                     samples = self.encoder.encode(img_arr, mode, progress_callback=progress)
-                if samples is None:
+                if samples is None or self._tx_aborted:
                     return
                 text = self._text_burst()
                 self.tx_progress = 1.0
                 self.audio_out.play(samples, blocking=True)
+                if self._tx_aborted:
+                    return          # stopped part way: not marked as sent
                 self.tx_sent = True
                 if self.tx_image_path:
                     p_ = Path(self.tx_image_path)
@@ -1836,7 +1853,7 @@ class SSTVApp:
                 if save_audio:
                     save_wav_samples(samples, str(audio_path), config.SAMPLE_RATE)
                     print(f"[TX] Audio saved: {audio_path}")
-                if text is not None and self.state == AppState.TRANSMITTING:
+                if text is not None and self.state == AppState.TRANSMITTING and not self._tx_aborted:
                     self._tx_sending_text = True
                     self.audio_out.play(text, blocking=True)
             except Exception as e:
@@ -2242,6 +2259,7 @@ class SSTVApp:
         self.state = AppState.TRANSMITTING
         self.tx_progress = 0.0
         self._tx_sending_text = False
+        self._tx_aborted = False
         self.rx_mode_name = f"TX:{mode}"
         frames = list(clip.frames)
         sound = clip.sound if spec.sound else None
@@ -2249,6 +2267,8 @@ class SSTVApp:
         def _tx_thread():
             try:
                 samples = fsx.encode(frames, spec, sound)
+                if self._tx_aborted:
+                    return
                 if clip.tag != 'SENT':
                     # the clip on screen (and stored) becomes what went out
                     sent = fsx.fit_frames(frames, spec)
@@ -2256,7 +2276,7 @@ class SSTVApp:
                     clip._surfs = {}
                 self._clip_tx = (time.time(), len(samples) / float(fsx.FS))
                 self.audio_out.play(samples, blocking=True)
-                if self.state == AppState.TRANSMITTING and clip.tag != 'SENT':
+                if self.state == AppState.TRANSMITTING and clip.tag != 'SENT' and not self._tx_aborted:
                     self._store_clip(clip, 'SENT')
             except Exception as e:
                 print(f"[TX] clip error: {e}")
@@ -2616,6 +2636,9 @@ class SSTVApp:
             except Exception:
                 ms = {}
         fs = ms.get('sstv_fast_scan')
+        if isinstance(fs, dict) and not fs.get('bw5_default'):
+            # default became B/W, 5 s (Jase 2026-12-04): saved settings start there once
+            fs = dict(fs, color='B/W', length=5)
         if isinstance(fs, dict):
             if fs.get('color') in ('CLR', 'B/W'):
                 self.fs_set['color'] = fs['color']
@@ -2647,7 +2670,7 @@ class SSTVApp:
         if self.shared_state is None:
             self.shared_state = {}
         ms = self.shared_state.setdefault('master_settings', {})
-        ms['sstv_fast_scan'] = dict(self.fs_set, scramble_default_on=True)
+        ms['sstv_fast_scan'] = dict(self.fs_set, scramble_default_on=True, bw5_default=True)
         ms['sstv_picture'] = dict(self.std_set)
         if _save_master_settings is not None:
             try:
@@ -3053,7 +3076,10 @@ class SSTVApp:
         if btn_idx == BTN_RX:
             self._start_receive()
         elif btn_idx == BTN_TX:
-            self._open_tx_menu()
+            if self.state == AppState.TRANSMITTING:
+                self._abort_tx()        # TX flashes while sending: press = stop
+            else:
+                self._open_tx_menu()
         elif btn_idx == BTN_SAV:
             self._save_image()
         elif btn_idx == BTN_GAL:
@@ -4640,8 +4666,7 @@ class SSTVApp:
                 self._stop_receive()
                 return
             if self.state == AppState.TRANSMITTING:
-                self.encoder.abort()
-                self.audio_out.stop()
+                self._abort_tx()
                 return
             self.running = False
             return

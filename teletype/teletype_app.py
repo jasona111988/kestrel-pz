@@ -350,7 +350,12 @@ class TeletypeApp:
             else:
                 self._start_listen()
         elif b == B_TX:
-            self._send()
+            if self.sending:
+                # TX flashes while sending: press = stop (Jase 2026-12-04)
+                self.audio_out.stop()
+                self._note("TX STOPPED")
+            else:
+                self._send()
         elif b == B_DRAFT:
             self._open_ring()
         elif b == B_SAVE:
@@ -1235,7 +1240,7 @@ class TeletypeApp:
     def _button_states(self):
         st = [False] * len(BUTTONS)
         st[B_RX] = self.listening
-        st[B_TX] = self.sending
+        st[B_TX] = self.sending and int(time.time() * 3) % 2 == 0   # flashes while sending
         st[B_DRAFT] = self.view == View.DRAFT or self.ring_open
         st[B_SAVE] = self.sub.active and self.sub.levels[0].items == SAV_MENU
         st[B_MEM] = self.sub.active and self.sub.levels[0].items == MEM_MENU
@@ -1245,7 +1250,7 @@ class TeletypeApp:
     def _button_disabled(self):
         dis = [False] * len(BUTTONS)
         empty = not self.draft.strip()
-        dis[B_TX] = empty or self.sending
+        dis[B_TX] = empty and not self.sending     # while sending: press to stop
         dis[B_SAVE] = empty and not any(t.strip() for _, t in self.log)
         dis[B_SSTV] = empty or self.shared_state is None
         return dis
