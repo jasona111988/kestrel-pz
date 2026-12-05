@@ -522,7 +522,44 @@ class AudioInput:
             self._cleanup_locked()
 
 
-def _upsample_chunks(samples, src_rate, dst_rate, out_ch=1, chunk_s=1.0):
+def _ahead(gen, keep_going, depth=4):
+    """Run a generator in its own thread, up to `depth` items ahead."""
+    q = queue.Queue(maxsize=depth)
+    done = object()
+
+    def run():
+        try:
+            for item in gen:
+                while keep_going():
+                    try:
+                        q.put(item, timeout=0.2)
+                        break
+                    except queue.Full:
+                        pass
+                else:
+                    return
+        finally:
+            while True:
+                try:
+                    q.put(done, timeout=0.2)
+                    break
+                except queue.Full:
+                    if not keep_going():
+                        return
+    threading.Thread(target=run, daemon=True).start()
+    while True:
+        try:
+            item = q.get(timeout=1.0)
+        except queue.Empty:
+            if not keep_going():
+                return
+            continue
+        if item is done:
+            return
+        yield item
+
+
+def _upsample_chunks(samples, src_rate, dst_rate, out_ch=1, chunk_s=0.5):
     """Linear upsample src_rate -> dst_rate a piece at a time, yielding bytes
     of S16 with out_ch channels. Same result as resampling the whole thing at
     once, but a 2-5 minute transmission no longer needs ~300 MB of float
@@ -655,6 +692,7 @@ class AudioOutput:
                 rate=hw_rate,
                 output=True,
                 output_device_index=dev_idx,
+                frames_per_buffer=4096,   # ~85 ms of slack per period
             )
             print(f"[AudioOutput] Opened device {dev_idx} S16 stereo at {hw_rate}Hz")
 
@@ -665,10 +703,16 @@ class AudioOutput:
             if on_start:
                 on_start(0.0)
 
+            # The next pieces are made in their own thread, ahead of the sound
+            # card: making one only after the last was written left the card
+            # empty for ~20 ms every second on the Pi = a crackle each second
+            # (Jase 2026-12-04, Robot 36/72)
+            ahead = _ahead(chunks, lambda: self.playing)
+
             def _write_all():
                 self._writing = True
                 try:
-                    for data in chunks:
+                    for data in ahead:
                         if not self.playing:
                             break
                         stream.write(data)
