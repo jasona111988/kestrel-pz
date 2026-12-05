@@ -11,6 +11,9 @@ Albums: the SSTV gallery, revamped (Jase, 2026-12-02).
             reads SHARE N / CANCEL.
   ITEM      one picture / flicker / text. Knob = next / previous, press = arc
             menu (TX / FULL / MOVE / SHARE / DELETE; texts: TELETYPE / READ ...).
+            A picture sent with text also gets TEXT -> SHOW/HIDE TEXT (the
+            2-line preview, kept in albums.json) and VIEW TEXT (the whole
+            text, no picture, knob scrolls). Grid tiles with text show a T.
   SHARE     share.py: Atlas's own hotspot, join QR then page QR.
 
 No BACK buttons anywhere: holding the knob (Esc) goes back.
@@ -249,8 +252,14 @@ class AlbumUI:
         # item view
         self.full = False
         self.read_top = 0
+        self.reading = None          # VIEW TEXT: the text on screen, no picture
+        try:
+            self.text_on = S.text_preview_on()
+        except Exception:
+            self.text_on = True
         self._clips = {}             # path -> Clip (or 'loading' / None)
         self._texts = {}
+        self._has_text = {}          # picture path -> has a .txt beside it
 
     # ── helpers ──
     def _flash(self, text, secs=2.0):
@@ -288,6 +297,21 @@ class AlbumUI:
             for hx in (x + 2, x + w - 7):
                 pygame.draw.rect(screen, (0, 0, 0), (hx, y + k, 5, hole_h))
                 pygame.draw.rect(screen, config.COLOR_TEXT, (hx, y + k, 5, hole_h), 1)
+
+    def _pic_has_text(self, p):
+        v = self._has_text.get(p)
+        if v is None:
+            v = S.kind_of(p) == 'pic' and os.path.isfile(os.path.splitext(p)[0] + '.txt')
+            self._has_text[p] = v
+        return v
+
+    def _t_badge(self, screen, x, y):
+        """T in a small box: this picture came with text (like the film edge
+        marks a flicker). Jase, 2026-12-05."""
+        pygame.draw.rect(screen, config.COLOR_TEXT, (x, y, 15, 15))
+        pygame.draw.rect(screen, (0, 0, 0), (x, y, 15, 15), 1)
+        pygame.draw.rect(screen, (0, 0, 0), (x + 3, y + 3, 9, 2))
+        pygame.draw.rect(screen, (0, 0, 0), (x + 6, y + 3, 3, 9))
 
     def _tick(self, screen, x, y):
         pygame.draw.rect(screen, config.COLOR_TEXT, (x, y, 16, 16))
@@ -517,6 +541,7 @@ class AlbumUI:
         if isinstance(self.focus, int):
             self.focus = self.idx if self.files else 'filter'
         self._texts.clear()
+        self._has_text.clear()
         self._a_stops()
 
     def _a_stops(self):
@@ -643,6 +668,8 @@ class AlbumUI:
                     pygame.draw.rect(screen, (0, 0, 0), (x, y, CELL_W, CELL_H))
                 if k == 'flick':
                     self._film_edge(screen, x, y, CELL_W, CELL_H)
+                elif self._pic_has_text(p):
+                    self._t_badge(screen, x + 4, y + 4)
             if f == i:
                 pygame.draw.rect(screen, self._pulse(config.COLOR_HIGHLIGHT), (x - 3, y - 3, CELL_W + 6, CELL_H + 6), 2)
             else:
@@ -680,6 +707,7 @@ class AlbumUI:
     def open_item(self):
         self.screen_name = 'item'
         self.full = False
+        self.reading = None
         self.read_top = 0
         self.app.folder_text_t0 = time.time()
         self._open_item_menu(1)
@@ -702,12 +730,26 @@ class AlbumUI:
         return self.files[self.idx] if self.files and self.idx < len(self.files) else None
 
     def _menu_items(self, p):
+        if self._pic_has_text(p):
+            return ["TX", "FULL", "TEXT", "MOVE", "SHARE", "DELETE"]
         return ["TX", "FULL", "MOVE", "SHARE", "DELETE"]
+
+    def _text_items(self):
+        return ["HIDE TEXT" if self.text_on else "SHOW TEXT", "VIEW TEXT"]
 
     def _i_key(self, key):
         p = self._cur()
         if p is None:
             self.open_album(self.album)
+            return
+        if self.reading is not None:
+            # VIEW TEXT: knob scrolls, press or hold goes back to the picture
+            if key in (pygame.K_LEFT, pygame.K_RIGHT):
+                self.read_top = max(0, self.read_top + (-1 if key == pygame.K_LEFT else 1))
+            elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
+                self.reading = None
+                self.read_top = 0
+                self.app.folder_text_t0 = time.time()
             return
         if self.full:
             if key in (pygame.K_LEFT, pygame.K_RIGHT):
@@ -721,12 +763,27 @@ class AlbumUI:
             self.menu.move(-1 if key == pygame.K_LEFT else 1)
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             act = self.menu.selected_item()
-            if act == self.PREV:
+            if act in ("SHOW TEXT", "HIDE TEXT"):
+                self.text_on = not self.text_on
+                try:
+                    S.set_text_preview(self.text_on)
+                except Exception as e:
+                    print(f"[ALBUMS] text preview setting: {e}")
+                lvl = self.menu.levels[-1]
+                lvl.items[lvl.selected] = self._text_items()[0]
+                self.app.folder_text_t0 = time.time()
+            elif act == "VIEW TEXT":
+                self.reading = self.app._folder_text(p)
+                self.read_top = 0
+                self.menu.back()
+            elif act == self.PREV:
                 self._step(-1)
             elif act == self.NEXT:
                 self._step(1)
             else:
                 self._do(act, p)
+        elif key == pygame.K_ESCAPE and self.menu.depth() > 1:
+            self.menu.back()                # TEXT submenu folds back first
         elif key == pygame.K_ESCAPE:
             self.menu.close()
             self.screen_name = 'album'
@@ -738,6 +795,14 @@ class AlbumUI:
             self.idx = (self.idx + d) % len(self.files)
             self.read_top = 0
             self.app.folder_text_t0 = time.time()
+            if self.menu.active and not self.full:
+                # TEXT comes and goes with the picture; stay on the same cell
+                lvl = self.menu.levels[0]
+                label = lvl.items[lvl.selected]
+                self._open_item_menu(1)
+                items = self.menu.levels[0].items
+                if label in items:
+                    self.menu.levels[0].selected = items.index(label)
 
     def _do(self, act, p):
         app = self.app
@@ -749,6 +814,8 @@ class AlbumUI:
                     app._clip_to_tx(c)
             else:
                 app._album_tx_picture(p, self.album)
+        elif act == "TEXT":
+            self.menu.push(self._text_items())
         elif act in ("FULL", "READ"):
             self.full = True
             self.read_top = 0
@@ -784,6 +851,9 @@ class AlbumUI:
         if p is None:
             return
         k = S.kind_of(p)
+        if self.reading is not None:
+            self._draw_reading(screen)
+            return
         if self.full:
             self._draw_full(screen, p, k)
             return
@@ -791,7 +861,7 @@ class AlbumUI:
         if k == 'text':
             self._draw_text_box(screen, p, pygame.Rect(90, 64, 300, 256), 16)
         else:
-            text = self.app._folder_text(p) if k == 'pic' else ''
+            text = self.app._folder_text(p) if k == 'pic' and self.text_on else ''
             pw, ph = (320, 240) if not text else (264, 198)
             x, y = CX - pw // 2, 62
             surf = self._item_surface(p, pw, ph, True)
@@ -837,9 +907,34 @@ class AlbumUI:
         surf = self._big_picture(p, 480, 360) if k == 'pic' else self._item_surface(p, 480, 360, True)
         if surf is not None:
             screen.blit(surf, (0, 60))
-        text = self.app._folder_text(p) if k == 'pic' else ''
+        text = self.app._folder_text(p) if k == 'pic' and self.text_on else ''
         if text:
-            self.app._draw_arc_text(text)
+            # the picture is a box here: 2 straight lines near the bottom (Jase, 2026-12-05)
+            self.app._draw_flat_text(text)
+
+    READ_RECT = pygame.Rect(80, 64, 320, 330)
+    READ_ROWS = 22
+
+    def _draw_reading(self, screen):
+        """VIEW TEXT: the picture goes away, the whole text fills the screen."""
+        screen.fill((0, 0, 0))
+        rect = self.READ_RECT
+        pygame.draw.rect(screen, config.COLOR_DIM, rect, 1)
+        lines = []
+        for para in (self.reading or '').split('\n'):
+            lines += self.app._wrap(para, self.f_small, rect.width - 14)
+        rows = self.READ_ROWS
+        self.read_top = min(self.read_top, max(0, len(lines) - rows))
+        for i, ln in enumerate(lines[self.read_top:self.read_top + rows]):
+            self._text(screen, ln, rect.x + 7, rect.y + 10 + i * 14, self.f_small,
+                       config.COLOR_TEXT, center=False)
+        if self.read_top > 0:
+            self._text(screen, "^", CX, rect.y - 8, self.f_tiny, config.COLOR_DIM)
+        if self.read_top + rows < len(lines):
+            self._text(screen, "v", CX, rect.bottom + 8, self.f_tiny, config.COLOR_DIM)
+        p = self._cur()
+        if p is not None:
+            self._text(screen, os.path.basename(p)[:34], CX, 46, self.f_tiny, config.COLOR_DIM)
 
     def _draw_text_box(self, screen, p, rect, rows, scroll=False):
         rec = self._text_rec(p)

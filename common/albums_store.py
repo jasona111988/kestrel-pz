@@ -246,6 +246,17 @@ def set_sound(on):
     _meta_set('sound', bool(on))
 
 
+# ─── text preview on pictures: on / off (Jase, 2026-12-05) ──────────────
+
+def text_preview_on():
+    """ON unless turned off; kept in albums.json."""
+    return bool(_meta().get('text_preview', True))
+
+
+def set_text_preview(on):
+    _meta_set('text_preview', bool(on))
+
+
 # ─── SENT / RECEIVED ───────────────────────────────────────────────────────
 
 def load_sent():

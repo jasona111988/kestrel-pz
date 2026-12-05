@@ -911,7 +911,10 @@ class SSTVApp:
                 label += " PARTIAL"
             self._draw_shadow_text(label, cx, 36, self.font_small, config.COLOR_BRIGHT)
         if self.menu_hidden and text:
-            self._draw_arc_text(text)
+            if self.view_fit and key[0] != 'clip':
+                self._draw_flat_text(text)      # picture is a box: straight lines
+            else:
+                self._draw_arc_text(text)
 
         # TX progress: now a curved bar inside the menu above the meter
         # (curved_menu.progress, set in _update_menu; Jase 2026-12-02)
@@ -933,6 +936,93 @@ class SSTVApp:
         self.screen.blit(s, r)
 
     # ─── ATTACHED TEXT ALONG THE ARC (HDE) ──────────────────────────────────
+
+    MORE_MARK = '[...]'          # Jase, 2026-12-05: text runs on past 2 lines
+
+    def _fit_two(self, text, fits):
+        """At most 2 lines of text, words kept whole; fits(i, s) says whether
+        s fits on line i. When the text runs on, line 2 ends with [...].
+        Returns (lines, more)."""
+        words = text.strip().replace('\n', ' \n ').split(' ')
+        lines, cur, more = [], '', False
+        for i, wd in enumerate(words):
+            if wd == '\n':
+                lines.append(cur)
+                cur = ''
+                if len(lines) == 2:
+                    more = any(w.strip() for w in words[i + 1:])
+                    break
+                continue
+            if not wd:
+                continue
+            t = (cur + ' ' + wd).strip()
+            if cur and not fits(len(lines), t):
+                lines.append(cur)
+                cur = wd
+                if len(lines) == 2:
+                    more = True
+                    cur = ''
+                    break
+            else:
+                cur = t
+        if cur and len(lines) < 2:
+            lines.append(cur)
+        if more:
+            last = lines[1]
+            while last and not fits(1, last + ' ' + self.MORE_MARK):
+                cut = last.rsplit(' ', 1)
+                last = cut[0] if len(cut) > 1 else last[:-1]
+            lines[1] = (last + ' ' + self.MORE_MARK).strip()
+        return lines, more
+
+    ARC_RADII = (196, 220)       # 2 arc lines, first on the inner one
+    ARC_CAPS = (36, 42)          # letters per arc line
+
+    def _arc_two(self, text):
+        return self._fit_two(text, lambda i, t: len(t) <= self.ARC_CAPS[min(i, 1)])[0]
+
+    def _draw_flat_text(self, text, y=None):
+        """Attached text over a picture shown as a box (Jase, 2026-12-05):
+        2 straight lines near the bottom of the screen, [...] when it runs on."""
+        y = config.SCREEN_HEIGHT - 92 if y is None else y
+        widths = (330, 290)
+        if _mtx is not None:
+            mt = self.mt_arc
+            lines, _ = self._fit_two(text, lambda i, t: mt.width(t) <= widths[min(i, 1)])
+        else:
+            mt = None
+            lines, _ = self._fit_two(text, lambda i, t: self.font_arc.size(t)[0] <= widths[min(i, 1)])
+        if not hasattr(self, '_flat_shadow'):
+            self._flat_shadow = {}
+        now = time.time()
+        if text != getattr(self, '_flat_prev', None) and not text.startswith(getattr(self, '_flat_prev', '') or '\0'):
+            self._flat_gen = getattr(self, '_flat_gen', 0) + 1
+        if now - getattr(self, '_flat_last', 0) > 0.25:
+            self._flat_gen = getattr(self, '_flat_gen', 0) + 1     # shown again: renders in again
+        self._flat_prev = text
+        self._flat_last = now
+        cx = config.SCREEN_CENTER_X
+        for i, line in enumerate(lines):
+            if not line:
+                continue
+            ly = y + i * 24
+            font = mt.font if mt is not None else self.font_arc
+            sh = self._flat_shadow.get((line, id(font)))
+            if sh is None:
+                if len(self._flat_shadow) > 16:
+                    self._flat_shadow.clear()
+                sh = font.render(line, True, (0, 0, 0))
+                self._flat_shadow[(line, id(font))] = sh
+            r = sh.get_rect(center=(cx, ly))
+            for dx, dy in ((2, 2), (3, 3), (2, 3), (3, 2), (-1, 1), (1, -1)):
+                self.screen.blit(sh, (r.x + dx, r.y + dy))
+            if mt is not None:
+                lx = random.choice((-1, 1)) if random.random() < 0.008 else 0
+                mt.draw(self.screen, line, cx + lx, ly, config.COLOR_HIGHLIGHT, line_index=i,
+                        t0=self.arc_seen.t0(('flat', self._flat_gen, i), now), center=True, now=now)
+            else:
+                s = font.render(line, True, config.COLOR_HIGHLIGHT)
+                self.screen.blit(s, s.get_rect(center=(cx, ly)))
 
     def _arc_text_pages(self, text):
         """Split text into pages of up to 3 arc lines (outer arc longest)."""
@@ -961,7 +1051,7 @@ class SSTVApp:
         their centres for one page of arc text."""
         if _mtx is not None:
             return self._arc_letters_menu(line_list)
-        radii = [172, 196, 220]     # first line on the top arc, read downward
+        radii = self.ARC_RADII      # first line on the upper arc, read downward
         font = self.font_arc
         letters = []
         for li, line in enumerate(line_list):
@@ -994,7 +1084,7 @@ class SSTVApp:
         spacing like the main menu, plus a soft black shadow so the text
         stays readable over pictures. Returns (outline, fill, shadow,
         centre, line index) per letter."""
-        radii = [172, 196, 220]     # first line on the top arc, read downward
+        radii = self.ARC_RADII      # first line on the upper arc, read downward
         mt = self.mt_arc
         sp = mt.spacing
         letters = []
@@ -1074,8 +1164,10 @@ class SSTVApp:
         appear (no distort-in, nothing restarts as more text arrives) and
         keep a slight 1 px jitter (Jase, 2026-11-29).
         2026-11-30 (Jase): drawn and animated like the main menu text."""
-        pages = self._arc_text_pages(text)
-        page = int(time.time() / 4.0) % len(pages)
+        # 2 lines at most, [...] when it runs on (Jase, 2026-12-05; was
+        # 3-line pages flipping every 4 s). Read it all with VIEW TEXT.
+        pages = [self._arc_two(text)]
+        page = 0
         key = (text, page)
         if self._arc_text_key != key:
             self._arc_letters_cache = self._arc_letters(pages[page])
@@ -3861,49 +3953,47 @@ class SSTVApp:
         return lines
 
     def _draw_typed_text_box(self, text, y):
-        """Black box with the text appearing as if typed (teletype style)."""
-        box_w, box_h = 340, 50
+        """Black box with the first 2 lines of the text appearing as if typed
+        (teletype style); [...] when it runs on (Jase, 2026-12-05: was the
+        newest 3 lines, so long texts lost their start)."""
+        box_w, box_h = 340, 38
         x = (config.SCREEN_WIDTH - box_w) // 2
         pygame.draw.rect(self.screen, (0, 0, 0), (x, y, box_w, box_h))
         pygame.draw.rect(self.screen, config.COLOR_DIM, (x, y, box_w, box_h), 1)
         t_start = getattr(self, 'folder_text_t0', 0)
         n = int((time.time() - t_start) * 40)
-        shown = text[:n]
         if _mtx is not None:
-            # main-menu style text (Jase, 2026-11-30): outline + fill, pulse,
-            # each new line renders in once while the text types out
             mt = self.mt_box
-            lines = mt.wrap(shown, box_w - 12)
-            first = max(0, len(lines) - 3)
-            lines = lines[first:]
-            now = time.time()
-            for i, line in enumerate(lines):
-                k = first + i
-                ly = y + 4 + i * 15
-                if line:
-                    lx = random.choice((-1, 1)) if random.random() < 0.008 else 0
-                    mt.draw(self.screen, line, x + 6 + lx, ly, config.COLOR_TEXT,
-                            line_index=k, t0=self.box_seen.t0((t_start, k), now), now=now)
-            if n < len(text) or int(self.pulse_time * 3) % 2 == 0:
-                last = lines[-1] if lines else ''
-                cx = x + 6 + (mt.width(last) + 2 if last else 0)
-                cy = y + 4 + (len(lines) - 1) * 15 if lines else y + 4
-                pygame.draw.rect(self.screen, config.COLOR_TEXT, (cx, cy + 2, 6, 10))
-            return
-        lines = self._wrap(shown, self.font_small, box_w - 12)
-        if len(lines) > 3:
-            lines = lines[-3:]       # keep the newest lines in view while typing
-        # letters just appear as they type; every line keeps a slight
-        # 1 px jitter (Jase, 2026-11-29)
-        col = config.COLOR_TEXT
+            width = lambda t: mt.width(t)
+        else:
+            mt = None
+            width = lambda t: self.font_small.size(t)[0]
+        full, _ = self._fit_two(text, lambda i, t: width(t) <= box_w - 22)
+        total = sum(len(l) for l in full)
+        lines, left = [], n
+        for l in full:
+            if left <= 0 and lines:
+                break
+            lines.append(l[:max(0, left)])
+            left -= len(l)
+        typing = n < total
+        now = time.time()
         for i, line in enumerate(lines):
             ly = y + 4 + i * 15
+            if not line:
+                continue
             lx = random.choice((-1, 1)) if random.random() < 0.008 else 0
-            self._draw_text(line, x + 6 + lx, ly, self.font_small, col)
-        if n < len(text) or int(self.pulse_time * 3) % 2 == 0:
+            if mt is not None:
+                # main-menu style text (Jase, 2026-11-30): outline + fill, pulse,
+                # each new line renders in once while the text types out
+                mt.draw(self.screen, line, x + 6 + lx, ly, config.COLOR_TEXT,
+                        line_index=i, t0=self.box_seen.t0((t_start, i), now), now=now)
+            else:
+                self._draw_text(line, x + 6 + lx, ly, self.font_small, config.COLOR_TEXT)
+        if typing or int(self.pulse_time * 3) % 2 == 0:
             # blinking cursor
             last = lines[-1] if lines else ''
-            cx = x + 6 + self.font_small.size(last)[0] + 1
+            cx = x + 6 + (width(last) + 2 if last else 0)
             cy = y + 4 + (len(lines) - 1) * 15 if lines else y + 4
             pygame.draw.rect(self.screen, config.COLOR_TEXT, (cx, cy + 2, 6, 10))
 
