@@ -270,7 +270,7 @@ class AudioInput:
         if self._stream is not None:
             self._bp = bandpass_taps(self.hw_rate)
             self._bp_tail = np.zeros(len(self._bp) - 1)
-            self._lp = _lowpass_taps(self.hw_rate, 4500.0, 127)
+            self._lp = _lowpass_taps(self.hw_rate, 3800.0, 255)   # anti-alias before 11025 Hz (voice to ~3.8 kHz)
             self._lp_tail = np.zeros(len(self._lp) - 1)
             self._resample_offset = 0.0
         return self._stream is not None

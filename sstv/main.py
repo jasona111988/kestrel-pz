@@ -2113,7 +2113,9 @@ class SSTVApp:
             sound = None
             if self._rec_sound:
                 self._rec_audio_poll(True)
-                sound = fsx.fit_sound(np.concatenate(self._rec_sound), sp)
+                # cleaned once here (rumble, hiss between words, level); nothing
+                # boosts it again later (roar fix, 2026-12-05)
+                sound = fsx.clean_voice(fsx.fit_sound(np.concatenate(self._rec_sound), sp))
             self._cam_close()
             ts = np.array([t for t, _ in got])
             frames = [got[int(np.argmin(np.abs(ts - k / float(sp.fps))))][1] for k in range(sp.n_frames)]
@@ -2218,7 +2220,7 @@ class SSTVApp:
         def run():
             try:
                 if getattr(c, '_loud', None) is None:
-                    c._loud = fsx.loud(c.sound)     # (also lifts clips saved before the boost)
+                    c._loud = fsx.play_level(c.sound)   # light lift only (roar fix 2026-12-05)
                 t_ = time.time()
                 self.clip_out.play(c._loud, on_start=started)
                 if time.time() - t_ < 0.5 and gen == self._snd_gen:

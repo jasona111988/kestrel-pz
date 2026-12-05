@@ -405,14 +405,103 @@ def fit_frames(frames, spec):
 
 
 def fit_sound(sound, spec, fs=FS):
-    """The clip's sound, exactly LENGTH seconds, peak at SOUND_PEAK."""
+    """The clip's sound, exactly its running time (cut or padded with
+    silence). Level untouched: it is set once, where the sound is made
+    (clean_voice) or arrives (set_level). (Calling loud() at every step lifted
+    the hiss between words into a roar, 2026-12-05.)"""
     sp = as_spec(spec)
-    n = int(sp.length * fs)
+    n = int(round(sp.length * fs))
     a = np.zeros(n, np.float64)
     if sound is not None and len(sound):
         x = np.asarray(sound, dtype=np.float64)[:n]
         a[:len(x)] = x
-    return loud(a)
+    return np.clip(a, -32767, 32767).astype(np.int16)
+
+
+def _highpass(a, fs, hz=120.0):
+    """Cut rumble below ~hz (gentle FFT roll-off)."""
+    n = len(a)
+    if n < 64:
+        return a
+    S = np.fft.rfft(a)
+    f = np.fft.rfftfreq(n, 1.0 / fs)
+    S *= np.clip((f - hz * 0.5) / (hz * 0.5), 0.0, 1.0)
+    return np.fft.irfft(S, n)
+
+
+def clean_voice(sound, fs=FS):
+    """A recorded clip voice, made ready ONCE before it is stored/sent
+    (Jase 2026-12-05, roar fix from the phone app):
+    rumble cut, the hiss between words turned down (expander: quiet parts
+    near the noise floor go down by up to 24 dB, speech untouched), then the
+    level set once (speech loud, peaks rounded off only at the very top)."""
+    a = np.asarray(sound, dtype=np.float64)
+    if len(a) < 64:
+        return np.clip(a, -32767, 32767).astype(np.int16)
+    a = _highpass(a - a.mean(), fs)
+    # 20 ms frames: loudness of each
+    fr = max(1, int(0.02 * fs))
+    nf = (len(a) + fr - 1) // fr
+    pad = np.zeros(nf * fr)
+    pad[:len(a)] = a
+    rms = np.sqrt(np.mean(pad.reshape(nf, fr) ** 2, axis=1)) + 1e-9
+    floor = float(np.percentile(rms, 15))          # the hiss between words
+    loud_ = float(np.percentile(rms, 95))
+    if loud_ < 3.0 * floor or loud_ < 20.0:
+        g_db = np.zeros(nf)                         # no clear speech: leave it
+    else:
+        # expander: at the floor -24 dB, from 4x the floor (+12 dB) up: 0 dB
+        x = np.clip(np.log(rms / floor) / np.log(4.0), 0.0, 1.0)
+        g_db = -24.0 * (1.0 - x) ** 2
+    # smooth: fast open (5 ms), slow close (80 ms) so words aren't chopped
+    g = 10 ** (g_db / 20.0)
+    sm = np.empty_like(g)
+    cur = g[0]
+    for i, v in enumerate(g):
+        cur = v if v > cur else cur + (v - cur) * 0.25
+        sm[i] = cur
+    t = (np.arange(len(a)) + 0.5) / fr - 0.5
+    a = a * np.interp(t, np.arange(nf), sm)
+    # level, once: speech (99th percentile) to ~26000, the top rounded off
+    p = float(np.percentile(np.abs(a), 99))
+    if p > 20.0:
+        a = a * min(30.0, 26000.0 / p)
+    return _soft_top(a)
+
+
+def _soft_top(a, knee=22000.0):
+    """Peaks above `knee` rounded off smoothly (max ~32000); below untouched."""
+    a = np.asarray(a, dtype=np.float64)
+    room = 32000.0 - knee
+    m = np.abs(a) > knee
+    a = a.copy()
+    a[m] = np.sign(a[m]) * (knee + room * np.tanh((np.abs(a[m]) - knee) / room))
+    return np.clip(a, -32767, 32767).astype(np.int16)
+
+
+def set_level(sound, peak=SOUND_PEAK):
+    """A received clip's sound: only its level set (peak to `peak`), nothing
+    lifted out of the gaps."""
+    a = np.asarray(sound, dtype=np.float64)
+    if not len(a):
+        return a.astype(np.int16)
+    a = a - a.mean()
+    pk = float(np.percentile(np.abs(a), 99.5))
+    if pk > 30.0:
+        a = a * (peak / pk)
+    return _soft_top(a)
+
+
+def play_level(sound):
+    """Clip sound for the speaker: at most a light lift (+6 dB), never into
+    clipping."""
+    a = np.asarray(sound, dtype=np.float64)
+    if not len(a):
+        return a.astype(np.int16)
+    p = float(np.percentile(np.abs(a), 99.5))
+    if p > 30.0:
+        a = a * min(2.0, 26000.0 / p)
+    return _soft_top(a)
 
 
 def _invert_band(x, fs=FS):
@@ -449,7 +538,9 @@ def _speed(x, factor):
 
 
 def loud(a):
-    """Clip sound made loud (Jase 2026-12-02: it was a whisper): the busy part
+    """(No longer used on clip sound: it lifted the hiss into a roar each time,
+    2026-12-05. Kept for reference.)
+    Clip sound made loud (Jase 2026-12-02: it was a whisper): the busy part
     of the sound (95th percentile) driven past full scale, peaks
     rounded off (soft clip) instead of setting the level."""
     a = np.asarray(a, dtype=np.float64)
@@ -499,7 +590,7 @@ def sound_from_air(air, spec, fs=FS, speed=1.0):
         a = _invert_band(a, fs)
     if sp.sound == 'LOFI':
         a = _speed(a, 0.5)
-    return fit_sound(a, sp, fs)
+    return set_level(fit_sound(a, sp, fs))
 
 
 # ─── encoder ───────────────────────────────────────────────────────────────
