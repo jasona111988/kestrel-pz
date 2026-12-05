@@ -429,22 +429,81 @@ def _highpass(a, fs, hz=120.0):
     return np.fft.irfft(S, n)
 
 
-def clean_voice(sound, fs=FS):
-    """A recorded clip voice, made ready ONCE before it is stored/sent
-    (Jase 2026-12-05, roar fix from the phone app):
-    rumble cut, the hiss between words turned down (expander: quiet parts
-    near the noise floor go down by up to 24 dB, speech untouched), then the
-    level set once (speech loud, peaks rounded off only at the very top)."""
-    a = np.asarray(sound, dtype=np.float64)
-    if len(a) < 64:
-        return np.clip(a, -32767, 32767).astype(np.int16)
-    a = _highpass(a - a.mean(), fs)
-    # 20 ms frames: loudness of each
+NR_N = 256              # noise reduction: STFT frame (23 ms at 11025 Hz), 50 % overlap
+NR_QUIET = 15.0         # % of frames (quietest by loudness) that teach the noise
+NR_K = 1.3              # how hard the noise is taken out (1 = plain Wiener)
+NR_FLOOR = 0.18         # deepest a bin is turned down (-15 dB), keeps it natural
+
+
+def _frame_rms(a, fs):
+    """Loudness of each 20 ms frame, and that frame length."""
     fr = max(1, int(0.02 * fs))
     nf = (len(a) + fr - 1) // fr
     pad = np.zeros(nf * fr)
     pad[:len(a)] = a
-    rms = np.sqrt(np.mean(pad.reshape(nf, fr) ** 2, axis=1)) + 1e-9
+    return np.sqrt(np.mean(pad.reshape(nf, fr) ** 2, axis=1)) + 1e-9, fr, nf
+
+
+def _speech_clear(rms):
+    """True when the clip has speech clearly above its noise floor."""
+    floor = float(np.percentile(rms, 15))
+    loud_ = float(np.percentile(rms, 95))
+    return not (loud_ < 3.0 * floor or loud_ < 20.0)
+
+
+def _denoise(a):
+    """Steady noise (hiss, hum, fan) taken out from under the speech too, not
+    only between words (Jase 2026-12-05, from the phone app, whose mic does
+    this itself). Spectral noise reduction, once per clip: 256-point Hann
+    frames, 50 % overlap; the noise is learned from the quietest 15 % of
+    frames; each bin gets a Wiener-style gain max(-15 dB, 1 - 1.3 noise/power),
+    with power and gain smoothed over neighbouring frames and bins so what is
+    left doesn't warble. Exact length back; numpy only."""
+    n = len(a)
+    N, H = NR_N, NR_N // 2
+    if n < 4 * N:
+        return a
+    w = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(N) / N)   # periodic Hann: 50 % overlaps sum to 1
+    nfr = (n + H) // H + 1
+    pad = np.zeros((nfr + 1) * H)
+    pad[H:H + n] = a
+    idx = np.arange(nfr)[:, None] * H + np.arange(N)[None, :]
+    frames = pad[idx]
+    X = np.fft.rfft(frames * w, axis=1)
+    P = X.real ** 2 + X.imag ** 2
+    e = np.sum(frames ** 2, axis=1)
+    quiet = e <= np.percentile(e, NR_QUIET)
+    noise = np.mean(P[quiet], axis=0) + 1e-9
+
+    def smooth(M):     # 3 frames x 3 bins average, edges held
+        M = np.pad(M, 1, mode='edge')
+        t = (M[:-2] + M[1:-1] + M[2:]) / 3.0
+        return (t[:, :-2] + t[:, 1:-1] + t[:, 2:]) / 3.0
+
+    g = np.maximum(NR_FLOOR, 1.0 - NR_K * noise / (smooth(P) + 1e-9))
+    g = smooth(g)
+    y = np.fft.irfft(X * g, N, axis=1)
+    out = np.zeros_like(pad)
+    np.add.at(out, idx, y)   # overlap-add
+    return out[H:H + n]
+
+
+def clean_voice(sound, fs=FS):
+    """A recorded clip voice, made ready ONCE before it is stored/sent
+    (Jase 2026-12-05, roar fix from the phone app):
+    rumble cut, steady noise taken out from under the speech (_denoise), the
+    hiss between words turned down (expander: quiet parts near the noise
+    floor go down by up to 24 dB, speech untouched), then the level set once
+    (speech loud, peaks rounded off only at the very top)."""
+    a = np.asarray(sound, dtype=np.float64)
+    if len(a) < 64:
+        return np.clip(a, -32767, 32767).astype(np.int16)
+    a = _highpass(a - a.mean(), fs)
+    rms, fr, nf = _frame_rms(a, fs)
+    if _speech_clear(rms):
+        a = _denoise(a)
+        rms, fr, nf = _frame_rms(a, fs)
+    # 20 ms frames: loudness of each
     floor = float(np.percentile(rms, 15))          # the hiss between words
     loud_ = float(np.percentile(rms, 95))
     if loud_ < 3.0 * floor or loud_ < 20.0:
