@@ -13,6 +13,7 @@ except ImportError:
 from ...ui.components import draw_text_centered
 from ..constants import MODE_CFG
 from .. import CHANNEL_PUBLIC
+from .slot_typing import type_into
 
 # Passphrase entry
 PSK_MAX_CHARS = 8
@@ -116,6 +117,11 @@ class PskScreen:
                            menu_y + 40, t.font_small, config.COLOR_FAINT)
 
     def handle_key(self, event):
+        # keyboard typing goes straight into the slot (Jase, 2026-12-05)
+        _c = type_into(event, PSK_CHARS, self.chars, self.cursor)
+        if _c is not None:
+            self.cursor, self.editing = _c, False
+            return None
         total_items = PSK_MAX_CHARS + 2  # chars + SET + CLEAR
 
         if self.editing:

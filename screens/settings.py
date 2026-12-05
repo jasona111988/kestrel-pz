@@ -24,6 +24,12 @@ except ImportError:
     def _tc(rgb):
         return rgb
 
+try:  # USB / Bluetooth keyboard connected -> no T9 ring for typing
+    from ..common.keyboard_detect import keyboard_connected as _keyboard_connected
+except ImportError:
+    def _keyboard_connected():
+        return False
+
 
 VIEW_LIST, VIEW_WIFI, VIEW_WIFI_PW, VIEW_WIFI_MSG, VIEW_INFO, VIEW_PROC, VIEW_BT, VIEW_BT_MSG, VIEW_BT_DEV, VIEW_BT_ASK, VIEW_LOCK_CODE, VIEW_UPDATE = range(12)
 
@@ -106,6 +112,8 @@ class SettingsScreen(BaseScreen):
         '_g_bt': ('BLUETOOTH', [
             ('bluetooth', 'BLUETOOTH', 'cycle', ['off', 'on']),
             ('_bt', 'BT DEVICE', 'action', None),
+            # pair a Bluetooth keyboard (mice refused), Jase 2026-12-05
+            ('_kb', 'KEYBOARD', 'action', None),
         ]),
         # Lock screen (CODE / LOCK AFTER shown only when ON), Jase 2026-11-30
         '_g_security': ('SECURITY', [
@@ -143,7 +151,7 @@ class SettingsScreen(BaseScreen):
         if str(self.settings.get('rx_adv_proc', 'on')).lower() != 'on':
             hide.update(('rx_sharpness', 'rx_color', 'rx_timing'))
         if str(self.settings.get('bluetooth', 'off')).lower() != 'on':
-            hide.add('_bt')
+            hide.update(('_bt', '_kb'))
         if str(self.settings.get('lock_screen', 'off')).lower() != 'on':
             hide.update(('_lock_code', 'lock_after'))
         if str(self.settings.get('malfunction', 'off')).lower() != 'on':
@@ -251,6 +259,7 @@ class SettingsScreen(BaseScreen):
         self.bt_scroll = 0.0
         self.bt_busy = False
         self.bt_msg = ''
+        self.kb_mode = False         # BT list opened from KEYBOARD: keyboards only
         self._last_bt = 0.0
         self.shared_state = None     # set by the state manager (mesh radio busy check)
         self.upd = {}                # UPDATE view state (see _upd_*)
@@ -303,7 +312,7 @@ class SettingsScreen(BaseScreen):
                 bt_audio.trust_new()
             self.bt_devices = bt_audio.devices()
             self.bt_pcms = bt_audio.pcms(max_age=0)
-            self.bt_sel = min(self.bt_sel, len(self.bt_devices))
+            self.bt_sel = min(self.bt_sel, len(self._bt_list()))
         self._bg(work)
 
     def _bt_scan(self):
@@ -315,7 +324,7 @@ class SettingsScreen(BaseScreen):
             from ..common import bt_audio
             self.bt_devices = bt_audio.scan(10)
             self.bt_scanning = False
-            self.bt_sel = min(self.bt_sel, len(self.bt_devices))
+            self.bt_sel = min(self.bt_sel, len(self._bt_list()))
         self._bg(work)
 
     def _bt_actions(self):
@@ -323,7 +332,8 @@ class SettingsScreen(BaseScreen):
         acts = [('_conn', 'DISCONNECT' if d.get('connected') else 'CONNECT')]
         dual = self._bt_is_dual(d)
         if d.get('paired') or d.get('connected') or dual:
-            acts.append(('_dual', '2-SIDED: ' + ('YES' if dual else 'NO')))
+            if d.get('kind') != 'keyboard':
+                acts.append(('_dual', '2-SIDED: ' + ('YES' if dual else 'NO')))
             acts.append(('_forget', 'FORGET'))
         # (no BACK row: holding the knob goes back, Jase 2026-12-02)
         return acts
@@ -377,11 +387,18 @@ class SettingsScreen(BaseScreen):
         self.bt_msg = (f"DISCONNECTING {name}..." if dev['connected']
                        else f"CONNECTING TO {name}...")
 
+        def show_code(code):
+            # the keyboard wants this number typed on it (then Enter)
+            self.bt_msg = f"TYPE {code} THEN ENTER\nON THE KEYBOARD"
+
         def work():
             from ..common import bt_audio
             if dev['connected']:
                 bt_audio.disconnect(dev['mac'])
                 self.bt_msg = f"DISCONNECTED {name}"
+            elif dev.get('kind') == 'keyboard':
+                ok, m = bt_audio.pair_keyboard(dev['mac'], on_code=show_code)
+                self.bt_msg = f"{m}\n{name}" if ok else m
             else:
                 ok, m = bt_audio.connect(dev['mac'])
                 self.bt_msg = f"{m} {name}" if ok else m
@@ -418,9 +435,22 @@ class SettingsScreen(BaseScreen):
             pass
         return "NOT CONNECTED"
 
+    def _bt_list(self):
+        """Devices in the BT list: KEYBOARD shows keyboards (and mice, which
+        are refused), BT DEVICE shows everything as before."""
+        if self.kb_mode:
+            return [d for d in self.bt_devices if d.get('kind') in ('keyboard', 'pointer')]
+        return self.bt_devices
+
+    def _kb_connected_label(self):
+        for d in self.bt_devices:
+            if d['connected'] and d.get('kind') == 'keyboard':
+                return d['name'][:14].upper()
+        return 'NONE'
+
     def _bt_connected_label(self):
         for d in self.bt_devices:
-            if d['connected']:
+            if d['connected'] and d.get('kind') != 'keyboard':
                 tag = self._bt_tag(d)
                 return (d['name'][:10] + (' ' + tag if tag else '')).upper()
         return 'NONE'
@@ -449,7 +479,7 @@ class SettingsScreen(BaseScreen):
             n = len(self.networks) + 1          # +1 = RESCAN
             self.wifi_sel = (self.wifi_sel + direction) % n
         elif self.view == VIEW_BT:
-            n = len(self.bt_devices) + 1        # +1 = SCAN
+            n = len(self._bt_list()) + 1        # +1 = SCAN
             self.bt_sel = (self.bt_sel + direction) % n
         elif self.view == VIEW_BT_DEV:
             self.bt_dev_sel = (self.bt_dev_sel + direction) % len(self._bt_actions())
@@ -480,9 +510,16 @@ class SettingsScreen(BaseScreen):
         if self.view == VIEW_BT:
             if self.bt_sel == 0:
                 self._bt_scan()
-            elif self.bt_sel - 1 < len(self.bt_devices):
+            elif self.bt_sel - 1 < len(self._bt_list()):
+                dev = dict(self._bt_list()[self.bt_sel - 1])
+                if dev.get('kind') == 'pointer':
+                    # mice / trackpads are not allowed (Jase, 2026-12-05)
+                    self.bt_msg = "MICE ARE NOT ALLOWED"
+                    self.bt_busy = False
+                    self.view = VIEW_BT_MSG
+                    return
                 # device menu: CONNECT / DISCONNECT, FORGET, BACK
-                self.bt_dev = dict(self.bt_devices[self.bt_sel - 1])
+                self.bt_dev = dev
                 self.bt_dev_sel = 0
                 self.view = VIEW_BT_DEV
             return
@@ -490,7 +527,7 @@ class SettingsScreen(BaseScreen):
             act = self._bt_actions()[self.bt_dev_sel % len(self._bt_actions())][0]
             d = self.bt_dev or {}
             if (act == '_conn' and not d.get('connected') and not d.get('paired')
-                    and not self._bt_is_dual(d)):
+                    and not self._bt_is_dual(d) and d.get('kind') != 'keyboard'):
                 # new device: ask once whether it is 2-sided
                 self.bt_ask_sel = 0
                 self.view = VIEW_BT_ASK
@@ -557,8 +594,19 @@ class SettingsScreen(BaseScreen):
                 self.view = VIEW_LOCK_CODE
                 self.wants_text = True        # raw keys + dial pulses come here
                 return
+            if key == '_kb':
+                # keyboards only; Atlas connects to them, so no need to be
+                # discoverable (Jase, 2026-12-05)
+                self.kb_mode = True
+                self.view = VIEW_BT
+                self.bt_sel = 0
+                self._refresh_bt()
+                if not any(d.get('kind') == 'keyboard' for d in self.bt_devices):
+                    self._bt_scan()
+                return
             if key == '_bt':
                 from ..common import bt_audio
+                self.kb_mode = False
                 self.view = VIEW_BT
                 self.bt_sel = 0
                 bt_audio.set_discoverable(True)   # so the player can find Atlas too
@@ -645,6 +693,8 @@ class SettingsScreen(BaseScreen):
 
     def _open_pw_ring(self):
         self.pw_ring_open = False
+        if _keyboard_connected():
+            return      # keyboard connected: type in the plain box, no ring (Jase, 2026-12-05)
         try:
             if getattr(self, 'pw_ring', None) is None:
                 from ..teletype.t9_draft import DraftRing
@@ -763,7 +813,9 @@ class SettingsScreen(BaseScreen):
             return
         if self.view == VIEW_BT:
             from ..common import bt_audio
-            bt_audio.set_discoverable(False)
+            if not self.kb_mode:
+                bt_audio.set_discoverable(False)
+            self.kb_mode = False
             self._back_to_group()
             return
         if self.view == VIEW_BT_MSG:
@@ -860,6 +912,8 @@ class SettingsScreen(BaseScreen):
             return self.net.get('ip') or 'NO IP'
         if key == '_bt':
             return self._bt_connected_label()
+        if key == '_kb':
+            return self._kb_connected_label()
         if stype == 'group':
             return '>'
         if key == '_lock_code':
@@ -991,17 +1045,25 @@ class SettingsScreen(BaseScreen):
             self.screen.set_clip(None)
             self._footer("SELECT: JOIN  |  L = LOCKED  |  BACK")
         elif self.view == VIEW_BT:
-            self._draw_title("BLUETOOTH")
-            conn = self._bt_connected_label()
+            self._draw_title("KEYBOARD" if self.kb_mode else "BLUETOOTH")
+            if self.kb_mode:
+                conn = self._kb_connected_label()
+                idle = "NO KEYBOARD CONNECTED"
+            else:
+                conn = self._bt_connected_label()
+                idle = self._bt_idle_hint()
             status = "SCANNING..." if self.bt_scanning else (
-                "CONNECTED: " + conn if conn != 'NONE' else self._bt_idle_hint())
+                "CONNECTED: " + conn if conn != 'NONE' else idle)
             s = self.font_row.render(status, True, config.COLOR_DIM)
             self.screen.blit(s, s.get_rect(center=(self.center_x, 112)))
             items = [("SCAN", "")]
-            for d in self.bt_devices:
+            for d in self._bt_list():
                 # value: the device's own side (TX = it sends to Atlas,
                 # RX = Atlas plays into it) + connected / paired
-                role = self._bt_tag(d)
+                if d.get('kind') == 'pointer':
+                    items.append((d['label'][:19].upper(), 'NO MICE'))
+                    continue
+                role = 'KEYB' if d.get('kind') == 'keyboard' else self._bt_tag(d)
                 state = 'ON' if d['connected'] else ('PAIRED' if d['paired'] else '')
                 items.append((d['label'][:19].upper(), ' '.join(x for x in (role, state) if x)))
             self.screen.set_clip(pygame.Rect(0, 128, self.width, self.LIST_BOTTOM - 128))
@@ -1009,7 +1071,7 @@ class SettingsScreen(BaseScreen):
             self.screen.set_clip(None)
         elif self.view == VIEW_BT_DEV:
             d = self.bt_dev or {}
-            self._draw_title("BLUETOOTH")
+            self._draw_title("KEYBOARD" if self.kb_mode else "BLUETOOTH")
             self._text_c(d.get('label', '')[:22].upper(), 118, self.font_value, config.COLOR_BRIGHT)
             note = self._bt_role_note(d)
             if note:
@@ -1027,9 +1089,11 @@ class SettingsScreen(BaseScreen):
             self._draw_rolodex(items, float(self.bt_ask_sel), self.bt_ask_sel)
             self.screen.set_clip(None)
         elif self.view == VIEW_BT_MSG:
-            self._draw_title("BLUETOOTH")
+            self._draw_title("KEYBOARD" if self.kb_mode else "BLUETOOTH")
             col = config.COLOR_HIGHLIGHT if self.bt_busy else config.COLOR_BRIGHT
-            self._text_c(self.bt_msg, 240, self.font_value, col)
+            lines = self.bt_msg.split('\n')
+            for i, line in enumerate(lines):
+                self._text_c(line, int(240 + (i - (len(lines) - 1) / 2) * 34), self.font_value, col)
         elif self.view == VIEW_WIFI_PW and getattr(self, 'pw_ring_open', False):
             ring = self.pw_ring
             if ring.needs_background():

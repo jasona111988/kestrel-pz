@@ -11,7 +11,10 @@ Group=atlasmini
 SupplementaryGroups=video input render audio dialout gpio plugdev
 WorkingDirectory=/home/atlasmini
 ExecStart=/home/atlasmini/atlas_start.sh
-# Closing the app (hold Back on the intro) shows the normal Pi console login
+# Closing the app (hold Back on the intro) shows the normal Pi console login.
+# Atlas switches the console keyboard off while it runs (no Ctrl+Alt+F-key /
+# Ctrl+Alt+Del escapes, common/console_lock.py): switch it back on first.
+ExecStopPost=+-/usr/bin/python3 -I /home/atlasmini/atlas_mini/common/console_lock.py unlock
 ExecStopPost=+/bin/systemctl --no-block start getty@tty1.service
 Restart=on-failure
 RestartSec=3

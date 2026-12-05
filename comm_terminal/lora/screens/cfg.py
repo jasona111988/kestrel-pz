@@ -51,6 +51,8 @@ CONFIRM_TARGET_REBOOT = 2
 NAME_CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'
 
 
+from .slot_typing import type_into  # keyboard typing into slots
+
 class ConfigScreen:
     """Device configuration: identity, region, radio, channel, T9, utilities"""
 
@@ -503,6 +505,11 @@ class ConfigScreen:
             t.screen.blit(label_surf, label_rect)
 
     def _handle_key_name_edit(self, event):
+        # keyboard typing goes straight into the slot (Jase, 2026-12-05)
+        _c = type_into(event, NAME_CHARS, self.edit_chars, self.edit_cursor)
+        if _c is not None:
+            self.edit_cursor, self.edit_editing = _c, False
+            return None
         max_chars = self.edit_max
         total_items = max_chars + 2  # chars + DONE + CLEAR
 

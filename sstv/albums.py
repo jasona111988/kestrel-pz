@@ -233,6 +233,7 @@ class AlbumUI:
         self.ring = None
         self._ring_frames = None
         self._ring_open = False
+        self.name_box = None          # name typed on a keyboard (no ring), Jase 2026-12-05
         self.note = ('', 0)
         # gallery
         self.g_focus = 0
@@ -881,6 +882,23 @@ class AlbumUI:
     def _open_rename(self, name=None):
         self._rename_target = name or self.album
         try:
+            from atlas_mini.common.keyboard_detect import keyboard_connected
+            if keyboard_connected():
+                # keyboard connected (USB / Bluetooth): type the name in a
+                # box, no T9 ring (Jase, 2026-12-05)
+                from atlas_mini.common.key_entry import NameBox
+
+                def close():
+                    self.name_box = None
+
+                def typed(text):
+                    close()
+                    self._rename_done(text)
+                self.name_box = NameBox("ALBUM NAME", self._rename_target, typed, close)
+                return
+        except Exception as e:
+            print(f"[ALBUMS] keyboard name box unavailable: {e}")
+        try:
             if self.ring is None:
                 from atlas_mini.teletype.t9_draft import DraftRing
                 self.ring = DraftRing(self.app.screen, self._rename_done, self._rename_cancel)
@@ -922,10 +940,14 @@ class AlbumUI:
         self._ring_open = False
 
     def wants_raw(self):
-        return self._ring_open
+        return self._ring_open or self.name_box is not None
 
     def raw_event(self, event):
         """Raw events while the T9 ring is open (KEYUP, dial digits, keyboard)."""
+        if self.name_box is not None:
+            if event.type == pygame.KEYDOWN:
+                self.name_box.handle_event(event)
+            return
         try:
             from atlas_mini.common.input_handler import remap_arrows
             event = remap_arrows(event, vertical=True)
@@ -997,6 +1019,15 @@ class AlbumUI:
                 self._ring_open = True
                 self.ring.set_background(screen.copy())
             self.ring.draw()
+            return
+        if self.name_box is not None:
+            box, self.name_box = self.name_box, None
+            try:
+                self.draw(screen)           # the album screen behind the box
+            finally:
+                if self.name_box is None:
+                    self.name_box = box
+            box.draw(screen)
             return
         if self.share is not None:
             self.share.draw(screen)

@@ -290,6 +290,31 @@ def main():
 
     _bt('display mode set')
     pygame.display.set_caption("ATLAS RADIOVISION")
+    # No mouse (Jase, 2026-12-05): no pointer on screen and mouse / trackpad
+    # events never reach any program (a Bluetooth mouse is also refused when
+    # pairing, see common/bt_audio.py)
+    try:
+        pygame.mouse.set_visible(False)
+        pygame.event.set_blocked([pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN,
+                                  pygame.MOUSEBUTTONUP, pygame.MOUSEWHEEL])
+    except Exception as e:
+        print(f"Mouse block failed: {e}")
+    # A keyboard can't leave Atlas (Jase, 2026-12-05): the console keyboard is
+    # switched off, so Ctrl+Alt+F-keys / Ctrl+Alt+Del do nothing. Atlas still
+    # gets every key. atlas.service switches it back on when Atlas closes.
+    if sys.platform.startswith('linux'):
+        def _console_lock():
+            import subprocess
+            script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  'common', 'console_lock.py')
+            try:
+                r = subprocess.run(['sudo', '-n', 'python3', '-I', script, 'lock'],
+                                   capture_output=True, text=True, timeout=15)
+                print(f"[keys] console keyboard {(r.stdout or r.stderr).strip()}", flush=True)
+            except Exception as e:
+                print(f"[keys] console lock failed: {e}", flush=True)
+        import threading as _thl
+        _thl.Thread(target=_console_lock, daemon=True).start()
     clock = pygame.time.Clock()
     if boot_static:
         from .common.crt_effects import draw_round_mask as _mask

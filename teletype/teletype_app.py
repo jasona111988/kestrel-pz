@@ -57,6 +57,8 @@ from atlas_mini.common.menu_text import MenuText, AppearTracker, PlotterBox
 from atlas_mini.common.rotary_dial import event_digit as _event_digit, DIAL_PULSE as _DIAL_PULSE
 from atlas_mini.common.number_box import NumberBox
 from atlas_mini.common import lock_screen as _lock
+from atlas_mini.common.keyboard_detect import keyboard_connected as _keyboard_connected
+from atlas_mini.common.key_entry import NameBox
 
 
 C = sstv_config
@@ -128,6 +130,7 @@ class TeletypeApp:
         # (Jase, 2026-11-30); loaded the first time it opens
         self.ring = None
         self.ring_open = False
+        self.name_box = None          # album name typed on a keyboard (no ring)
         # the ring's modules take ~2 s to import on the Pi: load them in the
         # background now so DRFT opens straight away
         threading.Thread(target=self._preload_ring, daemon=True).start()
@@ -386,7 +389,13 @@ class TeletypeApp:
 
     def _open_ring(self):
         """DRFT opens the T9 ring with the draft in it. Typing a letter on
-        a USB keyboard switches to the old keyboard draft box instead."""
+        a USB keyboard switches to the old keyboard draft box instead.
+        With a keyboard connected (USB / Bluetooth) the draft box opens
+        straight away, no ring (Jase, 2026-12-05)."""
+        if _keyboard_connected():
+            self.view = View.DRAFT
+            self.cursor_t = time.time()
+            return
         if self.ring is None:
             try:
                 from .t9_draft import DraftRing
@@ -583,6 +592,10 @@ class TeletypeApp:
             if self.ring_open and ev.type in (pygame.KEYDOWN, pygame.KEYUP):
                 self._key_ring(ev)
                 continue
+            if self.name_box is not None:
+                if ev.type == pygame.KEYDOWN:
+                    self.name_box.handle_event(ev)
+                continue
             if (self.view == View.MAIN and not self.confirm and not self.ring_open
                     and self.picker is None
                     and (self.number_box.active or ev.type == _DIAL_PULSE
@@ -778,6 +791,16 @@ class TeletypeApp:
             self._open_albums(new)
             if new != old:
                 self._note("RENAMED")
+        if _keyboard_connected():
+            # keyboard connected: type the name in a box, no ring (Jase, 2026-12-05)
+            def close():
+                self.name_box = None
+
+            def typed(text):
+                close()
+                done(text)
+            self.name_box = NameBox("ALBUM NAME", old, typed, close)
+            return
         self._open_ring()
         if self.ring_open:            # (no ring: nothing to rename with)
             self.naming = done
@@ -1287,6 +1310,8 @@ class TeletypeApp:
                 self._draw_read()
             elif self.view == View.ALBUMS:
                 self._draw_albums()
+                if self.name_box is not None:
+                    self.name_box.draw(self.screen)
                 if self.ring_open:
                     self._ring_bg = self.screen.copy()
                     self.ring.set_background(self._ring_bg)

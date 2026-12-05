@@ -89,6 +89,12 @@ except ImportError:
 
 from .lora.screens.keyboard_entry import KeyboardEntry
 
+try:  # USB / Bluetooth keyboard connected -> keyboard box instead of the ring
+    from atlas_mini.common.keyboard_detect import keyboard_connected as _keyboard_connected
+except ImportError:
+    def _keyboard_connected():
+        return False
+
 
 def _make_text_entry(terminal):
     """Pick the message-entry screen (config.TEXT_ENTRY: 'keyboard' or 't9')."""
@@ -1268,6 +1274,10 @@ class LoRaTerminal:
                 return  # Need active conversation
             if self.t9_ring is not None:
                 self.t9_keyboard = self.t9_ring
+                # keyboard connected (USB / Bluetooth): straight to the
+                # keyboard box, no T9 ring (Jase, 2026-12-05)
+                if _keyboard_connected():
+                    self.t9_keyboard = self.kb_entry
             self.t9_keyboard.enter()
             self.screen_mode = MODE_T9
         elif button == BTN_MESH:

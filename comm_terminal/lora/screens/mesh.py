@@ -59,6 +59,8 @@ SP_H = config.SEARCH_POPUP_H
 HEX_CHARS = '0123456789ABCDEF'
 
 
+from .slot_typing import type_into  # keyboard typing into slots
+
 class ContactPanel:
     """Centered fullscreen contact directory with base menu and active filter"""
 
@@ -678,6 +680,11 @@ class ContactPanel:
         self.t.screen_mode = MODE_MESH_SEARCH
 
     def _handle_search_key(self, event):
+        # keyboard typing goes straight into the slot (Jase, 2026-12-05)
+        _c = type_into(event, SEARCH_CHARS, self.search_chars, self.search_cursor)
+        if _c is not None:
+            self.search_cursor, self.search_editing = _c, False
+            return None
         t = self.t
         total_items = SEARCH_MAX_CHARS + 2
 
@@ -739,6 +746,11 @@ class ContactPanel:
         self.t.screen_mode = MODE_MESH_ADD_ID
 
     def _handle_hex_key(self, event):
+        # keyboard typing goes straight into the slot (Jase, 2026-12-05)
+        _c = type_into(event, HEX_CHARS, self.hex_chars, self.hex_cursor)
+        if _c is not None:
+            self.hex_cursor, self.hex_editing = _c, False
+            return None
         t = self.t
         total_items = 10      # 8 hex + SET DEST + CLEAR (BACK removed)
 

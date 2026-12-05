@@ -16,6 +16,7 @@ except ImportError:
 
 from ...ui.components import draw_text_centered
 from ..constants import MODE_MAIN, MODE_ID, MODE_ID_EDIT
+from .slot_typing import type_into
 
 # Name entry alphabet (space first so blank = index 0)
 NAME_CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'
@@ -237,6 +238,11 @@ class IdentityScreen:
             t.screen.blit(label_surf, label_rect)
 
     def _handle_key_edit(self, event):
+        # keyboard typing goes straight into the slot (Jase, 2026-12-05)
+        _c = type_into(event, NAME_CHARS, self.edit_chars, self.edit_cursor)
+        if _c is not None:
+            self.edit_cursor, self.edit_editing = _c, False
+            return None
         max_chars = self.edit_max
         total_items = max_chars + 2  # chars + DONE + CLEAR
 

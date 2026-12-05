@@ -18,6 +18,12 @@ System side (set up 2026-11-29): bluealsa.service (a2dp-source + a2dp-sink),
 bluealsa-aplay disabled (it would grab the capture PCM), atlas-btagent.service
 (bt-agent NoInputNoOutput, legacy PIN 0000), /etc/bluetooth/main.conf
 Class 0x200418 (shows up as headphones), AlwaysPairable, AutoEnable=false.
+
+Keyboards (Jase, 2026-12-05): Settings > BLUETOOTH > KEYBOARD pairs one with
+pair_keyboard() (shows the number to type on it). Keyboards never count as
+"something connected" for the audio side (green/blue auto-connect keeps
+working while one is on). Mice / pointing devices are refused when pairing
+and dropped if one connects anyway.
 """
 import builtins
 import os
@@ -166,15 +172,17 @@ def devices():
     for mac, name in _list():
         if name.replace('-', ':') == mac:   # nameless beacon / phone noise
             continue
+        info = _ctl('info', mac, timeout=3)
         res.append({'mac': mac, 'name': name, 'paired': mac in paired,
-                    'connected': mac in conn, 'role': _role(mac)})
+                    'connected': mac in conn, 'role': _role(mac, info),
+                    'kind': kind(mac, info)})
     # two-sided devices (QFX) stay in the list while Atlas has forgotten
     # their key between switch moves, so CONNECT is always there
     listed = {d['mac'] for d in res}
     for mac, name in _dual_names().items():
         if mac not in listed:
             res.append({'mac': mac, 'name': name or mac, 'paired': False,
-                        'connected': False, 'role': ''})
+                        'connected': False, 'role': '', 'kind': 'audio'})
     # Devices with the same name (the QFX RETRO-1980 has a separate Bluetooth
     # identity for its RX and TX switch positions) get the end of their
     # address added so they can be told apart
@@ -192,19 +200,193 @@ def devices():
 _roles = {}
 
 
-def _role(mac):
+def _role(mac, info=None):
     """'tx' = Atlas plays into it (it is a speaker / Audio Sink, e.g. the QFX
     on its RX/blue position), 'rx' = it sends audio to Atlas (Audio Source,
     e.g. the QFX on TX/green), '' = not known yet (learned once connected)."""
     # Not cached: the QFX uses ONE address for both switch positions and
     # changes what it offers when the switch moves. Both offered -> ''.
-    info = _ctl('info', mac, timeout=3)
+    if info is None:
+        info = _ctl('info', mac, timeout=3)
     sink, source = 'Audio Sink' in info, 'Audio Source' in info
     if sink and not source:
         return 'tx'
     if source and not sink:
         return 'rx'
     return ''
+
+
+# ─── keyboards / mice (Jase, 2026-12-05) ──────────────────────────────────────
+_kinds = {}
+_POINTER_ICONS = ('input-mouse', 'input-tablet')
+
+
+def kind(mac, info=None):
+    """'keyboard', 'pointer' (mouse, trackpad, tablet: not allowed), 'audio'
+    or '' (not known). From the Icon / Class Bluetooth reports, cached."""
+    k = _kinds.get(mac)
+    if k:
+        return k
+    if info is None:
+        info = _ctl('info', mac, timeout=3)
+    icon = (re.search(r'Icon:\s*(\S+)', info) or [None, ''])[1]
+    name = (re.search(r'Name:\s*(.*)', info) or [None, ''])[1].lower()
+    cls = re.search(r'Class:\s*0x([0-9a-fA-F]+)', info)
+    k = ''
+    if icon == 'input-keyboard' or 'keyboard' in name:
+        k = 'keyboard'
+    elif icon in _POINTER_ICONS or 'mouse' in name:
+        k = 'pointer'
+    elif cls and (int(cls.group(1), 16) >> 8) & 0x1f == 0x05:
+        # peripheral class: keyboard bit (0x40) set = keyboard (incl. combos)
+        minor = int(cls.group(1), 16) & 0xc0
+        k = 'keyboard' if minor & 0x40 else ('pointer' if minor == 0x80 else '')
+    elif 'Audio Sink' in info or 'Audio Source' in info or icon.startswith('audio'):
+        k = 'audio'
+    if k:
+        _kinds[mac] = k
+    return k
+
+
+def _input_macs(macs):
+    """The keyboards / mice among `macs`."""
+    return {m for m in macs if kind(m) in ('keyboard', 'pointer')}
+
+
+def _audio_connected():
+    """Connected devices that are not keyboards / mice: a keyboard being on
+    must not stop green's search for Atlas or the blue auto-connect."""
+    conn = {m for m, _ in _list('Connected')}
+    return conn - _input_macs(conn)
+
+
+def keyboards_connected():
+    """[(mac, name)] of Bluetooth keyboards connected right now."""
+    return [(m, n) for m, n in _list('Connected') if kind(m) == 'keyboard']
+
+
+_ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x01|\x02|\r')
+
+
+def pair_keyboard(mac, on_code=None, timeout=60):
+    """Pair, trust and connect a keyboard. Keyboards usually want a number
+    typed on them: on_code('123456') is called with it, to show on screen
+    ("type 123456 then Enter on the keyboard"). Runs its own bluetoothctl
+    with a KeyboardDisplay agent just for this pairing (Atlas's normal
+    pairing agent has no screen or keys). Returns (ok, message)."""
+    import random
+    import select
+    if kind(mac) == 'pointer':
+        return False, 'NO MICE - KEYBOARDS ONLY'
+    with _lock:
+        _watch['pairing'] = True
+        proc = None
+        try:
+            if 'Paired: yes' in _ctl('info', mac, timeout=3):
+                _ctl('trust', mac)
+                ok = _connect_input(mac)
+                return (True, 'CONNECTED') if ok else (False, 'KEYBOARD NOT ANSWERING')
+            try:
+                proc = subprocess.Popen(['bluetoothctl', '--agent', 'KeyboardDisplay'],
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, bufsize=0)
+            except Exception as e:
+                print(f"[BT] keyboard pairing: {e}", flush=True)
+                return False, 'PAIRING FAILED'
+
+            def send(text):
+                try:
+                    proc.stdin.write((text + '\n').encode())
+                    proc.stdin.flush()
+                except Exception:
+                    pass
+            buf = ''
+            t0 = time.monotonic()
+            sent_pair = False
+            result = None
+            shown = None
+            while time.monotonic() - t0 < timeout and result is None:
+                r, _, _ = select.select([proc.stdout], [], [], 0.5)
+                if not r:
+                    if proc.poll() is not None:
+                        break
+                    if not sent_pair and time.monotonic() - t0 > 2.0:
+                        sent_pair = True          # no "Agent registered" seen: go anyway
+                        send(f'pair {mac}')
+                    continue
+                chunk = os.read(proc.stdout.fileno(), 4096)
+                if not chunk:
+                    break
+                buf += _ANSI.sub('', chunk.decode(errors='replace'))
+                while True:
+                    m = re.search(r'Agent registered|Passkey: (\d{1,6})|PIN code: (\d+)'
+                                  r'|Enter PIN code|Enter passkey|Confirm passkey'
+                                  r'|Accept pairing|Authorize service|\(yes/no\)'
+                                  r'|Pairing successful|Failed to pair|AuthenticationFailed'
+                                  r'|AuthenticationCanceled|AuthenticationRejected'
+                                  r'|ConnectionAttemptFailed|not available', buf)
+                    if not m:
+                        buf = buf[-200:]
+                        break
+                    buf = buf[m.end():]
+                    tok = m.group(0)
+                    if tok == 'Agent registered':
+                        if not sent_pair:
+                            sent_pair = True
+                            send(f'pair {mac}')
+                    elif m.group(1) or m.group(2):
+                        code = (m.group(1) or m.group(2))
+                        code = code.zfill(6) if m.group(1) else code
+                        if code != shown:
+                            shown = code
+                            print(f"[BT] keyboard {mac}: type {code} on it", flush=True)
+                            if on_code:
+                                on_code(code)
+                    elif tok in ('Enter PIN code', 'Enter passkey'):
+                        code = f'{random.randint(0, 999999):06d}'
+                        send(code)
+                        shown = code
+                        print(f"[BT] keyboard {mac}: asked for a PIN, type {code} on it", flush=True)
+                        if on_code:
+                            on_code(code)
+                    elif tok in ('Confirm passkey', 'Accept pairing', 'Authorize service', '(yes/no)'):
+                        if tok == '(yes/no)':
+                            send('yes')
+                    elif tok == 'Pairing successful':
+                        result = True
+                    else:
+                        result = False
+                        print(f"[BT] keyboard {mac}: pairing failed ({tok})", flush=True)
+            if not result:
+                return False, 'PAIRING FAILED'
+            send(f'trust {mac}')
+            time.sleep(1.0)
+            send('quit')
+            ok = _connect_input(mac)
+            print(f"[BT] keyboard {mac}: paired, connect {'ok' if ok else 'failed'}", flush=True)
+            return (True, 'CONNECTED') if ok else (True, 'PAIRED - PRESS A KEY')
+        finally:
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=2)
+                except Exception:
+                    proc.kill()
+            _watch['pairing'] = False
+            _invalidate()
+
+
+def _connect_input(mac):
+    """Connect a paired keyboard (it often connects by itself right after
+    pairing, or when a key is pressed)."""
+    for _ in range(3):
+        if _is_connected(mac):
+            return True
+        out = _ctl_until(['connect', mac], 10)
+        if 'Connection successful' in out or _is_connected(mac):
+            return True
+        time.sleep(1.0)
+    return _is_connected(mac)
 
 
 def scan(seconds=10):
@@ -215,6 +397,11 @@ def scan(seconds=10):
 
 def connect(mac):
     """Pair (if needed), trust and connect. Returns (ok, message)."""
+    k = kind(mac)
+    if k == 'pointer':
+        return False, 'NO MICE - KEYBOARDS ONLY'
+    if k == 'keyboard':
+        return pair_keyboard(mac)
     if mac in _dual():
         # QFX: each side has its own key, so pair fresh every time. Only the
         # RX/blue side can be connected from Atlas; TX/green connects itself.
@@ -493,7 +680,7 @@ def _scan_until(mac, max_s=12, stop_on_connect=False):
             if mac in {m for m, _ in _list()}:
                 found = True
                 break
-            if stop_on_connect and _list('Connected'):
+            if stop_on_connect and _audio_connected():
                 break               # green connected while we searched
             if proc.poll() is not None:
                 break
@@ -545,7 +732,7 @@ def _connect_direct(mac, timeout=20):
 def _repair(mac, scan_s=6, scan_max=None, background=False):
     """Forget and pair again. Only pairs when a short scan finds the device
     (it is in pairing mode, e.g. the QFX flashing blue). True on success."""
-    if background and _list('Connected'):
+    if background and _audio_connected():
         return False                     # green came in meanwhile: leave it
     _set_known(mac, True)
     _ctl('remove', mac)
@@ -615,7 +802,7 @@ def reconnect():
     """Try paired devices again (after power on). A device that connects to
     Atlas by itself (player on Bluetooth OUT) needs nothing here."""
     for mac, _ in _list('Paired'):
-        if _is_connected(mac) or mac in _dual():
+        if _is_connected(mac) or mac in _dual() or kind(mac) == 'pointer':
             continue            # two-sided devices handle themselves (see _monitor_loop)
         _connect_any(mac, timeout=6, repair=False)
 
@@ -735,6 +922,18 @@ def _watch_loop():
                 _watch['disc'] = None
                 continue
             conn = {m for m, _ in _list('Connected')}
+            # mice are not allowed (Jase, 2026-12-05): drop one that got in
+            for mac in list(conn):
+                if kind(mac) == 'pointer':
+                    print(f"[BT] {mac} is a mouse / pointing device: not allowed, removing", flush=True)
+                    _watch['pairing'] = True
+                    try:
+                        _ctl('disconnect', mac)
+                        _ctl('remove', mac)
+                    finally:
+                        _watch['pairing'] = False
+            # keyboards don't count as connected for the audio side below
+            conn -= _input_macs(conn)
             # A two-sided device "connected" with no audio link is a dead
             # half-connection (seen 2026-11-30 09:38: after a failed pairing
             # the link stayed up 2.5 min with no audio; Atlas showed ON and
@@ -820,7 +1019,7 @@ def _watch_loop():
                      else AUTO_BLUE_IDLE_S)
             if time.monotonic() - _watch.get('idle_t', 0) >= quiet:
                 for mac in _dual():
-                    if stop.is_set() or _list('Connected'):
+                    if stop.is_set() or _audio_connected():
                         break
                     # only a 2-sided device that has connected before (it has
                     # a saved key): never keep pairing at a stranger's device

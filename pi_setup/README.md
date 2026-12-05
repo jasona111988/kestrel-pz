@@ -8,6 +8,11 @@ These live outside `atlas_mini` on the Pi:
 
 The Bluetooth pin file `/etc/bluetooth/atlas-pins` is not copied here.
 
+- `atlas_lockdown.sh` (2026-12-05): run once with `sudo sh` on every unit. Keyboard lock-down: SysRq off,
+  Ctrl+Alt+Del masked, no logins on tty2-6, keyboard power/sleep keys ignored. Atlas itself switches the
+  console keyboard off while running (`common/console_lock.py`); `atlas.service` switches it back on when
+  Atlas closes (hold Back 13 s on the intro still opens the console login).
+
 ## Software update (Settings > UPDATE), 2026-12-03
 
 Code: `common/updater.py` (logic), `screens/settings.py` (UPDATE group), `main.py` (confirm timer).
