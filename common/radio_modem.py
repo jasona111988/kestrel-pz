@@ -71,8 +71,9 @@ MON_HANG_S = 1.0        # speaker closes this long after the audio stops
 # 100%): automatic gain brings speech up to MON_TARGET peak, at most
 # MON_MAX_GAIN x, coming down fast on loud bits and up slowly; a soft limiter
 # keeps it from crackling. Only the speaker; SSTV / Teletype get the raw audio.
-MON_TARGET = 24000
-MON_MAX_GAIN = 12.0
+MON_TARGET_RMS = 11000  # speech loudness (rms); peaks are squashed by the limiter
+MON_MAX_GAIN = 12.0     # (v1 aimed at the PEAK, 24000: speech stayed much quieter
+                        #  than SSTV's steady tones, Jase 2026-12-06)
 KEY_SETTLE_S = 0.5      # after the fob says the call is up, before audio
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -515,22 +516,22 @@ class _Monitor:
     def _louder(self, data):
         try:
             import numpy as np
-        except Exception:
-            return data
-        x = np.frombuffer(data, dtype=np.int16).astype(np.float32)
+        except Exception:      # (no numpy) same sound on both channels
+            return b''.join(data[i:i + 2] * 2 for i in range(0, len(data) - 1, 2))
+        x = np.frombuffer(data[:len(data) // 2 * 2], dtype=np.int16).astype(np.float32)
         if not len(x):
-            return data
+            return b''
         pk = float(np.max(np.abs(x)))
         self.peak = max(self.peak, int(pk))
-        if pk > 300:                       # speech, not just hiss: aim the gain
-            want = min(MON_MAX_GAIN, MON_TARGET / pk)
-            if want < self.gain:
-                self.gain = want                       # loud: drop at once
-            else:
-                self.gain += (want - self.gain) * 0.05  # quiet: rise slowly
+        rms = float(np.sqrt(np.mean(x * x)))
+        if rms > 150:                      # speech, not just hiss: aim the gain
+            want = min(MON_MAX_GAIN, MON_TARGET_RMS / rms)
+            k = 0.3 if want < self.gain else 0.04      # down quickly, up slowly
+            self.gain += (want - self.gain) * k
         y = x * self.gain
-        y = np.tanh(y / 32767.0 * 1.2) * (32767.0 / np.tanh(1.2))    # soft limiter
-        return y.astype(np.int16).tobytes()
+        y = np.tanh(y / 32767.0 * 1.5) * (32767.0 / np.tanh(1.5))    # soft limiter
+        y = y.astype(np.int16)
+        return np.repeat(y, 2).tobytes()   # both speaker channels
 
     def write(self, data, rate):
         if not MONITOR or _state['keyed']:
@@ -544,7 +545,7 @@ class _Monitor:
             try:
                 self.proc = subprocess.Popen(
                     ['aplay', '-q', '-D', f'plughw:{card},0', '-f', 'S16_LE', '-r', str(rate),
-                     '-c', '1', '-t', 'raw', '--buffer-time=300000'],
+                     '-c', '2', '-t', 'raw', '--buffer-time=300000'],
                     stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, preexec_fn=_die_with_parent)
                 print(f"speaker on (card {card})", flush=True)
             except Exception as e:
