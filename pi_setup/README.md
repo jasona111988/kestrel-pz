@@ -55,6 +55,7 @@ Do these on the master Pi before taking the image, so all 10 units get them:
    restart `atlas.service`.
 5. RADIO MODEM (walkie-talkie fob): copy `pi_setup/bluealsa-override.conf` to
    `/etc/systemd/system/bluealsa.service.d/override.conf`, then `sudo systemctl daemon-reload`.
-   Before imaging, delete `~/.atlas_radio_modem.json` and `~/.atlas_bt_own_addr` (each unit keeps
+   Before imaging, delete `~/.atlas_radio_modem.json`, `~/.atlas_bt_own_addr` and
+   `/boot/firmware/atlas_radio_modem.json` (boot-partition backup) (each unit keeps
    its own Pi address and sets up its own fob), and run Settings > BLUETOOTH > RADIO MODEM >
    REMOVE first if the master had one set up. PTT button: GPIO25 (pin 22) + GND (pin 20).
