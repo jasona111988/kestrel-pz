@@ -55,6 +55,12 @@ def print(*a, **k):
 # be set up again from the earpiece (or that address) and the fob re-pairs.
 CONF = os.path.expanduser('~/.atlas_radio_modem.json')
 BOOT_COPY = '/boot/firmware/atlas_radio_modem.json'
+# every earpiece this unit has been set up with (kept on FORGET too), so a
+# FOB ONLY set up can bring one back without the earpiece (Jase 2026-12-06)
+HISTORY = os.path.expanduser('~/.atlas_radio_modem_history.json')
+BOOT_HISTORY = '/boot/firmware/atlas_radio_modem_history.json'
+# earpiece names of the kits seen so far (the name is the same per model)
+KNOWN_NAMES = ['KST_vEAR025', 'KST_vHMIC010']
 OWN_ADDR_FILE = os.path.expanduser('~/.atlas_bt_own_addr')   # the Pi's real address
 PTT_PIN = 25            # BCM; physical pin 22, other leg to GND (pin 20)
 CARD_MATCH = 'USB'      # sound card for the speaker / mic (same as SSTV)
@@ -123,11 +129,47 @@ def _save(c, boot=True):
     except FileNotFoundError:
         pass
     if boot:
-        try:
-            subprocess.run(['sudo', '-n', 'sh', '-c', f'cat > {BOOT_COPY} && sync'],
-                           input=json.dumps(c).encode(), capture_output=True, timeout=10)
-        except Exception as e:
-            print(f"boot copy failed: {e}", flush=True)
+        _boot_write(BOOT_COPY, c)
+    _remember(c)
+
+
+def _boot_write(path, obj):
+    try:
+        subprocess.run(['sudo', '-n', 'sh', '-c', f'cat > {path} && sync'],
+                       input=json.dumps(obj).encode(), capture_output=True, timeout=10)
+    except Exception as e:
+        print(f"boot copy failed: {e}", flush=True)
+
+
+def _read_list(path):
+    try:
+        with open(path) as f:
+            v = json.load(f)
+        return [e for e in v if isinstance(e, dict) and e.get('ear_mac')]
+    except Exception:
+        return []
+
+
+def saved_earpieces():
+    """Earpieces this unit was ever set up with, newest first (home copy,
+    else the boot partition copy)."""
+    h = _read_list(HISTORY) or _read_list(BOOT_HISTORY)
+    for extra in (_read(CONF), _read(BOOT_COPY)):
+        if extra and all(e['ear_mac'] != extra['ear_mac'] for e in h):
+            h.insert(0, extra)
+    return h
+
+
+def _remember(c):
+    h = [e for e in saved_earpieces() if e['ear_mac'] != c['ear_mac']]
+    h.insert(0, {'ear_mac': c['ear_mac'], 'ear_name': c.get('ear_name', ''), 't': time.time()})
+    h = h[:8]
+    try:
+        with open(HISTORY, 'w') as f:
+            json.dump(h, f)
+    except Exception:
+        pass
+    _boot_write(BOOT_HISTORY, h)
 
 
 # ─── Atlas's own Bluetooth address ────────────────────────────────────────────

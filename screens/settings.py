@@ -790,6 +790,9 @@ class SettingsScreen(BaseScreen):
     def handle_text_event(self, event):
         """Raw keyboard events while typing a Wi-Fi password (or the dial /
         keys while setting the LOCK CODE)."""
+        if self.view == VIEW_RADIO:
+            self._rm_text(event)
+            return
         if self.view == VIEW_LOCK_CODE:
             pad = self.lock_pad
             if (event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE)
@@ -1252,6 +1255,8 @@ class SettingsScreen(BaseScreen):
             nxt = rm.get('next')
             if nxt == 'scan':
                 self._rm_scan()
+            elif nxt == 'addr':
+                self._rm_addr_start()
             else:
                 self._rm_menu()
             return
@@ -1260,6 +1265,22 @@ class SettingsScreen(BaseScreen):
         act = rm['items'][rm['sel'] % len(rm['items'])][0]
         if ph == 'pick':
             self._rm_adopt(rm['found'][rm['sel'] % len(rm['found'])])
+        elif ph == 'ask':
+            if act == 'both':
+                self._rm_msg(["SET UP THE RADIO MODEM", "1. TURN THE FOB OFF",
+                              "2. TURN THE EARPIECE ON", "   (IT FLASHES: PAIRING)",
+                              "3. THEN PRESS SELECT"], nxt='scan')
+            else:
+                self._rm_fob_only()
+        elif ph == 'saved':
+            if act == 'enter':
+                self._rm_addr_start()
+            else:
+                e = rm['saved'][rm['sel'] % len(rm['saved'])]
+                self._rm_adopt({'mac': e['ear_mac'], 'name': e.get('ear_name') or 'KST_vEAR025'},
+                               fob_only=True)
+        elif ph == 'name':
+            self._rm_adopt({'mac': rm['addr'], 'name': act}, fob_only=True)
         elif ph == 'confirm':
             if act == 'yes':
                 self._rm_select_remove()
@@ -1270,15 +1291,79 @@ class SettingsScreen(BaseScreen):
                            lines=["THIS PROPRIETARY FOB CANNOT", "BE RECONNECTED WITHOUT ITS",
                                   "ORIGINAL EARPIECE IF YOU", "FORGET THIS DEVICE.", "ARE YOU SURE?"])
         elif act == 'setup':
-            self._rm_msg(["SET UP THE RADIO MODEM", "1. TURN THE FOB OFF",
-                          "2. TURN THE EARPIECE ON", "   (IT FLASHES: PAIRING)",
-                          "3. THEN PRESS SELECT"], nxt='scan')
+            # walk the user through whichever they have (Jase, 2026-12-06)
+            self.rm.update(phase='ask', sel=0, items=[('fob', 'FOB ONLY'), ('both', 'BOTH AVAILABLE')],
+                           lines=["DO YOU HAVE THE ORIGINAL", "EARPIECE, OR ONLY THE",
+                                  "WALKIE TALKIE FOB?"])
         elif act == 'test':
             def work():
                 from ..common import radio_modem
                 ok, m = radio_modem.test_beep()
                 self._rm_msg([m, "LISTEN ON ANOTHER RADIO" if ok else ""])
             self._rm_busy("TRANSMITTING TEST BEEP...", work)
+
+    def _rm_fob_only(self):
+        """No earpiece: use a saved address if this unit has one, else the
+        address + name from the kit's instructions."""
+        from ..common import radio_modem
+        saved = radio_modem.saved_earpieces()
+        if saved:
+            self.rm.update(phase='saved', sel=0, saved=saved,
+                           items=[(e['ear_mac'], f"{e.get('ear_name', '')[:12].upper()} {e['ear_mac'][-8:]}")
+                                  for e in saved] + [('enter', 'ENTER ADDRESS')],
+                           lines=["SAVED EARPIECE FOUND", "PICK IT, OR ENTER", "THE ADDRESS BY HAND"])
+        else:
+            self._rm_msg(["NO SAVED EARPIECE", "ENTER THE ADDRESS AND", "NAME FROM THE INSTRUCTIONS",
+                          "PRESS SELECT"], nxt='addr')
+
+    HEX = '0123456789ABCDEF'
+
+    def _rm_addr_start(self):
+        self.rm.update(phase='addr', hex='', cur=0, items=[], sel=0)
+        self.wants_text = True          # knob, dial digits and keyboard come here raw
+
+    def _rm_text(self, event):
+        """Address entry: turn the knob for 0-F, press to take it; dial or
+        keyboard digits / A-F type directly; hold (Back) / Backspace deletes."""
+        rm = self.rm
+        if rm.get('phase') != 'addr' or event.type != pygame.KEYDOWN:
+            return
+        hx = rm.get('hex', '')
+        k = event.key
+        ch = (getattr(event, 'unicode', '') or '').upper()
+        if k in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+            if hx:
+                rm['hex'] = hx[:-1]
+            else:
+                self.wants_text = False
+                self._rm_menu()
+            return
+        if k == pygame.K_DOWN:
+            rm['cur'] = (rm.get('cur', 0) + 1) % 16
+            return
+        if k == pygame.K_UP:
+            rm['cur'] = (rm.get('cur', 0) - 1) % 16
+            return
+        if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            ch = self.HEX[rm.get('cur', 0)]
+        if len(ch) == 1 and ch in self.HEX:
+            hx += ch
+            rm['hex'] = hx
+            rm['cur'] = 0
+            if len(hx) == 12:
+                self.wants_text = False
+                mac = ':'.join(hx[i:i + 2] for i in range(0, 12, 2))
+                from ..common import radio_modem
+                names = []
+                for e in radio_modem.saved_earpieces():
+                    if e.get('ear_name') and e['ear_name'] not in names:
+                        names.append(e['ear_name'])
+                for n in radio_modem.KNOWN_NAMES:
+                    if n not in names:
+                        names.append(n)
+                self.rm.update(phase='name', addr=mac, sel=0,
+                               items=[(n, n.upper()) for n in names],
+                               lines=[mac, "PICK THE EARPIECE NAME", "(IN THE INSTRUCTIONS)"])
 
     def _rm_select_remove(self):
         def work():
@@ -1300,11 +1385,15 @@ class SettingsScreen(BaseScreen):
                            lines=["PICK THE EARPIECE"])
         self._rm_busy("LOOKING FOR THE EARPIECE...", work)
 
-    def _rm_adopt(self, d):
+    def _rm_adopt(self, d, fob_only=False):
         def work():
             from ..common import radio_modem
             ok = radio_modem.adopt(d['mac'], d['name'])
-            if ok:
+            if ok and fob_only:
+                self._rm_msg(["ATLAS IS NOW " + d['name'][:16].upper(),
+                              "TURN THE FOB ON", "(OFF AND ON AGAIN IF", "IT WAS ALREADY ON)",
+                              "IT CONNECTS BY ITSELF"])
+            elif ok:
                 self._rm_msg(["ATLAS IS NOW " + d['name'][:16].upper(),
                               "1. TURN THE EARPIECE OFF", "2. TURN THE FOB ON",
                               "IT CONNECTS BY ITSELF", "(PAIR OTHER BT DEVICES AGAIN)"])
@@ -1316,7 +1405,7 @@ class SettingsScreen(BaseScreen):
         ph = self.rm.get('phase')
         if ph == 'busy':
             return
-        if ph in ('msg', 'pick', 'confirm'):
+        if ph in ('msg', 'pick', 'confirm', 'ask', 'saved', 'name'):
             self._rm_menu()
             return
         self._back_to_group()
@@ -1338,6 +1427,25 @@ class SettingsScreen(BaseScreen):
         rm = self.rm
         ph = rm.get('phase')
         self._draw_title("WARNING!" if ph == 'confirm' else "RADIO MODEM")
+        if ph == 'addr':
+            self._text_c("EARPIECE ADDRESS", 130, self.font_value, config.COLOR_BRIGHT)
+            hx = rm.get('hex', '')
+            shown = hx + (self.HEX[rm.get('cur', 0)] if len(hx) < 12 else '')
+            shown = shown.ljust(12, '_')
+            txt = ':'.join(shown[i:i + 2] for i in range(0, 12, 2))
+            surf = self._sel_font(40).render(txt, True, config.COLOR_TEXT)
+            r = surf.get_rect(center=(self.center_x, 220))
+            self.screen.blit(surf, r)
+            # the character being picked: underline it
+            if len(hx) < 12:
+                pos = len(hx) + len(hx) // 2
+                pre = self._sel_font(40).size(txt[:pos])[0]
+                w = self._sel_font(40).size(txt[pos])[0]
+                if int(self.pulse_time * 3) % 2 == 0:
+                    pygame.draw.rect(self.screen, config.COLOR_BRIGHT, (r.x + pre, r.bottom + 2, w, 3))
+            self._text_c("TURN: 0-F   PRESS: NEXT", 290, self.font_row, config.COLOR_DIM)
+            self._text_c("HOLD: DELETE", 316, self.font_row, config.COLOR_DIM)
+            return
         if ph == 'menu':
             from ..common import radio_modem
             c = radio_modem.config()
@@ -1352,7 +1460,7 @@ class SettingsScreen(BaseScreen):
                 self._text_c(st, 146, self.font_value, config.COLOR_BRIGHT)
             else:
                 self._text_c("NOT SET UP", 130, self.font_value, config.COLOR_BRIGHT)
-        if ph == 'confirm':
+        if ph in ('confirm', 'ask', 'saved', 'name'):
             for i, line in enumerate(rm.get('lines', [])):
                 self._text_c(line, 114 + i * 24, self.font_row, config.COLOR_BRIGHT)
             items = [(name, '') for _, name in rm.get('items', [])]
