@@ -31,7 +31,7 @@ except ImportError:
         return False
 
 
-VIEW_LIST, VIEW_WIFI, VIEW_WIFI_PW, VIEW_WIFI_MSG, VIEW_INFO, VIEW_PROC, VIEW_BT, VIEW_BT_MSG, VIEW_BT_DEV, VIEW_BT_ASK, VIEW_LOCK_CODE, VIEW_UPDATE = range(12)
+VIEW_LIST, VIEW_WIFI, VIEW_WIFI_PW, VIEW_WIFI_MSG, VIEW_INFO, VIEW_PROC, VIEW_BT, VIEW_BT_MSG, VIEW_BT_DEV, VIEW_BT_ASK, VIEW_LOCK_CODE, VIEW_UPDATE, VIEW_RADIO = range(13)
 
 
 class SettingsScreen(BaseScreen):
@@ -109,11 +109,17 @@ class SettingsScreen(BaseScreen):
             ('mf_dropout', 'SIGNAL DROPOUT', 'cycle', ['on', 'off']),
         ]),
         # Bluetooth radio + device pairing (BT DEVICE shown only when ON), Jase 2026-11-29
+        # Order (Jase, 2026-12-06): BLUETOOTH, CASSETTE MEMORY, KEYBOARD,
+        # RADIO MODEM, GENERAL (GENERAL = the old BT DEVICE list, everything)
         '_g_bt': ('BLUETOOTH', [
             ('bluetooth', 'BLUETOOTH', 'cycle', ['off', 'on']),
-            ('_bt', 'BT DEVICE', 'action', None),
+            # cassette players (QFX RETRO-1980 ...): audio devices only
+            ('_cas', 'CASSETTE MEMORY', 'action', None),
             # pair a Bluetooth keyboard (mice refused), Jase 2026-12-05
             ('_kb', 'KEYBOARD', 'action', None),
+            # walkie-talkie fob as the radio link (common/radio_modem.py)
+            ('_radio', 'RADIO MODEM', 'action', None),
+            ('_bt', 'GENERAL', 'action', None),
         ]),
         # Lock screen (CODE / LOCK AFTER shown only when ON), Jase 2026-11-30
         '_g_security': ('SECURITY', [
@@ -151,7 +157,7 @@ class SettingsScreen(BaseScreen):
         if str(self.settings.get('rx_adv_proc', 'on')).lower() != 'on':
             hide.update(('rx_sharpness', 'rx_color', 'rx_timing'))
         if str(self.settings.get('bluetooth', 'off')).lower() != 'on':
-            hide.update(('_bt', '_kb'))
+            hide.update(('_bt', '_kb', '_cas', '_radio'))
         if str(self.settings.get('lock_screen', 'off')).lower() != 'on':
             hide.update(('_lock_code', 'lock_after'))
         if str(self.settings.get('malfunction', 'off')).lower() != 'on':
@@ -260,6 +266,8 @@ class SettingsScreen(BaseScreen):
         self.bt_busy = False
         self.bt_msg = ''
         self.kb_mode = False         # BT list opened from KEYBOARD: keyboards only
+        self.cas_mode = False        # BT list opened from CASSETTE MEMORY: players only
+        self.rm = {}                 # RADIO MODEM view state (see _rm_*)
         self._last_bt = 0.0
         self.shared_state = None     # set by the state manager (mesh radio busy check)
         self.upd = {}                # UPDATE view state (see _upd_*)
@@ -440,12 +448,43 @@ class SettingsScreen(BaseScreen):
         are refused), BT DEVICE shows everything as before."""
         if self.kb_mode:
             return [d for d in self.bt_devices if d.get('kind') in ('keyboard', 'pointer')]
+        if self.cas_mode:
+            # players: not keyboards / mice, not the radio modem fob, not
+            # headset-type devices (the radio modem's earpiece)
+            return [d for d in self.bt_devices
+                    if d.get('kind') not in ('keyboard', 'pointer')
+                    and not self._is_radio_dev(d)]
         return self.bt_devices
+
+    @staticmethod
+    def _is_radio_dev(d):
+        try:
+            from ..common import radio_modem
+            c = radio_modem.config() or {}
+            return (d.get('mac') in (radio_modem._state.get('fob'), c.get('ear_mac'))
+                    or d.get('name', '').upper().startswith(('YHD_BTA', 'KST_')))
+        except Exception:
+            return False
+
+    def _bt_title(self):
+        if self.kb_mode:
+            return "KEYBOARD"
+        if self.cas_mode:
+            return "CASSETTE MEMORY"
+        return "BLUETOOTH"
 
     def _kb_connected_label(self):
         for d in self.bt_devices:
             if d['connected'] and d.get('kind') == 'keyboard':
                 return d['name'][:14].upper()
+        return 'NONE'
+
+    def _cas_connected_label(self):
+        for d in self.bt_devices:
+            if (d['connected'] and d.get('kind') not in ('keyboard', 'pointer')
+                    and not self._is_radio_dev(d)):
+                tag = self._bt_tag(d)
+                return (d['name'][:10] + (' ' + tag if tag else '')).upper()
         return 'NONE'
 
     def _bt_connected_label(self):
@@ -485,6 +524,8 @@ class SettingsScreen(BaseScreen):
             self.bt_dev_sel = (self.bt_dev_sel + direction) % len(self._bt_actions())
         elif self.view == VIEW_BT_ASK:
             self.bt_ask_sel = (self.bt_ask_sel + direction) % len(self.ASK_ITEMS)
+        elif self.view == VIEW_RADIO and self.rm.get('items'):
+            self.rm['sel'] = (self.rm['sel'] + direction) % len(self.rm['items'])
         elif self.view == VIEW_UPDATE and self.upd.get('items'):
             self.upd['sel'] = (self.upd['sel'] + direction) % len(self.upd['items'])
 
@@ -558,6 +599,9 @@ class SettingsScreen(BaseScreen):
         if self.view == VIEW_UPDATE:
             self._upd_select()
             return
+        if self.view == VIEW_RADIO:
+            self._rm_select()
+            return
 
         if self.view == VIEW_PROC:
             gdefs = self._group_defs()
@@ -604,9 +648,13 @@ class SettingsScreen(BaseScreen):
                 if not any(d.get('kind') == 'keyboard' for d in self.bt_devices):
                     self._bt_scan()
                 return
-            if key == '_bt':
+            if key == '_radio':
+                self._rm_open()
+                return
+            if key in ('_bt', '_cas'):
                 from ..common import bt_audio
                 self.kb_mode = False
+                self.cas_mode = key == '_cas'
                 self.view = VIEW_BT
                 self.bt_sel = 0
                 bt_audio.set_discoverable(True)   # so the player can find Atlas too
@@ -794,6 +842,9 @@ class SettingsScreen(BaseScreen):
             self.crt.update_settings(self.settings)
 
     def handle_back(self):
+        if self.view == VIEW_RADIO:
+            self._rm_back()
+            return
         if self.view == VIEW_UPDATE:
             self._upd_back()
             return
@@ -816,6 +867,7 @@ class SettingsScreen(BaseScreen):
             if not self.kb_mode:
                 bt_audio.set_discoverable(False)
             self.kb_mode = False
+            self.cas_mode = False
             self._back_to_group()
             return
         if self.view == VIEW_BT_MSG:
@@ -867,6 +919,8 @@ class SettingsScreen(BaseScreen):
         self.pulse_time += dt
         if self.view == VIEW_UPDATE:
             self._upd_update()
+        if self.view == VIEW_RADIO:
+            self._rm_update()
         if self.view == VIEW_LOCK_CODE and self.lock_pad.update() == 'done':
             self.settings['lock_code'] = self.lock_pad.entered
             self.dirty = True
@@ -914,6 +968,10 @@ class SettingsScreen(BaseScreen):
             return self._bt_connected_label()
         if key == '_kb':
             return self._kb_connected_label()
+        if key == '_cas':
+            return self._cas_connected_label()
+        if key == '_radio':
+            return self._rm_label()
         if stype == 'group':
             return '>'
         if key == '_lock_code':
@@ -1045,7 +1103,7 @@ class SettingsScreen(BaseScreen):
             self.screen.set_clip(None)
             self._footer("SELECT: JOIN  |  L = LOCKED  |  BACK")
         elif self.view == VIEW_BT:
-            self._draw_title("KEYBOARD" if self.kb_mode else "BLUETOOTH")
+            self._draw_title(self._bt_title())
             if self.kb_mode:
                 conn = self._kb_connected_label()
                 idle = "NO KEYBOARD CONNECTED"
@@ -1071,7 +1129,7 @@ class SettingsScreen(BaseScreen):
             self.screen.set_clip(None)
         elif self.view == VIEW_BT_DEV:
             d = self.bt_dev or {}
-            self._draw_title("KEYBOARD" if self.kb_mode else "BLUETOOTH")
+            self._draw_title(self._bt_title())
             self._text_c(d.get('label', '')[:22].upper(), 118, self.font_value, config.COLOR_BRIGHT)
             note = self._bt_role_note(d)
             if note:
@@ -1089,7 +1147,7 @@ class SettingsScreen(BaseScreen):
             self._draw_rolodex(items, float(self.bt_ask_sel), self.bt_ask_sel)
             self.screen.set_clip(None)
         elif self.view == VIEW_BT_MSG:
-            self._draw_title("KEYBOARD" if self.kb_mode else "BLUETOOTH")
+            self._draw_title(self._bt_title())
             col = config.COLOR_HIGHLIGHT if self.bt_busy else config.COLOR_BRIGHT
             lines = self.bt_msg.split('\n')
             for i, line in enumerate(lines):
@@ -1126,6 +1184,8 @@ class SettingsScreen(BaseScreen):
                 self._footer("SELECT OR BACK: CONTINUE")
         elif self.view == VIEW_UPDATE:
             self._upd_render()
+        elif self.view == VIEW_RADIO:
+            self._rm_render()
         elif self.view == VIEW_INFO:
             self._draw_title("DEVICE INFO")
             rows = [("DEVICE NAME", self.net.get('host') or '?'),
@@ -1143,6 +1203,157 @@ class SettingsScreen(BaseScreen):
             self._footer("BACK: SETTINGS")
 
         self.apply_crt_and_mask()
+
+    # ─── RADIO MODEM (common/radio_modem.py), Jase 2026-12-06 ───────────────
+    # One view with phases: 'menu' (status + choices), 'busy' (one line while
+    # something runs), 'msg' (lines; SELECT returns to the menu / goes on),
+    # 'pick' (earpieces found by the scan).
+
+    def _rm_label(self):
+        try:
+            from ..common import radio_modem
+            if not radio_modem.configured():
+                return 'NOT SET UP'
+            return 'ON' if radio_modem.connected_cached() else 'FOB OFF'
+        except Exception:
+            return ''
+
+    def _rm_open(self):
+        self.view = VIEW_RADIO
+        self._rm_menu()
+
+    def _rm_menu(self):
+        from ..common import radio_modem
+        if radio_modem.configured():
+            items = []
+            if radio_modem.connected():
+                items.append(('test', 'TEST BEEP'))
+            items += [('setup', 'SET UP NEW FOB'), ('remove', 'REMOVE')]
+        else:
+            items = [('setup', 'SET UP')]
+        self.rm = {'phase': 'menu', 'items': items, 'sel': 0, 'lines': [], 'next': None,
+                   'conn': radio_modem.connected()}
+
+    def _rm_msg(self, lines, nxt=None):
+        self.rm.update(phase='msg', lines=list(lines), items=[], sel=0, next=nxt)
+
+    def _rm_busy(self, line, work):
+        self.rm.update(phase='busy', lines=[line], items=[], sel=0)
+        self._bg(work)
+
+    def _rm_select(self):
+        rm = self.rm
+        ph = rm.get('phase')
+        if ph == 'busy':
+            return
+        if ph == 'msg':
+            nxt = rm.get('next')
+            if nxt == 'scan':
+                self._rm_scan()
+            else:
+                self._rm_menu()
+            return
+        if not rm.get('items'):
+            return
+        act = rm['items'][rm['sel'] % len(rm['items'])][0]
+        if ph == 'pick':
+            self._rm_adopt(rm['found'][rm['sel'] % len(rm['found'])])
+        elif act == 'setup':
+            self._rm_msg(["SET UP THE RADIO MODEM", "1. TURN THE FOB OFF",
+                          "2. TURN THE EARPIECE ON", "   (IT FLASHES: PAIRING)",
+                          "3. THEN PRESS SELECT"], nxt='scan')
+        elif act == 'remove':
+            def work():
+                from ..common import radio_modem
+                radio_modem.remove()
+                self._rm_msg(["RADIO MODEM REMOVED", "ATLAS HAS ITS OWN", "BLUETOOTH ADDRESS AGAIN"])
+            self._rm_busy("REMOVING...", work)
+        elif act == 'test':
+            def work():
+                from ..common import radio_modem
+                ok, m = radio_modem.test_beep()
+                self._rm_msg([m, "LISTEN ON ANOTHER RADIO" if ok else ""])
+            self._rm_busy("TRANSMITTING TEST BEEP...", work)
+
+    def _rm_scan(self):
+        def work():
+            from ..common import bt_audio, radio_modem
+            devs = bt_audio.scan(12)
+            found = radio_modem.earpieces(devs)
+            if not found:
+                self._rm_msg(["NO EARPIECE FOUND", "IS IT ON AND FLASHING?", "SELECT: BACK"])
+                return
+            self.rm.update(phase='pick', found=found, sel=0,
+                           items=[(d['mac'], d['name'][:20].upper()) for d in found],
+                           lines=["PICK THE EARPIECE"])
+        self._rm_busy("LOOKING FOR THE EARPIECE...", work)
+
+    def _rm_adopt(self, d):
+        def work():
+            from ..common import radio_modem
+            ok = radio_modem.adopt(d['mac'], d['name'])
+            if ok:
+                self._rm_msg(["ATLAS IS NOW " + d['name'][:16].upper(),
+                              "1. TURN THE EARPIECE OFF", "2. TURN THE FOB ON",
+                              "IT CONNECTS BY ITSELF", "(PAIR OTHER BT DEVICES AGAIN)"])
+            else:
+                self._rm_msg(["COULD NOT TAKE THE", "EARPIECE'S ADDRESS", "TRY AGAIN"])
+        self._rm_busy("COPYING THE EARPIECE...", work)
+
+    def _rm_back(self):
+        ph = self.rm.get('phase')
+        if ph == 'busy':
+            return
+        if ph in ('msg', 'pick'):
+            self._rm_menu()
+            return
+        self._back_to_group()
+
+    def _rm_update(self):
+        # menu follows the fob coming and going
+        if self.rm.get('phase') == 'menu' and time.time() - self.rm.get('t', 0) > 2.0:
+            self.rm['t'] = time.time()
+            def work():
+                from ..common import radio_modem
+                c = radio_modem.connected()
+                if c != self.rm.get('conn') and self.rm.get('phase') == 'menu':
+                    sel = self.rm.get('sel', 0)
+                    self._rm_menu()
+                    self.rm['sel'] = min(sel, len(self.rm['items']) - 1)
+            self._bg(work)
+
+    def _rm_render(self):
+        self._draw_title("RADIO MODEM")
+        rm = self.rm
+        ph = rm.get('phase')
+        if ph == 'menu':
+            from ..common import radio_modem
+            c = radio_modem.config()
+            if c:
+                self._text_c(f"EARPIECE: {c.get('ear_name', '')[:16].upper()}", 118,
+                             self.font_row, config.COLOR_DIM)
+                st = "FOB CONNECTED" if rm.get('conn') else "FOB OFF: TURN IT ON"
+                if rm.get('conn') and radio_modem.transmitting():
+                    st = "TRANSMITTING"
+                elif rm.get('conn') and radio_modem.receiving():
+                    st = "RECEIVING"
+                self._text_c(st, 146, self.font_value, config.COLOR_BRIGHT)
+            else:
+                self._text_c("NOT SET UP", 130, self.font_value, config.COLOR_BRIGHT)
+        if ph in ('menu', 'pick'):
+            if ph == 'pick':
+                self._text_c(rm['lines'][0], 130, self.font_value, config.COLOR_BRIGHT)
+            items = [(name, '') for _, name in rm.get('items', [])]
+            self.screen.set_clip(pygame.Rect(0, 170, self.width, self.LIST_BOTTOM - 170))
+            self._draw_rolodex(items, float(rm.get('sel', 0)), rm.get('sel', 0))
+            self.screen.set_clip(None)
+            return
+        lines = [l for l in rm.get('lines', [])]
+        col = config.COLOR_HIGHLIGHT if ph == 'busy' else config.COLOR_BRIGHT
+        y0 = 240 - (len(lines) - 1) * 17
+        for i, line in enumerate(lines):
+            if line:
+                self._text_c(line, int(y0 + i * 34), self.font_row if len(line) > 18 else self.font_value, col)
 
     # ─── UPDATE (common/updater.py), Jase 2026-12-03 ────────────────────────
     # One view with phases: 'working' (stage + progress bar), 'ask' (lines +

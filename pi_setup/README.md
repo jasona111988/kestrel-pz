@@ -53,3 +53,8 @@ Do these on the master Pi before taking the image, so all 10 units get them:
    `rm -rf ~/.atlas_update/backup ~/.atlas_update/pending ~/.atlas_update/attempts`.
 4. Passwordless sudo for `atlasmini` must stay (`/etc/sudoers.d/011_atlasmini`): the updater uses it to
    restart `atlas.service`.
+5. RADIO MODEM (walkie-talkie fob): copy `pi_setup/bluealsa-override.conf` to
+   `/etc/systemd/system/bluealsa.service.d/override.conf`, then `sudo systemctl daemon-reload`.
+   Before imaging, delete `~/.atlas_radio_modem.json` and `~/.atlas_bt_own_addr` (each unit keeps
+   its own Pi address and sets up its own fob), and run Settings > BLUETOOTH > RADIO MODEM >
+   REMOVE first if the master had one set up. PTT button: GPIO25 (pin 22) + GND (pin 20).

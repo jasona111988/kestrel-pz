@@ -113,6 +113,13 @@ def set_enabled(on, wait=False):
                 subprocess.run(['sudo', '-n', 'rfkill', 'unblock', 'bluetooth'],
                                capture_output=True, timeout=5)
                 time.sleep(0.3)
+                # RADIO MODEM: Atlas answers to the earpiece's address (the
+                # chip forgets it at power-off), see common/radio_modem.py
+                try:
+                    from . import radio_modem
+                    radio_modem.apply_address()
+                except Exception as e:
+                    print(f"[BT] radio modem address: {e}", flush=True)
                 _ctl('power', 'on')
                 _ctl('pairable', 'on')
                 _sco_over_hci()
@@ -124,6 +131,11 @@ def set_enabled(on, wait=False):
         if on:
             reconnect()
             _start_watch()
+            try:
+                from . import radio_modem
+                radio_modem.start()
+            except Exception as e:
+                print(f"[BT] radio modem: {e}", flush=True)
         else:
             _stop_watch()
         _invalidate()
@@ -257,7 +269,7 @@ def _audio_connected():
     """Connected devices that are not keyboards / mice: a keyboard being on
     must not stop green's search for Atlas or the blue auto-connect."""
     conn = {m for m, _ in _list('Connected')}
-    return conn - _input_macs(conn)
+    return conn - _input_macs(conn) - _radio_macs()
 
 
 def keyboards_connected():
@@ -934,6 +946,10 @@ def _watch_loop():
                         _watch['pairing'] = False
             # keyboards don't count as connected for the audio side below
             conn -= _input_macs(conn)
+            # nor does the RADIO MODEM fob (common/radio_modem.py); while it is
+            # away Atlas must stay connectable so the fob can call in
+            conn -= _radio_macs()
+            _radio_keep_connectable()
             # A two-sided device "connected" with no audio link is a dead
             # half-connection (seen 2026-11-30 09:38: after a failed pairing
             # the link stayed up 2.5 min with no audio; Atlas showed ON and
@@ -1017,7 +1033,10 @@ def _watch_loop():
             # pairs + connects when it shows up.
             quiet = (AUTO_BLUE_IDLE_AFTER_BLUE_S if _watch.get('last_side') == 'blue'
                      else AUTO_BLUE_IDLE_S)
-            if time.monotonic() - _watch.get('idle_t', 0) >= quiet:
+            # not while the RADIO MODEM fob is connected: 10 s searches every
+            # ~20 s break up the radio's call audio (Jase 2026-12-06); the
+            # cassette's RX side can still be connected from CASSETTE MEMORY
+            if time.monotonic() - _watch.get('idle_t', 0) >= quiet and not _radio_macs():
                 for mac in _dual():
                     if stop.is_set() or _audio_connected():
                         break
@@ -1046,6 +1065,36 @@ def _watch_loop():
         finally:
             _lock.release()
             _invalidate()
+
+
+def _radio_macs():
+    try:
+        from . import radio_modem
+        m = radio_modem.fob()
+        return {m} if m else set()
+    except Exception:
+        return set()
+
+
+def _radio_keep_connectable():
+    """The fob calls Atlas; BlueZ sometimes turns page scan off while
+    nothing is connected (seen 2026-12-06: 'Connectable: no'), then the fob
+    can never get in. Every ~30 s while the fob is away, switch it back on."""
+    try:
+        from . import radio_modem
+        if not radio_modem.configured() or radio_modem.fob() is not None:
+            return
+    except Exception:
+        return
+    if time.monotonic() - _watch.get('conn_t', -1e9) < 30:
+        return
+    _watch['conn_t'] = time.monotonic()
+    try:
+        subprocess.run(['sudo', '-n', 'timeout', '8', 'script', '-qc',
+                        'btmgmt connectable on', '/dev/null'],
+                       capture_output=True, timeout=12)
+    except Exception:
+        pass
 
 
 def trust_new():
@@ -1077,9 +1126,12 @@ def pcms(max_age=1.0):
                                  text=True, timeout=3).stdout
         except Exception:
             out = ''
+        # Atlas as the HEADSET (hfphf / hsphs) = the RADIO MODEM fob: its
+        # audio belongs to common/radio_modem.py, not to the cassette logic
+        radio = set(re.findall(r'/dev_([0-9A-F_]{17})/(?:hfphf|hsphs)/', out))
         for path in out.split():
             m = re.match(r'/org/bluealsa/hci\d+/dev_([0-9A-F_]{17})/(\w+)/(sink|source)$', path)
-            if not m:
+            if not m or m.group(1) in radio:
                 continue
             mac = m.group(1).replace('_', ':')
             prof = m.group(2)

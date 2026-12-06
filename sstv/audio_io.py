@@ -26,6 +26,21 @@ try:  # Bluetooth audio (Settings > BLUETOOTH), see common/bt_audio.py
 except Exception:
     _bt = None
 
+try:  # RADIO MODEM: walkie-talkie fob as the radio link (common/radio_modem.py)
+    from atlas_mini.common import radio_modem as _radio
+except Exception:
+    _radio = None
+RADIO_TX_LEAD_S = 0.3   # silence after the radio is keyed, before the audio
+
+
+def radio_connected():
+    """The RADIO MODEM fob is connected: it is the default audio in and out
+    (before the cassette player and the sound card), Jase 2026-12-06."""
+    try:
+        return _radio is not None and _radio.connected()
+    except Exception:
+        return False
+
 # Bluetooth A2DP needs a moment to start streaming; silence in front of a
 # transmission keeps the start (SSTV VIS header) from being cut off
 BT_TX_LEAD_S = 0.8
@@ -121,6 +136,8 @@ def bt_active():
     """A Bluetooth audio device is connected (any direction). Jase
     2026-11-30: while Bluetooth is active and connected, ignore the sound
     card completely, for RX and TX."""
+    if radio_connected():
+        return True
     if _bt is None:
         return False
     try:
@@ -220,6 +237,20 @@ class AudioInput:
         """Try to open an input; sets self._stream/self.source (None = none)."""
         self._stream = None
         self.source = None
+        if radio_connected():
+            # the radio modem's receive audio (squelch closed = silence)
+            st = _radio.open_stream()
+            if st is not None:
+                self._stream = st
+                self.hw_rate, self.channels, self.decimate = st.rate, 1, None
+                self.source = 'RADIO'
+                print(f"[AudioInput] Listening to the radio modem at {st.rate}Hz")
+                self._bp = bandpass_taps(self.hw_rate)
+                self._bp_tail = np.zeros(len(self._bp) - 1)
+                self._lp = _lowpass_taps(self.hw_rate, min(3800.0, self.hw_rate * 0.47), 255)
+                self._lp_tail = np.zeros(len(self._lp) - 1)
+                self._resample_offset = 0.0
+                return True
         bt_dev = None
         if _bt is not None:
             try:
@@ -381,12 +412,16 @@ class AudioInput:
                 if len(samples):
                     peak = max(peak, int(np.max(np.abs(samples.astype(np.int32)))))
                 now = time.time()
-                if self.source != 'BT' and _bt is not None and now - getattr(self, '_bt_check', 0) >= 2:
+                if self.source != 'RADIO' and now - getattr(self, '_bt_check', 0) >= 2:
                     # Bluetooth takes over from the sound card as soon as a
                     # device that sends audio is connected (and settled), even
-                    # if RX was already running on the card (Jase 2026-11-30)
+                    # if RX was already running on the card (Jase 2026-11-30);
+                    # the radio modem takes over from both (Jase 2026-12-06)
                     self._bt_check = now
-                    if bt_active():
+                    if radio_connected():
+                        print(f"[AudioInput] Radio modem connected, leaving {self.source}", flush=True)
+                        break
+                    if self.source != 'BT' and _bt is not None and bt_active():
                         # Bluetooth connected: drop the sound card right
                         # away; the reopen takes Bluetooth once it has
                         # settled, or waits (never the card) meanwhile
@@ -513,8 +548,8 @@ class AudioInput:
     def stop(self):
         self.running = False
         st = self._stream
-        if isinstance(st, ArecordStream):
-            st.stop_stream()      # unblocks a read waiting for (Bluetooth) audio
+        if isinstance(st, ArecordStream) or type(st).__name__ == 'RadioStream':
+            st.stop_stream()      # unblocks a read waiting for (Bluetooth / radio) audio
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=1.0)
         self._thread = None
@@ -648,9 +683,50 @@ class AudioOutput:
         else:
             threading.Thread(target=run, daemon=True).start()
 
+    def _play_radio(self, samples, blocking, on_start=None):
+        """Transmit through the radio modem fob: PTT on (the fob opens the
+        call audio), a little silence, the audio at the link's rate, PTT off."""
+        import subprocess
+        self.playing = True
+
+        def run():
+            try:
+                with _radio.ptt() as keyed:
+                    if not keyed or not self.playing:
+                        print("[AudioOutput] radio modem did not key up", flush=True)
+                        return
+                    rate = _radio.link_rate()
+                    proc = subprocess.Popen(
+                        ['aplay', '-q', '-D', _radio.device(), '-f', 'S16_LE', '-r', str(rate),
+                         '-c', '1', '-t', 'raw'], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                    self._proc = proc
+                    print(f"[AudioOutput] Transmitting via radio modem at {rate}Hz", flush=True)
+                    lead = np.zeros(int(RADIO_TX_LEAD_S * self.sample_rate), dtype=np.int16)
+                    full = np.concatenate((lead, np.asarray(samples, dtype=np.int16)))
+                    if on_start:
+                        on_start(RADIO_TX_LEAD_S)
+                    for data in _upsample_chunks(full, self.sample_rate, rate, 1):
+                        if not self.playing:
+                            break
+                        proc.stdin.write(data)
+                    proc.stdin.close()
+                    proc.wait()
+            except Exception as e:
+                print(f"[AudioOutput] radio modem TX error: {e}", flush=True)
+            finally:
+                self.playing = False
+        if blocking:
+            run()
+        else:
+            threading.Thread(target=run, daemon=True).start()
+
     def play(self, samples, blocking=True, on_start=None):
         """on_start(delay_s): called just before the sound starts (a FAST SCAN
         clip's sound keeps its pictures in step with it)."""
+        if radio_connected():
+            # radio modem: key the radio, play, un-key (Jase 2026-12-06)
+            self._play_radio(samples, blocking, on_start)
+            return
         bt_dev = None
         if _bt is not None:
             try:
