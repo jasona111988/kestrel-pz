@@ -1232,12 +1232,14 @@ class SettingsScreen(BaseScreen):
             # warning) brings SET UP back (Jase, 2026-12-06)
             items = []
             if radio_modem.connected():
-                items.append(('test', 'TEST BEEP'))
+                items += [('test', 'TEST BEEP'), ('disc', 'DISCONNECT')]
+            elif radio_modem.fob_mac():
+                items.append(('conn', 'CONNECT'))
             items.append(('forget', 'FORGET'))
         else:
             items = [('setup', 'SET UP')]
         self.rm = {'phase': 'menu', 'items': items, 'sel': 0, 'lines': [], 'next': None,
-                   'conn': radio_modem.connected()}
+                   'conn': radio_modem.connected(), 'blocked': radio_modem.blocked()}
 
     def _rm_msg(self, lines, nxt=None):
         self.rm.update(phase='msg', lines=list(lines), items=[], sel=0, next=nxt)
@@ -1295,6 +1297,18 @@ class SettingsScreen(BaseScreen):
             self.rm.update(phase='ask', sel=0, items=[('fob', 'FOB ONLY'), ('both', 'BOTH AVAILABLE')],
                            lines=["DO YOU HAVE THE ORIGINAL", "EARPIECE, OR ONLY THE",
                                   "WALKIE TALKIE FOB?"])
+        elif act == 'disc':
+            def work():
+                from ..common import radio_modem
+                ok, m = radio_modem.disconnect_fob()
+                self._rm_msg([m, "CONNECT BRINGS IT BACK" if ok else ""])
+            self._rm_busy("DISCONNECTING...", work)
+        elif act == 'conn':
+            def work():
+                from ..common import radio_modem
+                ok, m = radio_modem.connect_fob()
+                self._rm_msg([m])
+            self._rm_busy("CONNECTING TO THE FOB...", work)
         elif act == 'test':
             def work():
                 from ..common import radio_modem
@@ -1452,7 +1466,8 @@ class SettingsScreen(BaseScreen):
             if c:
                 self._text_c(f"{c.get('ear_name', '')[:16].upper()}  {c.get('ear_mac', '')}", 118,
                              self.font_row, config.COLOR_DIM)
-                st = "FOB CONNECTED" if rm.get('conn') else "FOB OFF: TURN IT ON"
+                st = "FOB CONNECTED" if rm.get('conn') else (
+                    "FOB DISCONNECTED" if rm.get('blocked') else "FOB OFF: TURN IT ON")
                 if rm.get('conn') and radio_modem.transmitting():
                     st = "TRANSMITTING"
                 elif rm.get('conn') and radio_modem.receiving():

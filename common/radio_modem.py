@@ -307,7 +307,58 @@ def fob(max_age=1.0):
     macs = [m for m in _hf_macs() if _is_fob_dev(m)] if configured() else []
     _state['fob'] = macs[0] if macs else None
     _state['fob_t'] = time.monotonic()
+    if _state['fob']:
+        c = config()
+        if c is not None and c.get('fob_mac') != _state['fob']:
+            c['fob_mac'] = _state['fob']           # for CONNECT / DISCONNECT
+            _save(c)
     return _state['fob']
+
+
+def fob_mac():
+    """The fob's address once it has connected (also while disconnected)."""
+    c = config() or {}
+    return c.get('fob_mac')
+
+
+def disconnect_fob():
+    """DISCONNECT (Jase 2026-12-06): drop the fob and keep it out (blocked)
+    until CONNECT; the fob keeps calling Atlas otherwise."""
+    mac = fob(max_age=0) or fob_mac()
+    if not mac:
+        return False, "FOB NOT KNOWN YET"
+    subprocess.run(['bluetoothctl', 'disconnect', mac], capture_output=True, timeout=15)
+    subprocess.run(['bluetoothctl', 'block', mac], capture_output=True, timeout=10)
+    _state['fob'] = None
+    _state['fob_t'] = time.monotonic()
+    return True, "FOB DISCONNECTED"
+
+
+def blocked():
+    mac = fob_mac()
+    if not mac:
+        return False
+    try:
+        return 'Blocked: yes' in subprocess.run(['bluetoothctl', 'info', mac], capture_output=True,
+                                                text=True, timeout=5).stdout
+    except Exception:
+        return False
+
+
+def connect_fob(wait_s=25):
+    """CONNECT: let the fob in again and call it (it must be on)."""
+    mac = fob_mac()
+    if not mac:
+        return False, "FOB NOT KNOWN YET"
+    subprocess.run(['bluetoothctl', 'unblock', mac], capture_output=True, timeout=10)
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < wait_s:
+        if fob(max_age=0):
+            return True, "FOB CONNECTED"
+        subprocess.run(['bluetoothctl', '--timeout', '6', 'connect', mac], capture_output=True,
+                       timeout=12)
+        time.sleep(2)
+    return False, "FOB DID NOT ANSWER - IS IT ON?"
 
 
 def connected():
