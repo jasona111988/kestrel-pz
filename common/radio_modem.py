@@ -48,7 +48,13 @@ def print(*a, **k):
     builtins.print(time.strftime('%H:%M:%S'), '[RADIO]', *a, **k)
 
 
+# Kept OUTSIDE the program folder, so software updates and rollbacks never
+# touch it, plus a copy on the boot partition: if the home copy is ever lost
+# the boot copy brings it back (Jase 2026-12-06: protect the address). Write
+# the earpiece address on a label too: after a full re-flash, RADIO MODEM can
+# be set up again from the earpiece (or that address) and the fob re-pairs.
 CONF = os.path.expanduser('~/.atlas_radio_modem.json')
+BOOT_COPY = '/boot/firmware/atlas_radio_modem.json'
 OWN_ADDR_FILE = os.path.expanduser('~/.atlas_bt_own_addr')   # the Pi's real address
 PTT_PIN = 25            # BCM; physical pin 22, other leg to GND (pin 20)
 CARD_MATCH = 'USB'      # sound card for the speaker / mic (same as SSTV)
@@ -78,24 +84,50 @@ def _die_with_parent():
 
 # ─── settings file ────────────────────────────────────────────────────────────
 
-def config():
+def _read(path):
     try:
-        with open(CONF) as f:
+        with open(path) as f:
             c = json.load(f)
         return c if c.get('ear_mac') else None
     except Exception:
         return None
 
 
+def config():
+    c = _read(CONF)
+    if c is None and not os.path.exists(CONF + '.removed'):
+        b = _read(BOOT_COPY)
+        if b is not None:            # home copy lost: restore from the boot partition
+            try:
+                _save(b, boot=False)
+                print("radio modem setting restored from the boot partition", flush=True)
+            except Exception:
+                pass
+            return b
+    return c
+
+
 def configured():
     return config() is not None
 
 
-def _save(c):
+def _save(c, boot=True):
     tmp = CONF + '.tmp'
     with open(tmp, 'w') as f:
         json.dump(c, f)
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(tmp, CONF)
+    try:
+        os.remove(CONF + '.removed')
+    except FileNotFoundError:
+        pass
+    if boot:
+        try:
+            subprocess.run(['sudo', '-n', 'sh', '-c', f'cat > {BOOT_COPY} && sync'],
+                           input=json.dumps(c).encode(), capture_output=True, timeout=10)
+        except Exception as e:
+            print(f"boot copy failed: {e}", flush=True)
 
 
 # ─── Atlas's own Bluetooth address ────────────────────────────────────────────
@@ -169,6 +201,11 @@ def remove():
     try:
         os.remove(CONF)
     except FileNotFoundError:
+        pass
+    open(CONF + '.removed', 'w').close()      # don't restore it from the boot copy
+    try:
+        subprocess.run(['sudo', '-n', 'rm', '-f', BOOT_COPY], capture_output=True, timeout=10)
+    except Exception:
         pass
     _state['fob'] = None
     return _set_addr(own, 'atlasmini') if own else True

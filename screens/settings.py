@@ -1225,10 +1225,12 @@ class SettingsScreen(BaseScreen):
     def _rm_menu(self):
         from ..common import radio_modem
         if radio_modem.configured():
+            # set up stays hidden while a fob is set up; only FORGET (with a
+            # warning) brings SET UP back (Jase, 2026-12-06)
             items = []
             if radio_modem.connected():
                 items.append(('test', 'TEST BEEP'))
-            items += [('setup', 'SET UP NEW FOB'), ('remove', 'REMOVE')]
+            items.append(('forget', 'FORGET'))
         else:
             items = [('setup', 'SET UP')]
         self.rm = {'phase': 'menu', 'items': items, 'sel': 0, 'lines': [], 'next': None,
@@ -1258,22 +1260,32 @@ class SettingsScreen(BaseScreen):
         act = rm['items'][rm['sel'] % len(rm['items'])][0]
         if ph == 'pick':
             self._rm_adopt(rm['found'][rm['sel'] % len(rm['found'])])
+        elif ph == 'confirm':
+            if act == 'yes':
+                self._rm_select_remove()
+            else:
+                self._rm_menu()
+        elif act == 'forget':
+            self.rm.update(phase='confirm', sel=0, items=[('no', 'NO'), ('yes', 'YES, FORGET')],
+                           lines=["THIS PROPRIETARY FOB CANNOT", "BE RECONNECTED WITHOUT ITS",
+                                  "ORIGINAL EARPIECE IF YOU", "FORGET THIS DEVICE.", "ARE YOU SURE?"])
         elif act == 'setup':
             self._rm_msg(["SET UP THE RADIO MODEM", "1. TURN THE FOB OFF",
                           "2. TURN THE EARPIECE ON", "   (IT FLASHES: PAIRING)",
                           "3. THEN PRESS SELECT"], nxt='scan')
-        elif act == 'remove':
-            def work():
-                from ..common import radio_modem
-                radio_modem.remove()
-                self._rm_msg(["RADIO MODEM REMOVED", "ATLAS HAS ITS OWN", "BLUETOOTH ADDRESS AGAIN"])
-            self._rm_busy("REMOVING...", work)
         elif act == 'test':
             def work():
                 from ..common import radio_modem
                 ok, m = radio_modem.test_beep()
                 self._rm_msg([m, "LISTEN ON ANOTHER RADIO" if ok else ""])
             self._rm_busy("TRANSMITTING TEST BEEP...", work)
+
+    def _rm_select_remove(self):
+        def work():
+            from ..common import radio_modem
+            radio_modem.remove()
+            self._rm_msg(["RADIO MODEM FORGOTTEN", "ATLAS HAS ITS OWN", "BLUETOOTH ADDRESS AGAIN"])
+        self._rm_busy("FORGETTING...", work)
 
     def _rm_scan(self):
         def work():
@@ -1304,7 +1316,7 @@ class SettingsScreen(BaseScreen):
         ph = self.rm.get('phase')
         if ph == 'busy':
             return
-        if ph in ('msg', 'pick'):
+        if ph in ('msg', 'pick', 'confirm'):
             self._rm_menu()
             return
         self._back_to_group()
@@ -1323,14 +1335,14 @@ class SettingsScreen(BaseScreen):
             self._bg(work)
 
     def _rm_render(self):
-        self._draw_title("RADIO MODEM")
         rm = self.rm
         ph = rm.get('phase')
+        self._draw_title("WARNING!" if ph == 'confirm' else "RADIO MODEM")
         if ph == 'menu':
             from ..common import radio_modem
             c = radio_modem.config()
             if c:
-                self._text_c(f"EARPIECE: {c.get('ear_name', '')[:16].upper()}", 118,
+                self._text_c(f"{c.get('ear_name', '')[:16].upper()}  {c.get('ear_mac', '')}", 118,
                              self.font_row, config.COLOR_DIM)
                 st = "FOB CONNECTED" if rm.get('conn') else "FOB OFF: TURN IT ON"
                 if rm.get('conn') and radio_modem.transmitting():
@@ -1340,6 +1352,14 @@ class SettingsScreen(BaseScreen):
                 self._text_c(st, 146, self.font_value, config.COLOR_BRIGHT)
             else:
                 self._text_c("NOT SET UP", 130, self.font_value, config.COLOR_BRIGHT)
+        if ph == 'confirm':
+            for i, line in enumerate(rm.get('lines', [])):
+                self._text_c(line, 114 + i * 24, self.font_row, config.COLOR_BRIGHT)
+            items = [(name, '') for _, name in rm.get('items', [])]
+            self.screen.set_clip(pygame.Rect(0, 230, self.width, self.LIST_BOTTOM - 230))
+            self._draw_rolodex(items, float(rm.get('sel', 0)), rm.get('sel', 0))
+            self.screen.set_clip(None)
+            return
         if ph in ('menu', 'pick'):
             if ph == 'pick':
                 self._text_c(rm['lines'][0], 130, self.font_value, config.COLOR_BRIGHT)
