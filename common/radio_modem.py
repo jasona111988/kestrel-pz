@@ -562,6 +562,7 @@ class _Monitor:
         self.last = 0.0
         self.gain = 4.0
         self.peak = 0
+        self.dump = None
 
     def _louder(self, data):
         try:
@@ -603,6 +604,14 @@ class _Monitor:
                 self.proc = None
                 return
         try:
+            if self.dump is None:
+                # the last reception, raw, for checking levels (/tmp, ~16 kB/s)
+                try:
+                    self.dump = open('/tmp/radio_last_rx.raw', 'wb')
+                except Exception:
+                    self.dump = False
+            if self.dump:
+                self.dump.write(data)
             self.proc.stdin.write(self._louder(data))
             self.proc.stdin.flush()
         except Exception:
@@ -617,6 +626,12 @@ class _Monitor:
         if p is not None:
             print(f"speaker off (radio peak {self.peak}, gain x{self.gain:.1f})", flush=True)
             self.peak = 0
+            if self.dump:
+                try:
+                    self.dump.close()
+                except Exception:
+                    pass
+            self.dump = None
             try:
                 p.stdin.close()
             except Exception:
