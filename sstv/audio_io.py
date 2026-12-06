@@ -665,6 +665,24 @@ class AudioOutput:
         print(f"[AudioOutput] Playing via Bluetooth {dev}")
         self.playing = True
 
+        last = [time.monotonic()]
+        if 'PROFILE=sco' in dev:
+            # a phone's call audio only flows while the phone has its audio
+            # link open (in a call); otherwise aplay never takes the sound.
+            # Give up after a few seconds instead of hanging the transmission.
+            def watchdog():
+                while proc.poll() is None and self.playing:
+                    time.sleep(0.5)
+                    if time.monotonic() - last[0] > 5.0:
+                        print("[AudioOutput] phone call audio not open (start a call "
+                              "on the phone first); stopping", flush=True)
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
+                        return
+            threading.Thread(target=watchdog, daemon=True).start()
+
         def run():
             try:
                 if on_start:
@@ -673,6 +691,7 @@ class AudioOutput:
                     if not self.playing:
                         break
                     proc.stdin.write(data)
+                    last[0] = time.monotonic()
                 proc.stdin.close()
                 proc.wait()
             except Exception:

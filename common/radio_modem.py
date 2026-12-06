@@ -193,11 +193,33 @@ def _hf_macs():
     return macs
 
 
+_cls = {}
+
+
+def _is_fob_dev(mac):
+    """A phone also gets Atlas-as-headset links (GENERAL, Jase 2026-12-06):
+    the fob says it is an audio device (class 0x24xxxx, 'YHD_BTA...'),
+    a phone says phone (major class 0x02)."""
+    if mac not in _cls:
+        try:
+            info = subprocess.run(['bluetoothctl', 'info', mac], capture_output=True,
+                                  text=True, timeout=4).stdout
+        except Exception:
+            return False
+        m = re.search(r'Class:\s*0x([0-9a-fA-F]+)', info)
+        major = (int(m.group(1), 16) >> 8) & 0x1f if m else None
+        name = (re.search(r'Name:\s*(.*)', info) or [None, ''])[1]
+        if major is None and not name:
+            return False             # not known yet: ask again next time
+        _cls[mac] = major == 0x04 or name.upper().startswith('YHD_BTA')
+    return _cls[mac]
+
+
 def fob(max_age=1.0):
     """MAC of the connected fob, or None (only while the modem is set up)."""
     if time.monotonic() - _state['fob_t'] < max_age:
         return _state['fob']
-    macs = _hf_macs() if configured() else []
+    macs = [m for m in _hf_macs() if _is_fob_dev(m)] if configured() else []
     _state['fob'] = macs[0] if macs else None
     _state['fob_t'] = time.monotonic()
     return _state['fob']

@@ -1128,7 +1128,9 @@ def pcms(max_age=1.0):
             out = ''
         # Atlas as the HEADSET (hfphf / hsphs) = the RADIO MODEM fob: its
         # audio belongs to common/radio_modem.py, not to the cassette logic
-        radio = set(re.findall(r'/dev_([0-9A-F_]{17})/(?:hfphf|hsphs)/', out))
+        # (a phone connected in GENERAL uses the same kind of link but is
+        # not the fob: it stays here, A2DP from it + call audio both ways)
+        radio = {m.replace(':', '_') for m in _radio_macs()}
         for path in out.split():
             m = re.match(r'/org/bluealsa/hci\d+/dev_([0-9A-F_]{17})/(\w+)/(sink|source)$', path)
             if not m or m.group(1) in radio:
