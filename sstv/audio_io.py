@@ -724,10 +724,11 @@ class AudioOutput:
                     full = np.concatenate((lead, np.asarray(samples, dtype=np.int16)))
                     if on_start:
                         on_start(RADIO_TX_LEAD_S)
+                    pilot = _radio.Pilot(rate)    # HOLD LINE tone under everything sent
                     for data in _upsample_chunks(full, self.sample_rate, rate, 1):
                         if not self.playing:
                             break
-                        proc.stdin.write(data)
+                        proc.stdin.write(pilot.add(data))
                     proc.stdin.close()
                     proc.wait()
             except Exception as e:

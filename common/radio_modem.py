@@ -72,6 +72,15 @@ MON_HANG_S = 1.0        # speaker closes this long after the audio stops
 # MON_MAX_GAIN x, coming down fast on loud bits and up slowly; a soft limiter
 # keeps it from crackling. Only the speaker; SSTV / Teletype get the raw audio.
 MON_TARGET = 24000
+# HOLD LINE pilot (Jase 2026-12-06): the receiving fob closes its link to its
+# Atlas after ~1 s of quiet (VOX), clipping words. While Atlas transmits it
+# adds a steady tone nobody hears on a walkie (100 Hz at -40 dBFS was silent
+# on a plain walkie, 50 Hz too) from the moment the radio keys until PTT is
+# let go; the receiving Atlas filters it out of its speaker.
+PILOT_ON = True
+PILOT_HZ = 100.0
+PILOT_DB = -40.0
+MON_HIGHPASS_HZ = 250.0  # speaker: removes the pilot (walkies pass ~300-3000 Hz anyway)
 MON_MAX_GAIN = 12.0
 KEY_SETTLE_S = 0.5      # after the fob says the call is up, before audio
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -564,14 +573,38 @@ class _Monitor:
         self.peak = 0
         self.dump = None
 
+    def _highpass(self, x):
+        """2nd-order high-pass (RBJ biquad) at MON_HIGHPASS_HZ, state kept
+        across chunks: takes the HOLD LINE pilot out of the speaker."""
+        import math
+        if getattr(self, '_hp', None) is None:
+            w = 2 * math.pi * MON_HIGHPASS_HZ / 8000.0
+            al = math.sin(w) / (2 * 0.707)
+            c = math.cos(w)
+            a0 = 1 + al
+            self._hp = ((1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0,
+                        -2 * c / a0, (1 - al) / a0)
+            self._hz = [0.0, 0.0, 0.0, 0.0]
+        b0, b1, b2, a1, a2 = self._hp
+        x1, x2, y1, y2 = self._hz
+        y = [0.0] * len(x)
+        for i, v in enumerate(x.tolist()):
+            o = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2, x1, y2, y1 = x1, v, y1, o
+            y[i] = o
+        self._hz = [x1, x2, y1, y2]
+        import numpy as np
+        return np.array(y)
+
     def _louder(self, data):
         try:
             import numpy as np
         except Exception:
             return data
-        x = np.frombuffer(data, dtype=np.int16).astype(np.float32)
+        x = np.frombuffer(data[:len(data) // 2 * 2], dtype=np.int16).astype(np.float64)
         if not len(x):
-            return data
+            return b''
+        x = self._highpass(x)
         pk = float(np.max(np.abs(x)))
         self.peak = max(self.peak, int(pk))
         if pk > 300:                       # speech, not just hiss: aim the gain
@@ -709,10 +742,33 @@ def receiving():
 
 # ─── PTT button: walkie-talkie with the sound card mic ───────────────────────
 
+class Pilot:
+    """The HOLD LINE tone, phase-continuous across chunks."""
+
+    def __init__(self, rate):
+        self.rate = rate
+        self.n = 0
+        self.amp = 10 ** (PILOT_DB / 20.0) * 32767.0 if PILOT_ON else 0.0
+
+    def chunk(self, frames):
+        import numpy as np
+        t = (np.arange(frames) + self.n) / float(self.rate)
+        self.n += frames
+        return self.amp * np.sin(2 * np.pi * PILOT_HZ * t)
+
+    def add(self, data):
+        """Mix the pilot into S16 mono bytes."""
+        import numpy as np
+        x = np.frombuffer(data[:len(data) // 2 * 2], dtype=np.int16).astype(np.float64)
+        y = np.clip(x + self.chunk(len(x)), -32768, 32767)
+        return y.astype(np.int16).tobytes()
+
+
 def _walkie_tx():
+    """PTT button held: radio keyed, sound card mic + pilot into the fob."""
     card = _card()
     mac = fob(max_age=0)
-    if card is None or mac is None:
+    if mac is None:
         return
     rate = link_rate(mac)
     with _tx_lock:
@@ -720,18 +776,47 @@ def _walkie_tx():
             unkey()
             return
         _state['walkie'] = True
-        cmd = (f"arecord -q -D plughw:{card},0 -f S16_LE -r {rate} -c 1 -t raw | "
-               f"aplay -q -D {device(mac)} -f S16_LE -r {rate} -c 1 -t raw")
-        p = subprocess.Popen(['sh', '-c', cmd], start_new_session=True,
-                             stderr=subprocess.DEVNULL)
+        out = mic = None
         try:
+            out = subprocess.Popen(['aplay', '-q', '-D', device(mac), '-f', 'S16_LE', '-r', str(rate),
+                                    '-c', '1', '-t', 'raw'], stdin=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, preexec_fn=_die_with_parent)
+            if card is not None:
+                mic = subprocess.Popen(['arecord', '-q', '-D', f'plughw:{card},0', '-f', 'S16_LE',
+                                        '-r', str(rate), '-c', '1', '-t', 'raw'],
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                       bufsize=0, preexec_fn=_die_with_parent)
+            pilot = Pilot(rate)
+            frames = rate // 50                        # 20 ms pieces
+            out.stdin.write(pilot.add(bytes(frames * 2 * 5)))   # pilot at once (100 ms)
+            t_next = time.monotonic()
             while _ptt_down():
-                time.sleep(0.03)
+                data = b''
+                if mic is not None and mic.poll() is None:
+                    r, _, _ = select.select([mic.stdout], [], [], 0.05)
+                    if r:
+                        data = os.read(mic.stdout.fileno(), frames * 2 * 4)
+                if not data:
+                    # no mic (or not yet): pilot alone, at the real pace
+                    if time.monotonic() < t_next:
+                        time.sleep(0.005)
+                        continue
+                    data = bytes(frames * 2)
+                    t_next = time.monotonic() + frames / float(rate)
+                out.stdin.write(pilot.add(data))
+                out.stdin.flush()
+        except Exception as e:
+            print(f"walkie TX: {e}", flush=True)
         finally:
-            try:
-                os.killpg(p.pid, 15)
-            except Exception:
-                pass
+            for p in (mic, out):
+                if p is not None:
+                    try:
+                        if p is out:
+                            p.stdin.close()
+                        p.kill()
+                        p.wait(timeout=1)
+                    except Exception:
+                        pass
             _state['walkie'] = False
             unkey()
 
@@ -817,7 +902,7 @@ def test_beep(seconds=2.0, freq=1000.0):
             return False, "FOB DID NOT KEY UP"
         try:
             subprocess.run(['aplay', '-q', '-D', device(mac), '-f', 'S16_LE', '-r', str(rate),
-                            '-c', '1', '-t', 'raw'], input=bytes(int(rate * 0.3) * 2) + tone,
+                            '-c', '1', '-t', 'raw'], input=Pilot(rate).add(bytes(int(rate * 0.3) * 2) + tone),
                            timeout=seconds + 10)
         except Exception as e:
             return False, f"BEEP FAILED: {e}"[:30]
