@@ -2213,6 +2213,8 @@ class SSTVApp:
             frames = [got[int(np.argmin(np.abs(ts - k / float(sp.fps))))][1] for k in range(sp.n_frames)]
             self.tx_clip = Clip(frames, self._fs_color_mode(), fps=sp.fps, sound=sound)
             self.view = 'tx'
+            if not self.menu_hidden:
+                self.focus_index = FOCUS_BTN_START + BTN_TX   # cursor on TX (Jase, 2026-12-06)
             print(f"[CLIP] recorded {sp}: {len(got)} camera frames -> {len(frames)}"
                   f"{', sound %.1f s' % (len(sound) / float(fsx.FS)) if sound is not None else ''}")
 
@@ -2246,8 +2248,10 @@ class SSTVApp:
         if hidden:
             self.menu_hidden = True         # HDE'd: stay on the picture (SELECT = retake)
         self._cam_rgb = rgb                 # colour original, for COLOR / B/W
-        self.cam_review = True              # SELECT on it again = retake (Jase, 2026-12-02)
-        self.focus_index = FOCUS_CANVAS
+        self.cam_review = True              # SELECT on the picture = retake (Jase, 2026-12-02)
+        # cursor goes to TX; going back to the picture to retake is the
+        # user's choice (Jase, 2026-12-06). HDE'd: stays on the picture.
+        self.focus_index = FOCUS_CANVAS if self.menu_hidden else FOCUS_BTN_START + BTN_TX
         print(f"[CAMERA] still {rgb.shape[1]}x{rgb.shape[0]}{' B/W' if self.cam_bw else ''}")
 
     def _bw_label(self):
