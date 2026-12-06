@@ -30,7 +30,8 @@ try:  # RADIO MODEM: walkie-talkie fob as the radio link (common/radio_modem.py)
     from atlas_mini.common import radio_modem as _radio
 except Exception:
     _radio = None
-RADIO_TX_LEAD_S = 0.3   # silence after the radio is keyed, before the audio
+RADIO_TX_LEAD_S = 1.0   # pilot-only lead after keying: the RECEIVING fob opens its link
+                        # before the SSTV VIS header starts (Jase 2026-12-06; was 0.3 s)
 
 
 def radio_connected():
