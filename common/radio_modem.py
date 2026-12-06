@@ -570,8 +570,11 @@ class _Monitor:
                 p.stdin.close()
             except Exception:
                 pass
+            # SIGKILL: aplay ignored SIGTERM, kept the sound card and every
+            # later speaker-on failed = no radio audio (2026-12-06 13:39)
             try:
-                p.terminate()
+                p.kill()
+                p.wait(timeout=1)
             except Exception:
                 pass
 
