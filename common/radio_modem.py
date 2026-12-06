@@ -67,6 +67,12 @@ CARD_MATCH = 'USB'      # sound card for the speaker / mic (same as SSTV)
 MONITOR = True          # radio receive audio on the sound card speaker
 RX_IDLE_S = 0.25        # no call audio this long = squelch closed (apps get silence)
 MON_HANG_S = 1.0        # speaker closes this long after the audio stops
+# Speaker loudness (Jase 2026-12-06: radio voice too quiet with the card at
+# 100%): automatic gain brings speech up to MON_TARGET peak, at most
+# MON_MAX_GAIN x, coming down fast on loud bits and up slowly; a soft limiter
+# keeps it from crackling. Only the speaker; SSTV / Teletype get the raw audio.
+MON_TARGET = 24000
+MON_MAX_GAIN = 12.0
 KEY_SETTLE_S = 0.5      # after the fob says the call is up, before audio
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -503,6 +509,28 @@ class _Monitor:
     def __init__(self):
         self.proc = None
         self.last = 0.0
+        self.gain = 4.0
+        self.peak = 0
+
+    def _louder(self, data):
+        try:
+            import numpy as np
+        except Exception:
+            return data
+        x = np.frombuffer(data, dtype=np.int16).astype(np.float32)
+        if not len(x):
+            return data
+        pk = float(np.max(np.abs(x)))
+        self.peak = max(self.peak, int(pk))
+        if pk > 300:                       # speech, not just hiss: aim the gain
+            want = min(MON_MAX_GAIN, MON_TARGET / pk)
+            if want < self.gain:
+                self.gain = want                       # loud: drop at once
+            else:
+                self.gain += (want - self.gain) * 0.05  # quiet: rise slowly
+        y = x * self.gain
+        y = np.tanh(y / 32767.0 * 1.2) * (32767.0 / np.tanh(1.2))    # soft limiter
+        return y.astype(np.int16).tobytes()
 
     def write(self, data, rate):
         if not MONITOR or _state['keyed']:
@@ -518,11 +546,13 @@ class _Monitor:
                     ['aplay', '-q', '-D', f'plughw:{card},0', '-f', 'S16_LE', '-r', str(rate),
                      '-c', '1', '-t', 'raw', '--buffer-time=300000'],
                     stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, preexec_fn=_die_with_parent)
-            except Exception:
+                print(f"speaker on (card {card})", flush=True)
+            except Exception as e:
+                print(f"speaker failed: {e}", flush=True)
                 self.proc = None
                 return
         try:
-            self.proc.stdin.write(data)
+            self.proc.stdin.write(self._louder(data))
             self.proc.stdin.flush()
         except Exception:
             self.close()
@@ -534,6 +564,8 @@ class _Monitor:
     def close(self):
         p, self.proc = self.proc, None
         if p is not None:
+            print(f"speaker off (radio peak {self.peak}, gain x{self.gain:.1f})", flush=True)
+            self.peak = 0
             try:
                 p.stdin.close()
             except Exception:
