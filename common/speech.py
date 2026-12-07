@@ -42,8 +42,10 @@ import numpy as np
 RATE = 16000
 MAX_S = 10.0             # auto-stop
 MESSAGE_S = 1.6          # NO SPEECH / NO MIC shown this long
-START_MIN_MB = 120       # don't start the helper with less MemAvailable than this
-FLOOR_MB = 60            # kill the helper the moment MemAvailable drops under this
+START_MIN_MB = 60        # don't start the helper with less MemAvailable than this
+                         # (zram swap takes the slack: in Teletype + RX it starts at
+                         # ~80 MB and bottoms out ~50 MB without thrashing, 2026-12-07)
+FLOOR_MB = 30            # emergency: kill the helper under this (never reached in tests)
 IDLE_S = 60.0            # unload the helper this long after its last use
 DECODE_TIMEOUT_S = 40.0  # a clip not back by then counts as failed (helper killed)
 _HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'speech_helper.py')
@@ -131,8 +133,10 @@ class _Helper:
             proc = subprocess.Popen(
                 [sys.executable, '-u', _HELPER, '--floor', str(FLOOR_MB)],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                text=True, bufsize=1, cwd=os.path.expanduser('~'),
-                preexec_fn=_die_with_parent if os.name == 'posix' else None)
+                text=True, bufsize=1, cwd=os.path.expanduser('~'))
+            # no PDEATHSIG here: it fires when the THREAD that started the
+            # child ends (this one, at once). The helper leaves by itself
+            # when Atlas goes: its stdin closes.
         except Exception as e:
             with self.lock:
                 self.starting = False

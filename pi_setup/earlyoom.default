@@ -1,6 +1,6 @@
 # /etc/default/earlyoom for Atlas (2026-12-07, after the speech-to-text freeze).
-# Last-resort safety net: when MemAvailable drops under 10% (~41 MB) earlyoom
+# Last-resort safety net: when MemAvailable drops under 6% (~25 MB) earlyoom
 # kills the speech helper ("atlas_speech") first, never Atlas itself (python3)
-# and never system services (root). Atlas's own guards act earlier (60 MB).
+# and never system services (root). Atlas's own guards act earlier (30 MB).
 # -s 100: ignore swap (zram swap never "runs out" before the Pi thrashes).
-EARLYOOM_ARGS="-m 10 -s 100 -r 0 --ignore-root-user --prefer ^atlas_speech$ --avoid ^(python3|python)$"
+EARLYOOM_ARGS="-m 6 -s 100 -r 0 --ignore-root-user --prefer ^atlas_speech$ --avoid ^(python3|python)$"

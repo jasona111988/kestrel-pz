@@ -141,6 +141,9 @@ class TeletypeApp:
         # loads in its own process only when MIC / TALK is pressed and is
         # unloaded after use (common/speech.py, 2026-12-07)
         self._speech_resume = False
+        self._speech_pause_req = False
+        self._speech_resume_req = False
+        self._speech_paused = threading.Event()
         self.talk = None              # DRFT > TALK box, made on first use
         try:
             from atlas_mini.common import speech as _speech
@@ -453,16 +456,38 @@ class TeletypeApp:
         self._open_ring()            # EDIT: the T9 ring with the draft
 
     def _speech_before(self):
-        """MIC pressed: RX listening holds the sound card, pause it."""
-        self._speech_resume = self.listening and self.audio_in.running
-        if self._speech_resume:
-            self.audio_in.stop()
+        """MIC / TALK pressed (speech thread): RX holds the sound card and
+        its decoder process holds memory the recognizer needs, so the main
+        loop pauses RX and closes the decoder (_speech_pause_step); this
+        waits (max 3 s) until that is done."""
+        self._speech_paused.clear()
+        self._speech_pause_req = True
+        self._speech_paused.wait(3.0)
 
     def _speech_after(self):
-        """Recording over: listen again if RX was on."""
-        if self._speech_resume and self.listening and not self.sending:
-            self.audio_in.start()
-        self._speech_resume = False
+        """Speech finished (decoded / failed / cancelled): RX comes back."""
+        self._speech_resume_req = True
+
+    def _speech_pause_step(self):
+        """Main loop, every frame: do the pause / resume asked for above."""
+        if self._speech_pause_req:
+            self._speech_pause_req = False
+            self._speech_resume = self.listening and self.audio_in.running
+            if self._speech_resume:
+                self.audio_in.stop()
+            if self.decoder is not None:
+                d, self.decoder = self.decoder, None
+                try:
+                    d.close()          # frees its memory while speech runs
+                except Exception:
+                    pass
+            self._speech_paused.set()
+        if self._speech_resume_req:
+            self._speech_resume_req = False
+            if self._speech_resume and self.listening and not self.sending:
+                self._make_decoder()
+                self.audio_in.start()
+            self._speech_resume = False
 
     def _ring_done(self, text):
         self.ring_open = False
@@ -1354,7 +1379,8 @@ class TeletypeApp:
         while self.running:
             self.pulse += 1.0 / C.FPS
             self._handle_events()
-            if self.listening and self.audio_in.running:
+            self._speech_pause_step()
+            if self.listening and self.audio_in.running and self.decoder is not None:
                 self._process_audio()
             else:
                 self.audio_level *= 0.95

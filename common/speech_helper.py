@@ -152,12 +152,13 @@ def load():
 
 
 def transcribe(rec, samples):
-    """samples: float32 numpy array at 16 kHz, -1..1."""
-    import numpy as np
+    """samples: float sequence at 16 kHz, -1..1 (no numpy in the serving
+    path: it would cost ~13 MB of the Pi's memory)."""
+    from array import array
     s = rec.create_stream()
-    s.accept_waveform(RATE, np.zeros(int(LEAD_S * RATE), dtype=np.float32))
+    s.accept_waveform(RATE, array('f', bytes(4 * int(LEAD_S * RATE))))
     s.accept_waveform(RATE, samples)
-    s.accept_waveform(RATE, np.zeros(int(TAIL_S * RATE), dtype=np.float32))
+    s.accept_waveform(RATE, array('f', bytes(4 * int(TAIL_S * RATE))))
     s.input_finished()
     while rec.is_ready(s):
         rec.decode_stream(s)
@@ -224,7 +225,7 @@ def serve(floor_mb=None):
     _be_expendable()
     if floor_mb:
         _guard(floor_mb)
-    import numpy as np
+    from array import array
     t0 = time.time()
     try:
         rec = load()
@@ -243,9 +244,9 @@ def serve(floor_mb=None):
             continue
         try:
             with open(path, 'rb') as f:
-                pcm = np.frombuffer(f.read(), dtype=np.int16)
+                pcm = array('h', f.read())
             t1 = time.time()
-            text = transcribe(rec, pcm.astype(np.float32) / 32768.0)
+            text = transcribe(rec, array('f', [v / 32768.0 for v in pcm]))
             _say({'id': rid, 'text': text,
                   'audio_s': round(len(pcm) / RATE, 2), 'decode_s': round(time.time() - t1, 2)})
         except Exception as e:
