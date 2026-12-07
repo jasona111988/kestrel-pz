@@ -102,7 +102,11 @@ def main(screen=None, shared_state=None):
                 _quit_app = True
                 running = False
             elif event.type == pygame.KEYDOWN:
-                if hasattr(input_handler, 'process_keyboard_event'):
+                if getattr(event, 'dial', False):
+                    # rotary phone dial: any number = HOLD (the knob has no
+                    # third gesture: click = select, held = back)
+                    input_handler.hold_pressed = True
+                elif hasattr(input_handler, 'process_keyboard_event'):
                     input_handler.process_keyboard_event(event)
 
         if not running:
