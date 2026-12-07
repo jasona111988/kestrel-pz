@@ -558,6 +558,14 @@ class LoRaTerminal:
         try:
             with open(config.LORA_CONFIG_FILE, 'r') as f:
                 saved = json.load(f)
+            # The background mesh already read these from the radio itself:
+            # the radio is the truth, a saved copy must not hide it (CFG
+            # showed the old name instead of the V4's, Jase 2026-12-07)
+            if self._mesh_reused and not getattr(self.mesh, 'stub_mode', False):
+                for k in ('hop_limit', 'tx_power', 'modem_preset', 'device_role',
+                          'region', 'channel_mode', 'channel_name',
+                          'device_long_name', 'device_short_name'):
+                    saved.pop(k, None)
             if 'hop_limit' in saved:
                 self.mesh.hop_limit = saved['hop_limit']
             if 'tx_power' in saved:
