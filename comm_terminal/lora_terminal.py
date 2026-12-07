@@ -56,14 +56,15 @@ from .ui.conv_menu import ConvMenu, ConvMenuItem
 from .lora import (
     MeshtasticInterface, MeshMessage,
     DELIVERY_PENDING, DELIVERY_SENT, DELIVERY_DELIVERED, DELIVERY_FAILED,
-    CHANNEL_PUBLIC, CHANNEL_PRIVATE
+    CHANNEL_PUBLIC, CHANNEL_PRIVATE,
+    room_conv_id, room_code_from_conv,
 )
 
 from .lora.constants import (
     MODE_MAIN, MODE_MESH, MODE_MESH_ACTION, MODE_MESH_SEARCH,
     MODE_MESH_ADD_ID, MODE_NODE_ID,
     MODE_CFG, MODE_CFG_EDIT, MODE_PSK, MODE_T9,
-    MODE_CONV_BROWSE, MODE_CONV_ACTION, MODE_MSG_INFO,
+    MODE_CONV_BROWSE, MODE_CONV_ACTION, MODE_MSG_INFO, MODE_ROOMS,
     BTN_KEY, BTN_MESH, BTN_CONV, BTN_CFG,
     BTN_CONV_MENU, BTN_AREA_CHAT,
     NUM_SELECTIONS_BASE, NUM_SELECTIONS_CONV,
@@ -75,7 +76,7 @@ from .lora.constants import (
 )
 from .lora.screens import (
     ContactPanel, NodeIdScreen,
-    ConfigScreen, PskScreen,
+    ConfigScreen, PskScreen, RoomsScreen,
 )
 from .lora.screens.t9_keyboard import T9Keyboard
 from .lora.screens import t9_ring as _t9_ring
@@ -214,6 +215,7 @@ class LoRaTerminal:
         self.node_id_screen = NodeIdScreen(self)
         self.cfg_screen = ConfigScreen(self)
         self.psk_screen = PskScreen(self)
+        self.rooms_screen = RoomsScreen(self)
         # Message entry screen (attribute name kept from the T9 days)
         self.t9_keyboard = _make_text_entry(self)
         self.t9_ring = self.t9_keyboard if isinstance(self.t9_keyboard, T9Ring) else None
@@ -273,6 +275,7 @@ class LoRaTerminal:
             MODE_CFG: self.cfg_screen,
             MODE_CFG_EDIT: self.cfg_screen,
             MODE_PSK: self.psk_screen,
+            MODE_ROOMS: self.rooms_screen,
         }
 
         ring = self.t9_ring if (self.screen_mode == MODE_T9
@@ -436,6 +439,8 @@ class LoRaTerminal:
             log.error(f"Error loading chat history: {e}")
 
     def _get_conversation_id(self, msg, direction):
+        if msg and msg.is_broadcast and getattr(msg, 'room', None):
+            return room_conv_id(msg.room)
         if msg and msg.is_broadcast:
             return CONV_BROADCAST
         if direction == 'tx':
@@ -631,6 +636,9 @@ class LoRaTerminal:
             return ""
         if self.active_chat == CONV_BROADCAST:
             return "BROADCAST"
+        room = room_code_from_conv(self.active_chat)
+        if room:
+            return f"ROOM {room}"
         with self.mesh._lock:
             node = self.mesh.nodes.get(self.active_chat)
         if node:
@@ -642,6 +650,9 @@ class LoRaTerminal:
             return ""
         if self.active_chat == CONV_BROADCAST:
             return "ALL"
+        room = room_code_from_conv(self.active_chat)
+        if room:
+            return room
         with self.mesh._lock:
             node = self.mesh.nodes.get(self.active_chat)
         if node:
@@ -661,8 +672,11 @@ class LoRaTerminal:
             self.chat_area.invalidate_cache()
             return
         self.unread[conv_id] = 0
+        room = room_code_from_conv(conv_id)
         if conv_id == CONV_BROADCAST:
             self.mesh.set_destination(None)
+        elif room:
+            self.mesh.set_room(room)
         else:
             self.mesh.set_destination(conv_id)
         self.chat_area.label = self.get_active_chat_label()
@@ -695,7 +709,7 @@ class LoRaTerminal:
     def get_active_conversations(self):
         convs = []
         for conv_id, messages in self.conversations.items():
-            if conv_id != CONV_BROADCAST:
+            if conv_id != CONV_BROADCAST and not room_code_from_conv(conv_id):
                 if not messages:
                     latest_ts = datetime(2000, 1, 1)
                 else:
@@ -718,6 +732,14 @@ class LoRaTerminal:
         items = []
         has_unread_bc = self.get_unread_count(CONV_BROADCAST) > 0
         items.append(ConvMenuItem("BROAD", 'broadcast', has_unread=has_unread_bc))
+
+        # Chat rooms right after BROAD (Jase, 2026-12-07)
+        for code in self.mesh.room_codes():
+            rid = room_conv_id(code)
+            item = ConvMenuItem("#" + code, 'conversation', node_id=rid,
+                                has_unread=self.get_unread_count(rid) > 0)
+            item.is_room = True
+            items.append(item)
 
         for conv_id in self.get_active_conversations():
             with self.mesh._lock:
@@ -773,7 +795,9 @@ class LoRaTerminal:
         if getattr(self.mesh, 'stub_mode', False):
             self.menu.set_info(2, "DEMO")
         elif self.mesh.connected:
-            if self.mesh.channel_mode == CHANNEL_PRIVATE:
+            if room_code_from_conv(self.active_chat):
+                self.menu.set_info(2, "ROOM")
+            elif self.mesh.channel_mode == CHANNEL_PRIVATE:
                 self.menu.set_info(2, "PRI")
             else:
                 self.menu.set_info(2, "PUB")
@@ -801,6 +825,7 @@ class LoRaTerminal:
             MODE_CFG_EDIT: "DEVICE CONFIG",
             MODE_CFG: "RADIO CONFIG",
             MODE_PSK: "CHANNEL KEY",
+            MODE_ROOMS: "CHAT ROOMS",
             MODE_T9: "KEYBOARD",
             MODE_CONV_BROWSE: "CONVERSATIONS",
             MODE_CONV_ACTION: "CONVERSATIONS",
@@ -920,6 +945,8 @@ class LoRaTerminal:
 
         if getattr(self, '_conv_action_is_broadcast', False):
             actions = ["CHAT", "DELETE", "CANCEL"]
+        elif getattr(item, 'is_room', False):
+            actions = ["CHAT", "DEL CHAT"]   # leave a room in CFG > ROOMS
         else:
             is_pinned = self.is_conv_pinned(item.node_id) if item.node_id else False
             pin_label = "UNPIN" if is_pinned else "PIN"
@@ -1010,7 +1037,10 @@ class LoRaTerminal:
                 lines.append(("HOPS", str(entry.hops), config.COLOR_TEXT))
 
             # Destination
-            if entry.is_broadcast:
+            room = room_code_from_conv(self.active_chat)
+            if entry.is_broadcast and room:
+                lines.append(("TO", f"ROOM {room}", config.COLOR_TEXT))
+            elif entry.is_broadcast:
                 lines.append(("TO", "BROADCAST", config.COLOR_DIM))
             elif entry.to_id:
                 dest_name = entry.to_id
@@ -1042,7 +1072,10 @@ class LoRaTerminal:
                 lines.append(("HOPS", str(entry.hops), config.COLOR_TEXT))
 
             # Type
-            if entry.is_broadcast:
+            room = room_code_from_conv(self.active_chat)
+            if entry.is_broadcast and room:
+                lines.append(("TYPE", f"ROOM {room}", config.COLOR_TEXT))
+            elif entry.is_broadcast:
                 lines.append(("TYPE", "BROADCAST", config.COLOR_DIM))
             else:
                 lines.append(("TYPE", "DIRECT", config.COLOR_TEXT))
@@ -1173,6 +1206,7 @@ class LoRaTerminal:
             MODE_CFG: self.cfg_screen,
             MODE_CFG_EDIT: self.cfg_screen,
             MODE_PSK: self.psk_screen,
+            MODE_ROOMS: self.rooms_screen,
             MODE_T9: self.t9_keyboard,
         }
 
@@ -1319,6 +1353,10 @@ class LoRaTerminal:
     def _handle_conv_action(self, event):
         is_bcast = getattr(self, '_conv_action_is_broadcast', False)
         num_actions = 3 if is_bcast else CONV_ACT_BACK   # BACK removed
+        _items = self.conv_menu.items
+        _sel = self.conv_menu.selected_index
+        if not is_bcast and _sel < len(_items) and getattr(_items[_sel], 'is_room', False):
+            num_actions = 2   # room: CHAT / DEL CHAT
 
         if event.key == pygame.K_UP:
             self.conv_action_cursor = (self.conv_action_cursor - 1) % num_actions
@@ -1401,6 +1439,9 @@ class LoRaTerminal:
         is_broadcast = (self.mesh.dest_node_id is None)
         display_text = f"TX> {text}"
         conv_id = self.active_chat
+        room = room_code_from_conv(conv_id)
+        if room and self.mesh.room_index(room) is None:
+            return   # room was left
 
         pending_entry = MessageEntry(
             display_text, datetime.now(),
@@ -1423,6 +1464,7 @@ class LoRaTerminal:
             is_broadcast=is_broadcast,
             delivery=DELIVERY_PENDING,
             direction='tx',
+            room=room,
         )
         self._save_message('tx', display_text, tx_msg)
 
@@ -1447,7 +1489,7 @@ class LoRaTerminal:
                 self.send_result_text = "NO ACK"
             elif result == DELIVERY_SENT:
                 pending_entry.delivery = DELIVERY_SENT
-                self.send_result_text = "BROADCAST SENT"
+                self.send_result_text = "ROOM SENT" if room else "BROADCAST SENT"
             else:
                 pending_entry.delivery = DELIVERY_SENT
                 self.send_result_text = "SENT"

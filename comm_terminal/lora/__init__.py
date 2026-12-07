@@ -102,6 +102,47 @@ CHANNEL_PRIVATE = 'PRIVATE'
 # Any other PSK (16 or 32 bytes) = private/custom.
 DEFAULT_PSK = b'\x01'
 
+# ---- Atlas chat rooms (Jase, 2026-12-07) ----
+# A room is a Meshtastic SECONDARY channel whose name and key both come
+# from a 4-digit code, so every Atlas that dials the same code lands in
+# the same room. The key is derived with an Atlas-only salt: phones and
+# other radios can't join without Atlas's derivation. The primary channel
+# (PUBLIC / PRIVATE passphrase) is left alone.
+ROOM_CODE_LEN = 4
+ROOM_NAME_PREFIX = 'ATL'          # channel name on the radio: ATL1234
+ROOM_SALT = b'ATLAS_ROOM_v1'
+ROOM_CONV_PREFIX = '^room:'       # conversation id: ^room:1234
+ROOM_MAX = 7                      # channels 1..7 (0 is the primary)
+
+
+def room_key(code):
+    """32-byte AES key for a room code (same on every Atlas)."""
+    return hashlib.pbkdf2_hmac('sha256', code.encode('ascii'), ROOM_SALT,
+                               100000, dklen=32)
+
+
+def room_channel_name(code):
+    return f"{ROOM_NAME_PREFIX}{code}"
+
+
+def room_code_from_name(name):
+    """'ATL1234' -> '1234', anything else -> None."""
+    if (name and name.startswith(ROOM_NAME_PREFIX)
+            and len(name) == len(ROOM_NAME_PREFIX) + ROOM_CODE_LEN
+            and name[len(ROOM_NAME_PREFIX):].isdigit()):
+        return name[len(ROOM_NAME_PREFIX):]
+    return None
+
+
+def room_conv_id(code):
+    return f"{ROOM_CONV_PREFIX}{code}"
+
+
+def room_code_from_conv(conv_id):
+    if conv_id and conv_id.startswith(ROOM_CONV_PREFIX):
+        return conv_id[len(ROOM_CONV_PREFIX):]
+    return None
+
 # How often (seconds) to re-sync node database from device.
 # The Meshtastic device hears position/telemetry packets continuously and
 # updates its internal node DB, but the Python pubsub 'node.updated' event
@@ -167,7 +208,7 @@ class MeshMessage:
     def __init__(self, text, from_id="", from_name="", to_id="",
                  timestamp=None, is_broadcast=False,
                  delivery=DELIVERY_PENDING, hops=None, snr=None,
-                 direction='tx'):
+                 direction='tx', room=None):
         self.text = text
         self.from_id = from_id
         self.from_name = from_name or from_id
@@ -178,6 +219,7 @@ class MeshMessage:
         self.hops = hops            # Hop count from ACK or packet
         self.snr = snr              # SNR for received messages
         self.direction = direction  # 'tx' or 'rx'
+        self.room = room            # chat room code ('1234') or None
 
     def get_timestamp_str(self):
         return self.timestamp.strftime("%H:%M:%S")
@@ -258,6 +300,11 @@ class MeshtasticInterface:
         self.channel_mode = CHANNEL_PUBLIC    # PUBLIC or PRIVATE
         self.channel_name = ""               # Channel name (empty = default)
 
+        # Chat rooms: channel index (1..7) -> 4-digit code
+        self.rooms = {}
+        self.dest_room = None    # room code being talked in, or None
+        self.room_busy = False   # a join/leave is being written
+
         # ACK tracking for pending sends
         self._pending_ack_id = None
         self._ack_event = threading.Event()
@@ -325,6 +372,7 @@ class MeshtasticInterface:
                 self._sync_nodes_from_device()
                 self._read_device_config()
                 self._read_channel_config()
+                self._read_rooms()
                 self._apply_display_settings()
 
                 self.connected = True
@@ -465,6 +513,24 @@ class MeshtasticInterface:
 
         except Exception as e:
             log.error(f"Error reading channel config: {e}")
+
+    def _read_rooms(self):
+        """Rebuild self.rooms from the radio's secondary channels."""
+        if not self.interface:
+            return
+        try:
+            node = self.interface.getNode('^local')
+            rooms = {}
+            for ch in (node.channels or []):
+                if ch.index == 0 or ch.role != 2:   # 2 = SECONDARY
+                    continue
+                code = room_code_from_name(ch.settings.name)
+                if code:
+                    rooms[ch.index] = code
+            self.rooms = rooms
+            log.info(f"Rooms on radio: {sorted(rooms.values())}")
+        except Exception as e:
+            log.error(f"Error reading rooms: {e}")
 
     def _is_default_psk(self, psk):
         """Check if PSK is the default (publicly known) key"""
@@ -693,6 +759,10 @@ class MeshtasticInterface:
                 else:
                     rx_hops = None
 
+                # Room broadcast? (channel index > 0 that holds a room)
+                ch_index = packet.get('channel', 0) or 0
+                room = self.rooms.get(ch_index) if is_broadcast else None
+
                 msg = MeshMessage(
                     text=text,
                     from_id=from_id,
@@ -702,6 +772,7 @@ class MeshtasticInterface:
                     direction='rx',
                     snr=rx_snr,
                     hops=rx_hops,
+                    room=room,
                 )
 
                 with self._lock:
@@ -803,6 +874,12 @@ class MeshtasticInterface:
 
         target = dest_id or self.dest_node_id
         is_broadcast = target is None
+        room = self.dest_room if is_broadcast else None
+        ch_index = self.room_index(room) if room else 0
+        if room and ch_index is None:
+            log.error(f"TX to room {room}: not joined")
+            self.last_send_result = DELIVERY_FAILED
+            return False
 
         self.is_sending = True
         self.last_send_result = None
@@ -810,13 +887,13 @@ class MeshtasticInterface:
         def _send():
             try:
                 if self.stub_mode:
-                    self._send_stub(text, target, is_broadcast)
+                    self._send_stub(text, target, is_broadcast, room)
                     return
 
                 if is_broadcast:
-                    self.interface.sendText(text)
+                    self.interface.sendText(text, channelIndex=ch_index or 0)
                     delivery = DELIVERY_SENT
-                    log.info(f"TX broadcast: {text}")
+                    log.info(f"TX broadcast (ch {ch_index}): {text}")
                 else:
                     target_num = _id_to_node_num(target)
                     if target_num is None:
@@ -858,6 +935,7 @@ class MeshtasticInterface:
                     delivery=delivery,
                     direction='tx',
                     hops=self._ack_hops if not is_broadcast else None,
+                    room=room,
                 )
                 with self._lock:
                     self.tx_messages.insert(0, msg)
@@ -875,7 +953,7 @@ class MeshtasticInterface:
         thread.start()
         return True
 
-    def _send_stub(self, text, target, is_broadcast):
+    def _send_stub(self, text, target, is_broadcast, room=None):
         """Stub send with simulated ACK"""
         import random
         time.sleep(0.3)
@@ -903,6 +981,7 @@ class MeshtasticInterface:
             delivery=delivery,
             direction='tx',
             hops=hops,
+            room=room,
         )
         with self._lock:
             self.tx_messages.insert(0, msg)
@@ -944,6 +1023,7 @@ class MeshtasticInterface:
     def set_destination(self, node_id):
         """Set DM destination. None = broadcast."""
         self.dest_node_id = node_id
+        self.dest_room = None
         with self._lock:
             if node_id and node_id in self.nodes:
                 self.dest_name = self.nodes[node_id].short_name
@@ -1026,6 +1106,7 @@ class MeshtasticInterface:
 
             # Fresh nodeDB sync — this is the whole point
             self._sync_nodes_from_device()
+            self._read_rooms()
 
             self.connected = True
             self._last_resync = time.monotonic()
@@ -1294,3 +1375,88 @@ class MeshtasticInterface:
         except Exception as e:
             log.error(f"Error setting public channel: {e}")
             return False
+
+    # =========================================================================
+    # CHAT ROOMS (Jase, 2026-12-07)
+    # =========================================================================
+    def room_index(self, code):
+        """Channel index holding room `code`, or None."""
+        for idx, c in self.rooms.items():
+            if c == code:
+                return idx
+        return None
+
+    def room_codes(self):
+        """Joined room codes in channel order."""
+        return [self.rooms[i] for i in sorted(self.rooms)]
+
+    def set_room(self, code):
+        """Talk in room `code` (broadcasts go out on its channel)."""
+        self.dest_node_id = None
+        self.dest_room = code
+        self.dest_name = code
+
+    def join_room(self, code):
+        """Add room `code` to a free channel. Returns 'ok', 'already',
+        'full', 'bad' or 'error'. Blocking (key derivation + radio write):
+        call from a thread."""
+        if not (isinstance(code, str) and len(code) == ROOM_CODE_LEN
+                and code.isdigit()):
+            return 'bad'
+        if self.room_index(code) is not None:
+            return 'already'
+        if len(self.rooms) >= ROOM_MAX:
+            return 'full'
+        self.room_busy = True
+        try:
+            key = room_key(code)
+            if self.stub_mode or not self.interface:
+                free = [i for i in range(1, ROOM_MAX + 1) if i not in self.rooms]
+                self.rooms[free[0]] = code
+                log.info(f"Stub: joined room {code} on ch {free[0]}")
+                return 'ok'
+            node = self.interface.getNode('^local')
+            ch = node.getDisabledChannel()
+            if ch is None:
+                return 'full'
+            ch.settings.CopyFrom(type(ch.settings)())
+            ch.settings.name = room_channel_name(code)
+            ch.settings.psk = key
+            ch.role = 2   # SECONDARY
+            node.writeChannel(ch.index)
+            self.rooms[ch.index] = code
+            log.info(f"Joined room {code} on channel {ch.index}")
+            return 'ok'
+        except Exception as e:
+            log.error(f"Error joining room {code}: {e}")
+            self.last_error = str(e)
+            return 'error'
+        finally:
+            self.room_busy = False
+
+    def leave_room(self, code):
+        """Remove room `code` from the radio. Returns True on success.
+        Blocking: call from a thread."""
+        idx = self.room_index(code)
+        if idx is None:
+            return True
+        self.room_busy = True
+        try:
+            if self.stub_mode or not self.interface:
+                self.rooms.pop(idx, None)
+            else:
+                node = self.interface.getNode('^local')
+                # deleteChannel keeps the secondary channels contiguous
+                # (later rooms move down one index), so re-read the map
+                node.deleteChannel(idx)
+                self._read_rooms()
+            if self.dest_room == code:
+                self.dest_room = None
+            log.info(f"Left room {code}")
+            return True
+        except Exception as e:
+            log.error(f"Error leaving room {code}: {e}")
+            self.last_error = str(e)
+            return False
+        finally:
+            self.room_busy = False

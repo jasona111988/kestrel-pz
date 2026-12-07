@@ -7,10 +7,12 @@ from .mesh import ContactPanel
 from .node_id import NodeIdScreen
 from .cfg import ConfigScreen
 from .psk import PskScreen
+from .rooms import RoomsScreen
 
 __all__ = [
     'ContactPanel',
     'NodeIdScreen',
     'ConfigScreen',
     'PskScreen',
+    'RoomsScreen',
 ]
