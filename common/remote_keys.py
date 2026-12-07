@@ -69,6 +69,30 @@ def _install_shot_hook():
     pygame.display.flip = flip
 
 
+def _mem_report():
+    """`mem`: log how many program / ring objects are alive and how many MB
+    of pygame surfaces exist, to find what keeps memory after leaving a
+    program. Read-only."""
+    import gc
+    try:
+        counts, surf_bytes, nsurf = {}, 0, 0
+        for o in gc.get_objects():
+            name = type(o).__name__
+            if name in ('LoRaTerminal', 'TeletypeApp', 'SSTVApp', 'T9Ring', 'DraftRing',
+                        'TalkBox', 'Dictation', 'KeyboardEntry', 'CRTEffects', 'SettingsScreen'):
+                counts[name] = counts.get(name, 0) + 1
+            if isinstance(o, pygame.Surface):
+                try:
+                    surf_bytes += o.get_width() * o.get_height() * o.get_bytesize()
+                    nsurf += 1
+                except Exception:
+                    pass
+        print(time.strftime("%H:%M:%S ") + f"[mem] objects {counts} surfaces {nsurf} = "
+              f"{surf_bytes / 1048576:.1f} MB, gc objects {len(gc.get_objects())}", flush=True)
+    except Exception as e:
+        print(f"[mem] failed: {e}", flush=True)
+
+
 def _handle_line(line):
     line = line.strip()
     if not line:
@@ -85,6 +109,9 @@ def _handle_line(line):
                 screen_power.request_wake()
         except Exception as e:
             print(f"[remote_keys] {e}")
+        return
+    if line.lower() == 'mem':                  # memory check: live objects (2026-12-07 leak hunt)
+        threading.Thread(target=_mem_report, daemon=True).start()
         return
     if line.lower() == 'lock':                 # same as holding the knob button 1.5 s
         try:
