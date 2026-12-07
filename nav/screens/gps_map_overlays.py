@@ -370,9 +370,23 @@ class MapOverlays:
             
             current_dist += seg_len
     
+    def _menu_top(self):
+        """Screen row just above the curved menu band (cached)."""
+        top = getattr(self, '_top_cache', None)
+        if top is None or top[0] != (self.ARC_START, self.ARC_SPAN):
+            outer = self.width // 2 - self.EDGE_BUFFER
+            inner = outer - self.BAND_BUTTONS - self.BAND_INFO
+            ys = [self._get_arc_point(self.ARC_START + self.ARC_SPAN * i / 40, r)[1]
+                  for i in range(41) for r in (inner, outer)]
+            top = ((self.ARC_START, self.ARC_SPAN), max(0, int(min(ys)) - 12))
+            self._top_cache = top
+        return top[1]
+
     def _draw_menu_to_surface(self):
         """Draw entire curved menu to supersampled surface"""
-        self.menu_surface.fill((0, 0, 0, 0))
+        top = self._menu_top() * self.SS
+        self.menu_surface.fill((0, 0, 0, 0), (0, top, self.width * self.SS,
+                                              self.height * self.SS - top))
         
         outer_radius = (self.width // 2 - self.EDGE_BUFFER) * self.SS
         middle_radius = outer_radius - self.BAND_BUTTONS * self.SS
@@ -606,11 +620,26 @@ class MapOverlays:
         # Update pulse time
         self.map.menu_pulse_time += 0.033
         
-        # Draw to supersampled surface
-        self._draw_menu_to_surface()
-        
-        # Scale down with smoothscale
-        scaled = pygame.transform.smoothscale(self.menu_surface, (self.width, self.height))
+        # Scale down with smoothscale - only the band the menu sits in (the
+        # whole 1440x1440 surface took ~150 ms a frame on the Pi, 2026-12-07).
+        # Between changes the finished band is reused for up to 0.25 s (the
+        # pen and the blink still move, at ~4 updates a second).
+        top = self._menu_top()
+        m = self.map
+        key = (m.selected_button, m.active_button, tuple(m.buttons), m.zoom,
+               round(m.center_lat, 5), round(m.center_lon, 5), m.navigating,
+               m.node_cycle.state, m.cpo.state, getattr(m, 'current_city', None))
+        now = time.time()
+        cached = getattr(self, '_menu_cache', None)
+        if (not m.menu_plotter_active and cached is not None and cached[0] == key
+                and now - cached[1] < 0.25):
+            scaled = cached[2].copy()
+        else:
+            self._draw_menu_to_surface()
+            band = self.menu_surface.subsurface(
+                (0, top * self.SS, self.width * self.SS, (self.height - top) * self.SS))
+            scaled = pygame.transform.smoothscale(band, (self.width, self.height - top))
+            self._menu_cache = (key, now, scaled.copy())
         
         # CRT effects during plotter animation
         if self.map.menu_plotter_active:
@@ -635,16 +664,17 @@ class MapOverlays:
                 ghost = self.menu_phosphor_surface.copy()
                 ghost.set_alpha(int(config.MENU_GHOST_ALPHA_ACTIVE +
                                    instability * config.MENU_GHOST_ALPHA_ACTIVE_BOOST))
-                screen.blit(ghost, (-jitter_x, -jitter_y))
+                screen.blit(ghost, (-jitter_x, top - jitter_y))
             
             num_static = int(instability * config.MENU_INSTABILITY_STATIC)
             for _ in range(num_static):
                 x = random.randint(10, self.width - 10)
-                y = random.randint(self.height - 110, self.height)
+                y = random.randint(self.height - 110, self.height - 1) - top
                 brightness = random.randint(140, 255)
-                scaled.set_at((x, y), (brightness, int(brightness * 0.65), 0))
+                if 0 <= y < scaled.get_height():
+                    scaled.set_at((x, y), (brightness, int(brightness * 0.65), 0))
             
-            screen.blit(scaled, (jitter_x, jitter_y))
+            screen.blit(scaled, (jitter_x, top + jitter_y))
             self.menu_phosphor_surface = scaled.copy()
         else:
             # After animation: occasional subtle jitter
@@ -654,14 +684,14 @@ class MapOverlays:
                 if self.menu_phosphor_surface is not None:
                     ghost = self.menu_phosphor_surface.copy()
                     ghost.set_alpha(config.MENU_GHOST_ALPHA_JITTER)
-                    screen.blit(ghost, (-jitter_x, -jitter_y))
-                screen.blit(scaled, (jitter_x, jitter_y))
+                    screen.blit(ghost, (-jitter_x, top - jitter_y))
+                screen.blit(scaled, (jitter_x, top + jitter_y))
             else:
                 if self.menu_phosphor_surface is not None:
                     ghost = self.menu_phosphor_surface.copy()
                     ghost.set_alpha(config.MENU_GHOST_ALPHA_IDLE)
-                    screen.blit(ghost, (0, 0))
-                screen.blit(scaled, (0, 0))
+                    screen.blit(ghost, (0, top))
+                screen.blit(scaled, (0, top))
             self.menu_phosphor_surface = scaled.copy()
     
     # =========================================================================

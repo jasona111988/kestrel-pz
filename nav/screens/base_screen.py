@@ -98,12 +98,13 @@ class BaseScreen:
         self.scan_line_pos += config.CRT_SCANLINE_SPEED
         
         # Phosphor glow (ghosting effect)
+        # (one ghost frame instead of several: each full-screen alpha blit
+        # cost ~5 ms on the Pi, 2026-12-07)
         if len(self.phosphor_frames) > 0:
-            for i, frame in enumerate(self.phosphor_frames[-config.CRT_PHOSPHOR_FRAMES:]):
-                if frame is not None:
-                    alpha = max(10, 30 - (i * 10))
-                    frame.set_alpha(alpha)
-                    self.screen.blit(frame, (0, 0))
+            frame = self.phosphor_frames[-1]
+            if frame is not None:
+                frame.set_alpha(30)
+                self.screen.blit(frame, (0, 0))
         
         # Snow/static
         num_pixels = int(self.width * self.height * config.CRT_SNOW_INTENSITY * 0.001)
