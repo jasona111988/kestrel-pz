@@ -31,6 +31,7 @@ import time
 import pygame
 
 from . import t9_keyboard as _t9
+from . import word_bank, phrases
 from .t9_keyboard import T9Keyboard, SECTORS
 from ..constants import CAPS_OFF, CAPS_SHIFT, CAPS_LOCK
 
@@ -135,6 +136,12 @@ class T9Ring(T9Keyboard):
         self._frames_src = None
         self._word = None             # WORD cycling: dict(base, choices, idx, t)
         self._label_word = False
+        # PHRASE list (WORD at the start of a word, Jase 2026-12-07)
+        self._phr_open = False        # list showing
+        self._phr_delete = False      # list is picking one to delete
+        self._phr_items = []
+        self._phr_idx = 0
+        self._creating = None         # text saved while a new phrase is typed
 
     # ─── ready-made frames ──────────────────────────────────────────────────
     @staticmethod
@@ -205,6 +212,8 @@ class T9Ring(T9Keyboard):
         super().enter()
         self.composed_text = text or ''
         self._word = None
+        self._phr_open = False
+        self._creating = None
         self._bg = None
         self._comps = {}
         self.use_frames()
@@ -243,18 +252,124 @@ class T9Ring(T9Keyboard):
 
     def _send_composed(self):
         self._finish_word()
+        if self._creating is not None:          # SAVE a new phrase
+            self._save_new_phrase()
+            return
+        self.learn_sent()
         super()._send_composed()
+
+    def learn_sent(self):
+        """Count the words of the message being sent (smarter WORD)."""
+        try:
+            word_bank.learn(self.composed_text, 2)
+        except Exception:
+            pass
 
     def _cancel(self):
         self._word = None
+        if self._creating is not None:          # CNCL a new phrase
+            self.composed_text, self._creating = self._creating, None
+            self.pending_char = ''
+            return
         super()._cancel()
+
+    # ─── PHRASE list ────────────────────────────────────────────────────────
+    def _at_word_start(self):
+        return (self._word is None and not self.pending_char and
+                (not self.composed_text or self.composed_text.endswith(' ')))
+
+    def _open_phrases(self, delete=False):
+        self._phr_items = phrases.load()
+        self._phr_delete = delete
+        if delete and not self._phr_items:
+            delete = self._phr_delete = False
+        self._phr_open = True
+        self._phr_idx = 0
+
+    def _phr_rows(self):
+        if self._phr_delete:
+            return list(self._phr_items)
+        return list(self._phr_items) + ['+ CREATE', '- DELETE']
+
+    def _phr_press(self):
+        rows = self._phr_rows()
+        i = self._phr_idx
+        if self._phr_delete:
+            phrases.remove(i)
+            self._open_phrases(delete=True)   # stay to delete more; Back = done
+            self._phr_idx = min(i, max(0, len(self._phr_items) - 1))
+            if not self._phr_items:
+                self._open_phrases()
+            return
+        n = len(self._phr_items)
+        if i < n:                              # insert the phrase
+            self._phr_open = False
+            self.composed_text += rows[i]
+            self.predictions = []
+        elif i == n:                           # + CREATE
+            self._phr_open = False
+            self._creating = self.composed_text
+            self.composed_text = ''
+            self.pending_char = ''
+        else:                                  # - DELETE
+            self._open_phrases(delete=True)
+
+    def _save_new_phrase(self):
+        self._commit_pending()
+        text = self.composed_text.strip()
+        if text:
+            phrases.add(text.upper() if self._is_uppercase() else text)
+        self.composed_text, self._creating = self._creating, None
+        self._open_phrases()                   # show it in the list
+        self._phr_idx = max(0, len(self._phr_items) - 1)
+
+    def _draw_phrases(self, screen):
+        rows = self._phr_rows()
+        visible = 6
+        row_h = 22
+        top = max(0, min(self._phr_idx - visible // 2, len(rows) - visible))
+        shown = rows[top:top + visible]
+        title = "DELETE WHICH?" if self._phr_delete else "PHRASES"
+        h = 30 + row_h * len(shown) + 6
+        w = 230
+        box = pygame.Rect(self.cx - w // 2, self.cy - h // 2, w, h)
+        bg = pygame.Surface(box.size, pygame.SRCALPHA)
+        bg.fill((0, 0, 0, 230))
+        screen.blit(bg, box.topleft)
+        pygame.draw.rect(screen, _t9.config.COLOR_FAINT, box, 1)
+        t = self.font_hint.render(title, True, _t9.config.COLOR_BRIGHT)
+        screen.blit(t, t.get_rect(center=(self.cx, box.y + 14)))
+        for k, label in enumerate(shown):
+            i = top + k
+            y = box.y + 30 + k * row_h + row_h // 2
+            if i == self._phr_idx:
+                p = 0.85 + 0.15 * math.sin(self.pulse_time * 8)
+                col = tuple(int(c * p) for c in _t9.config.COLOR_HIGHLIGHT)
+                text = "> " + label
+            else:
+                col = (_t9.config.COLOR_TEXT if label[:2] in ('+ ', '- ')
+                       else _t9.config.COLOR_DIM)
+                text = "  " + label
+            if len(text) > 24:
+                text = text[:23] + '.'
+            s = self.font_predict.render(text, True, col)
+            screen.blit(s, s.get_rect(center=(self.cx, y)))
+
+    def _draw_creating_hint(self, screen):
+        s = self.font_hint.render("NEW PHRASE - SAVE / CNCL", True, _t9.config.COLOR_BRIGHT)
+        screen.blit(s, s.get_rect(center=(self.cx, self.cy - _t9.T9_INNER_RADIUS + 22)))
 
     # ─── WORD sector + caps ─────────────────────────────────────────────────
     def _update_predictions(self):
-        super()._update_predictions()
-        # shortest words first: the common ones (the, that, this) come up
-        # before long rare ones; the word list itself is alphabetical
-        self.predictions.sort(key=lambda w: (len(w), w))
+        # word bank: your own words (most used first), then everyday words,
+        # radio words and place names in usage order (word_bank.py)
+        text = self.composed_text
+        if self.pending_char:
+            text += self._apply_case(self.pending_char)
+        current = text.split(' ')[-1] if text and not text.endswith(' ') else ''
+        self.predict_prefix = current.lower()
+        self.predictions = word_bank.predict(current) if current else []
+        self.predict_index = 0
 
     def _finish_word(self, space=True):
         if self._word is None:
@@ -288,7 +403,10 @@ class T9Ring(T9Keyboard):
     def _tap_sector(self, sector_idx):
         s_type = self.sectors[sector_idx]["type"]
         if s_type == "word":
-            self._tap_word()
+            if self._at_word_start():
+                self._open_phrases()           # PHRASE
+            else:
+                self._tap_word()
             return
         self._finish_word()
         if s_type == "capslock":
@@ -304,6 +422,25 @@ class T9Ring(T9Keyboard):
         super()._check_auto_commit()
 
     def handle_key(self, event):
+        if self._phr_open:
+            if event.type == pygame.KEYDOWN:
+                rows = self._phr_rows()
+                if event.key == pygame.K_UP and rows:
+                    self._phr_idx = (self._phr_idx - 1) % len(rows)
+                elif event.key == pygame.K_DOWN and rows:
+                    self._phr_idx = (self._phr_idx + 1) % len(rows)
+                elif event.key == pygame.K_ESCAPE:
+                    if self._phr_delete:
+                        self._open_phrases()
+                    else:
+                        self._phr_open = False
+                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    self._enter_is_down = True    # act on release, like sectors
+                    self._long_press_fired = False
+                    self._enter_down_time = time.time()
+            elif event.type == pygame.KEYUP and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                return self.handle_keyup(event)
+            return None
         if event.type == pygame.KEYDOWN and self._word is not None:
             if event.key == pygame.K_ESCAPE:     # put the typed letters back
                 w = self._word
@@ -320,6 +457,12 @@ class T9Ring(T9Keyboard):
 
     def _handle_long_press(self):
         return      # hold = Back (knob); no long-press actions
+
+    def _handle_short_press(self):
+        if self._phr_open:                     # press in the PHRASE list
+            self._phr_press()
+            return None
+        return super()._handle_short_press()
 
     def _draw_cycling_popup(self, screen):
         w = self._word
@@ -340,6 +483,10 @@ class T9Ring(T9Keyboard):
     def _draw_action_label(self, screen, idx, tx, ty, text_color, is_sel):
         if not (self._label_word and idx == self._word_idx_sector):
             return super()._draw_action_label(screen, idx, tx, ty, text_color, is_sel)
+        if self._at_word_start():
+            lbl = self.font_sector_action.render("PHRASE", True, text_color)
+            screen.blit(lbl, lbl.get_rect(center=(tx, ty)))
+            return
         lbl = self.font_sector_action.render("WORD", True, text_color)
         screen.blit(lbl, lbl.get_rect(center=(tx, ty - 7)))
         top = self.predictions[0] if self.predictions else ''
@@ -356,11 +503,16 @@ class T9Ring(T9Keyboard):
         i = self._word_idx_sector
         saved = self.sectors[i]
         self.sectors[i] = dict(saved, type='send')
+        send_i = next(k for k, s in enumerate(self.sectors) if s['type'] == 'send' and k != i)
+        send_saved = self.sectors[send_i]
+        if self._creating is not None:          # new phrase: SEND saves it
+            self.sectors[send_i] = dict(send_saved, label='SAVE')
         self._label_word = True
         try:
             super()._draw_sector_labels_screen(screen)
         finally:
             self.sectors[i] = saved
+            self.sectors[send_i] = send_saved
             self._label_word = False
 
     # ─── drawing ────────────────────────────────────────────────────────────
@@ -441,6 +593,13 @@ class T9Ring(T9Keyboard):
         self._draw_center_text(screen)
         if self.predictions and self.predict_mode:
             self._draw_predictions(screen)
+        self._draw_phrase_layer(screen)
+
+    def _draw_phrase_layer(self, screen):
+        if self._creating is not None:
+            self._draw_creating_hint(screen)
+        if self._phr_open:
+            self._draw_phrases(screen)
 
     def draw(self):
         if self.fast():
@@ -449,3 +608,4 @@ class T9Ring(T9Keyboard):
             if self._bg is not None:
                 self.t.screen.blit(self._bg, (0, 0))
             super().draw()
+            self._draw_phrase_layer(self.t.screen)

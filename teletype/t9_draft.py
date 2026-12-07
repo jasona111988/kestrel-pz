@@ -38,9 +38,16 @@ class DraftRing(T9Ring):
     # DONE keeps the text as the draft; CNCL leaves the draft unchanged
     def _send_composed(self):
         self._finish_word()
+        if self._creating is not None:          # SAVE a new phrase
+            self._save_new_phrase()
+            return
+        self.learn_sent()
         self._on_done(self.composed_text)
 
     def _cancel(self):
         self.pending_char = ''
         self._word = None
+        if self._creating is not None:          # CNCL a new phrase
+            self.composed_text, self._creating = self._creating, None
+            return
         self._on_cancel()

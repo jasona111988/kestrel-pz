@@ -901,6 +901,11 @@ class LoRaTerminal:
                 )
                 conv_id = self._get_conversation_id(mesh_msg, 'rx')
                 self._add_to_conversation(conv_id, entry)
+                try:   # names / words people use come up in WORD (Jase)
+                    from .lora.screens import word_bank as _wb
+                    _wb.learn(mesh_msg.text, 1)
+                except Exception:
+                    pass
                 self._save_message('rx', display_text, mesh_msg)
                 if conv_id != self.active_chat:
                     self.unread[conv_id] = self.unread.get(conv_id, 0) + 1
