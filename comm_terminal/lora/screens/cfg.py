@@ -142,7 +142,7 @@ class ConfigScreen:
             ("CHANNEL",    chan_display),
             ("ROOMS",      self._rooms_display()),
             ("RELAY",      f"{t.mesh.hop_limit} HOPS"),
-            ("POWER",      f"{t.mesh.tx_power} dBm"),
+            ("POWER",      f"{t.mesh.tx_power} dBm" if t.mesh.tx_power else "DEFAULT (MAX)"),
             ("PRESET",     t.mesh.modem_preset.replace('_', ' ')),
             ("ROLE",       t.mesh.device_role.replace('_', ' ')),
             ("T9 SPEED",   t9_display),
@@ -346,7 +346,7 @@ class ConfigScreen:
         elif self.cursor == CFG_ITEM_RELAY:
             mesh.hop_limit = max(1, min(7, mesh.hop_limit + direction))
         elif self.cursor == CFG_ITEM_POWER:
-            mesh.tx_power = max(1, min(30, mesh.tx_power + direction))
+            mesh.tx_power = max(0, min(30, mesh.tx_power + direction))  # 0 = DEFAULT
         elif self.cursor == CFG_ITEM_PRESET:
             idx = MODEM_PRESETS.index(mesh.modem_preset) if mesh.modem_preset in MODEM_PRESETS else 0
             idx = (idx + direction) % len(MODEM_PRESETS)

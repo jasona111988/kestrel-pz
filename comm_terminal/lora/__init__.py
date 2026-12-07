@@ -291,7 +291,7 @@ class MeshtasticInterface:
         self.device_long_name = config.LORA_NODE_LONG_NAME
         self.device_short_name = config.LORA_NODE_SHORT_NAME
         self.hop_limit = 3
-        self.tx_power = 30
+        self.tx_power = 0          # 0 = board default (max)
         self.modem_preset = DEFAULT_MODEM_PRESET
         self.device_role = DEFAULT_DEVICE_ROLE
         self.region = DEFAULT_REGION
@@ -374,6 +374,7 @@ class MeshtasticInterface:
                 self._read_channel_config()
                 self._read_rooms()
                 self._apply_display_settings()
+                self._set_radio_clock()
 
                 self.connected = True
                 self.stub_mode = False
@@ -405,7 +406,7 @@ class MeshtasticInterface:
         self.device_long_name = config.LORA_NODE_LONG_NAME
         self.device_short_name = config.LORA_NODE_SHORT_NAME
         self.hop_limit = 3
-        self.tx_power = 30
+        self.tx_power = 0          # 0 = board default (max)
         self.modem_preset = DEFAULT_MODEM_PRESET
         self.device_role = DEFAULT_DEVICE_ROLE
         self.region = 'US'
@@ -450,7 +451,7 @@ class MeshtasticInterface:
             # Read LoRa config
             lora_config = node.localConfig.lora
             self.hop_limit = lora_config.hop_limit if lora_config.hop_limit else 3
-            self.tx_power = lora_config.tx_power if lora_config.tx_power else 30
+            self.tx_power = lora_config.tx_power   # 0 = board default (max legal)
 
             # Modem preset - enum value to string
             preset_val = lora_config.modem_preset
@@ -531,6 +532,23 @@ class MeshtasticInterface:
             log.info(f"Rooms on radio: {sorted(rooms.values())}")
         except Exception as e:
             log.error(f"Error reading rooms: {e}")
+
+    def _set_radio_clock(self):
+        """Give the radio the Pi's time. The Heltec V4 has no GPS or
+        clock, so without this it stamps every node it hears with a
+        1970 'last heard' time and the MESH time filters hide them all
+        (N:0, Jase 2026-12-07). Only when the Pi's own clock is real."""
+        if not self.interface:
+            return
+        now = int(time.time())
+        if now < 1735689600:          # before 2025: Pi clock not synced yet
+            log.info("Pi clock not set yet, radio clock left alone")
+            return
+        try:
+            self.interface.getNode('^local').setTime(now)
+            log.info(f"Radio clock set to {now}")
+        except Exception as e:
+            log.error(f"Error setting radio clock: {e}")
 
     def _is_default_psk(self, psk):
         """Check if PSK is the default (publicly known) key"""
@@ -1107,6 +1125,7 @@ class MeshtasticInterface:
             # Fresh nodeDB sync — this is the whole point
             self._sync_nodes_from_device()
             self._read_rooms()
+            self._set_radio_clock()
 
             self.connected = True
             self._last_resync = time.monotonic()
@@ -1212,8 +1231,8 @@ class MeshtasticInterface:
             return False
 
     def set_tx_power(self, power):
-        """Set TX power in dBm (1-30)"""
-        power = max(1, min(30, power))
+        """Set TX power in dBm (1-30, 0 = the board's default max)"""
+        power = max(0, min(30, power))
         self.tx_power = power
         if self.stub_mode:
             return True
