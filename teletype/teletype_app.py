@@ -73,6 +73,9 @@ MEM_MENU = ["MESSAGES", "SESSIONS", "ALBUMS"]   # ALBUMS: Teletype's own text al
 # MODE unfolds PROTOCOL / CLEAR DRAFT / CLEAR SESSION; pressing PROTOCOL
 # again and again cycles the mode shown in the menu, like SSTV (Jase, 2026-11-30)
 MODE_MENU = ["PROTOCOL", "CLEAR DRAFT", "CLEAR SESSION"]
+# DRFT unfolds TYPE (the T9 ring / keyboard draft, as before) and TALK
+# (voice, no T9: common/talk_box.py), Jase 2026-12-07
+DRFT_MENU = ["TYPE", "TALK"]
 
 MAX_DRAFT = 500
 LOG_LINES_KEPT = 200
@@ -134,9 +137,11 @@ class TeletypeApp:
         # the ring's modules take ~2 s to import on the Pi: load them in the
         # background now so DRFT opens straight away
         threading.Thread(target=self._preload_ring, daemon=True).start()
-        # speech-to-text (MIC on the draft ring): the recognizer loads in its
-        # own process while Teletype is open, see common/speech.py (2026-12-07)
+        # speech-to-text (MIC on the draft ring, DRFT > TALK): the recognizer
+        # loads in its own process only when MIC / TALK is pressed and is
+        # unloaded after use (common/speech.py, 2026-12-07)
         self._speech_resume = False
+        self.talk = None              # DRFT > TALK box, made on first use
         try:
             from atlas_mini.common import speech as _speech
             _speech.acquire('teletype')
@@ -368,7 +373,7 @@ class TeletypeApp:
             else:
                 self._send()
         elif b == B_DRAFT:
-            self._open_ring()
+            self.sub.open(DRFT_MENU, self.menu.button_angles[B_DRAFT])
         elif b == B_SAVE:
             self.sub.open(SAV_MENU, self.menu.button_angles[B_SAVE],
                           disabled=[not any(t.strip() for _, t in self.log), not self.draft.strip()])
@@ -421,6 +426,31 @@ class TeletypeApp:
         self.ring.open(self.draft)
         self.ring_open = True
         self._ring_bg = None          # Teletype screen frozen behind the ring
+
+    # ─── DRFT > TALK: voice into the draft, no T9 (Jase, 2026-12-07) ───────
+    def _open_talk(self):
+        try:
+            if self.talk is None:
+                from atlas_mini.common.talk_box import TalkBox
+                self.talk = TalkBox(self.screen, C, 'DONE')
+            self.talk.open("TALK TO DRAFT", self._talk_done, self._talk_edit,
+                           lambda: None, hooks=(self._speech_before, self._speech_after))
+        except Exception as e:
+            print(f"[TTY] TALK unavailable: {e}")
+            self._note("NO SPEECH")
+
+    def _talk_add(self, text):
+        if text:
+            d = self.draft.rstrip()
+            self.draft = ((d + ' ' + text) if d else text)[:MAX_DRAFT]
+
+    def _talk_done(self, text):
+        self._talk_add(text)
+        self.focus = B_SSTV if self.for_sstv else B_TX
+
+    def _talk_edit(self, text):
+        self._talk_add(text)
+        self._open_ring()            # EDIT: the T9 ring with the draft
 
     def _speech_before(self):
         """MIC pressed: RX listening holds the sound card, pause it."""
@@ -511,6 +541,10 @@ class TeletypeApp:
             self._open_sessions()
         elif item == "ALBUMS":
             self._open_albums()
+        elif item == "TYPE":
+            self._open_ring()
+        elif item == "TALK":
+            self._open_talk()
         elif item == "CLEAR DRAFT":
             self._clear_draft()          # no YES/NO (Jase, 2026-11-30)
         elif item == "CLEAR SESSION":
@@ -617,6 +651,10 @@ class TeletypeApp:
                 self.running = False
                 self._quit_app = True
                 return
+            if self.talk is not None and self.talk.active:
+                if ev.type == pygame.KEYDOWN:
+                    self.talk.handle_key(_remap_arrows(ev, vertical=True))
+                continue
             if self.ring_open and ev.type in (pygame.KEYDOWN, pygame.KEYUP):
                 self._key_ring(ev)
                 continue
@@ -1294,7 +1332,9 @@ class TeletypeApp:
         st = [False] * len(BUTTONS)
         st[B_RX] = self.listening
         st[B_TX] = self.sending and int(time.time() * 3) % 2 == 0   # flashes while sending
-        st[B_DRAFT] = self.view == View.DRAFT or self.ring_open
+        st[B_DRAFT] = (self.view == View.DRAFT or self.ring_open
+                       or (self.talk is not None and self.talk.active)
+                       or (self.sub.active and self.sub.levels[0].items == DRFT_MENU))
         st[B_SAVE] = self.sub.active and self.sub.levels[0].items == SAV_MENU
         st[B_MEM] = self.sub.active and self.sub.levels[0].items == MEM_MENU
         st[B_MODE] = self.sub.active and self.sub.levels[0].items == MODE_MENU
@@ -1361,6 +1401,8 @@ class TeletypeApp:
                     self.ring.draw()
             if self.image_flash_t:
                 self._draw_image_flash()
+            if self.talk is not None and self.talk.active:
+                self.talk.draw(self.screen)
             self.crt.apply_all(self.screen)
 
             # CRT transition between main and saved views (same as SSTV)
@@ -1396,6 +1438,8 @@ class TeletypeApp:
         try:   # speech-to-text: stop recording, free the recognizer's memory
             if self.ring is not None:
                 self.ring.cancel_speech()
+            if self.talk is not None:
+                self.talk.close()
             from atlas_mini.common import speech as _speech
             _speech.release('teletype')
         except Exception:

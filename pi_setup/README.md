@@ -66,3 +66,6 @@ Do these on the master Pi before taking the image, so all 10 units get them:
    updates). Offline: put `sherpa_onnx-2.0.3-*.whl`, `sherpa_onnx_core-2.0.3-*.whl` and the model
    `.tar.bz2` in one folder and pass it as the first argument. Without the model Atlas still runs;
    MIC / TALK just show NO SPEECH.
+   The script also installs **earlyoom** with `pi_setup/earlyoom.default` (last-resort memory
+   guard: kills the speech helper, never Atlas). The speech engine only loads when MIC / TALK is
+   pressed and unloads 60 s after use (2026-12-07 freeze fix).

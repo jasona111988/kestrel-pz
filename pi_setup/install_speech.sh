@@ -10,6 +10,7 @@
 #    replacing the apt numpy that pygame / picamera2 are built against.
 # 2. The model (int8 encoder/decoder/joiner + tokens.txt only, ~43 MB) into
 #    ~/atlas_models/ (outside the app folder: updates never touch it).
+# 3. earlyoom with pi_setup/earlyoom.default (offline: earlyoom_*.deb in the folder).
 set -e
 VER=2.0.3
 NAME=sherpa-onnx-streaming-zipformer-en-20M-2023-02-17
@@ -40,5 +41,20 @@ if [ ! -f "$DEST/encoder-epoch-99-avg-1.int8.onnx" ]; then
     rm -rf "$TMP"
 fi
 ls -la "$DEST"
+
+# 3. earlyoom: last-resort memory safety net (kills the speech helper, never
+#    Atlas) - added after the 2026-12-07 freeze. Needs sudo (passwordless).
+HERE=$(cd "$(dirname "$0")" && pwd)
+if ! command -v earlyoom >/dev/null 2>&1; then
+    if [ -n "$SRC" ] && ls "$SRC"/earlyoom_*.deb >/dev/null 2>&1; then
+        sudo apt-get install -y "$SRC"/earlyoom_*.deb
+    else
+        sudo apt-get install -y earlyoom
+    fi
+fi
+sudo cp "$HERE/earlyoom.default" /etc/default/earlyoom
+sudo systemctl enable earlyoom
+sudo systemctl restart earlyoom
+systemctl is-active earlyoom
 sync
 echo "Speech-to-text installed. Test: python3 ~/atlas_mini/common/speech_helper.py --wav some_16k.wav"

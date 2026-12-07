@@ -37,6 +37,7 @@ MODE_ROOMS = 'rooms'           # chat rooms (Jase, 2026-12-07)
 MODE_INVITE = 'invite'         # pick Atlas units to invite to a room
 MODE_INVITE_RX = 'invite_rx'   # an invite arrived: JOIN / IGNORE
 MODE_MEMBERS = 'members'       # who is in the open room
+MODE_TALK = 'talk'             # TALK: voice message without T9 (common/talk_box.py)
 
 # Menu button indices (bottom curved menu — 5 buttons). TALK is back
 # (speech-to-text, Jase 2026-12-07): it opens the message ring already

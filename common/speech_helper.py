@@ -170,9 +170,45 @@ def _say(obj):
     sys.stdout.flush()
 
 
+def _mem_available_mb():
+    try:
+        with open('/proc/meminfo') as f:
+            for line in f:
+                if line.startswith('MemAvailable:'):
+                    return int(line.split()[1]) // 1024
+    except Exception:
+        pass
+    return None
+
+
+def _guard(floor_mb):
+    """Own memory guard (2026-12-07 freeze): leave at once, before the Pi
+    starts thrashing in swap, when MemAvailable drops under floor_mb.
+    Exit code 3 = low memory."""
+    import threading
+
+    def run():
+        while True:
+            m = _mem_available_mb()
+            if m is not None and m < floor_mb:
+                try:
+                    sys.stdout.write(json.dumps({'fatal': f'low memory ({m} MB free)'}) + chr(10))
+                    sys.stdout.flush()
+                except Exception:
+                    pass
+                os._exit(3)
+            time.sleep(0.1)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def _be_expendable():
-    """Kernel kills this first when memory runs out; lower CPU priority so
-    the screen stays smooth while it loads / decodes."""
+    """Kernel / earlyoom kill this first when memory runs out; lower CPU
+    priority so the screen stays smooth while it loads / decodes."""
+    try:
+        import ctypes      # process name "atlas_speech" (earlyoom --prefer)
+        ctypes.CDLL('libc.so.6').prctl(15, b'atlas_speech', 0, 0, 0)
+    except Exception:
+        pass
     try:
         with open('/proc/self/oom_score_adj', 'w') as f:
             f.write('1000')
@@ -184,8 +220,10 @@ def _be_expendable():
         pass
 
 
-def serve():
+def serve(floor_mb=None):
     _be_expendable()
+    if floor_mb:
+        _guard(floor_mb)
     import numpy as np
     t0 = time.time()
     try:
@@ -247,4 +285,7 @@ if __name__ == '__main__':
     if len(sys.argv) > 2 and sys.argv[1] == '--wav':
         _test_wav(sys.argv[2:])
     else:
-        sys.exit(serve())
+        floor = None
+        if len(sys.argv) > 2 and sys.argv[1] == '--floor':
+            floor = int(sys.argv[2])
+        sys.exit(serve(floor))
