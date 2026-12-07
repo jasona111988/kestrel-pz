@@ -38,3 +38,10 @@ secrets*
 update_token
 *.token
 .atlas_update/
+
+# Nav map/address databases and build files (GBs; built on the PC from
+# OSM GPS Prototype, copied to the Pi's ~/atlas_maps)
+nav_database/output/
+*.sqlite
+*.sqlite.*
+nav/database/
