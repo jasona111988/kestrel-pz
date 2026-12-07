@@ -291,6 +291,15 @@ class ConvMenu:
                     self._draw_arc_band_fill(bot, top, inner_r, outer_r, _tc((35, 22, 0)))
                     break
 
+        # Unseen messages: the whole cell flashes, not just its label
+        # (Jase, 2026-12-07)
+        if p > 0.3 and int(self.pulse_time * 2.5) % 2 == 0:
+            for cell in range(self.TOTAL_CELLS):
+                item = self._get_cell_item(cell)
+                if item is not None and item.has_unread:
+                    bot, top = self._cell_angle_range(cell)
+                    self._draw_arc_band_fill(bot, top, inner_r, outer_r, _tc((70, 45, 0)))
+
         # Selected cell highlight (when browsing inside)
         if p > 0.3 and self.focused:
             sel_cell = self._selected_cell()

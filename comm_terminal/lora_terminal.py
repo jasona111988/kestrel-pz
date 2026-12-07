@@ -956,7 +956,7 @@ class LoRaTerminal:
             self.screen_mode == MODE_T9 and talking,       # TALK: listening / decoding
             self.screen_mode == MODE_T9 and not talking,   # KEY button active when T9 open
             False,
-            self.conv_menu_visible,
+            self.conv_menu_visible or self._conv_unread_blink(),   # CONV
             False,
         ]
         button_disabled = [
@@ -1810,7 +1810,22 @@ class LoRaTerminal:
         thread = threading.Thread(target=_wait_send, daemon=True)
         thread.start()
 
+    def _conv_unread_blink(self):
+        """Side menu hidden + unseen messages: the CONV button blinks
+        (Jase, 2026-12-07)."""
+        if self.conv_menu_visible or not any(self.unread.values()):
+            return False
+        return int(time.time() * 2) % 2 == 0
+
     def _cleanup(self):
+        # unseen messages stay unseen: hand the counts back so the side
+        # menu still flashes them next time COMM opens (Jase, 2026-12-07)
+        if self.shared_state is not None:
+            left = self.shared_state.get('lora_unread_convs', {}) or {}
+            for cid, n in self.unread.items():
+                if n:
+                    left[cid] = left.get(cid, 0) + n
+            self.shared_state['lora_unread_convs'] = left
         try:   # speech-to-text: stop recording, free the recognizer's memory
             for entry in (self.t9_ring, self.kb_entry):
                 if entry is not None and hasattr(entry, 'cancel_speech'):
