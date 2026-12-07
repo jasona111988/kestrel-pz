@@ -301,7 +301,7 @@ class MeshtasticInterface:
         # Device config (read from device on connect)
         self.device_long_name = config.LORA_NODE_LONG_NAME
         self.device_short_name = config.LORA_NODE_SHORT_NAME
-        self.hop_limit = 3
+        self.hop_limit = 7         # Atlas default: max reach (Jase, 2026-12-07)
         self.tx_power = 0          # 0 = board default (max)
         self.modem_preset = DEFAULT_MODEM_PRESET
         self.device_role = DEFAULT_DEVICE_ROLE
@@ -428,7 +428,7 @@ class MeshtasticInterface:
         self.my_node_num = 0xa1b2c3d4
         self.device_long_name = config.LORA_NODE_LONG_NAME
         self.device_short_name = config.LORA_NODE_SHORT_NAME
-        self.hop_limit = 3
+        self.hop_limit = 7         # Atlas default: max reach (Jase, 2026-12-07)
         self.tx_power = 0          # 0 = board default (max)
         self.modem_preset = DEFAULT_MODEM_PRESET
         self.device_role = DEFAULT_DEVICE_ROLE
@@ -475,6 +475,7 @@ class MeshtasticInterface:
             # Read LoRa config
             lora_config = node.localConfig.lora
             self.hop_limit = lora_config.hop_limit if lora_config.hop_limit else 3
+            self._default_hops_once(node)
             self.tx_power = lora_config.tx_power   # 0 = board default (max legal)
 
             # Modem preset - enum value to string
@@ -556,6 +557,34 @@ class MeshtasticInterface:
             log.info(f"Rooms on radio: {sorted(rooms.values())}")
         except Exception as e:
             log.error(f"Error reading rooms: {e}")
+
+    def _default_hops_once(self, node):
+        """Atlas's default RELAY is 7 hops (Jase, 2026-12-07). Applied once
+        per radio, so a lower value chosen later in CFG is kept."""
+        import os
+        mark = os.path.join(config._DATA_DIR, f'.hops7_{self.my_node_id}')
+        if os.path.exists(mark):
+            return
+        try:
+            if self.hop_limit < 7:
+                node.localConfig.lora.hop_limit = 7
+                node.writeConfig('lora')
+                self.hop_limit = 7
+                log.info("RELAY set to the Atlas default of 7 hops")
+            config.ensure_data_dir()
+            open(mark, 'w').close()
+        except Exception as e:
+            log.error(f"Error setting default hops: {e}")
+
+    def _dm_hop_limit(self, target):
+        """Hops for a direct message: the RELAY setting, raised so it
+        always reaches the person (their distance in hops + 1 spare, max 7).
+        Unknown distance -> 7. A DM never fails just because of RELAY."""
+        with self._lock:
+            node = self.nodes.get(target)
+        away = getattr(node, 'hops_away', None) if node else None
+        need = 7 if away is None else min(7, int(away) + 1)
+        return max(self.hop_limit or 3, need)
 
     def _set_radio_clock(self):
         """Give the radio the Pi's time. The Heltec V4 has no GPS or
@@ -966,11 +995,14 @@ class MeshtasticInterface:
                     self._ack_hops = None
                     self._pending_ack_id = None
 
-                    # sendText returns the MeshPacket with .id = requestId
-                    mesh_packet = self.interface.sendText(
-                        text,
+                    # sendData returns the MeshPacket with .id = requestId;
+                    # hops raised as needed to reach them (Jase, 2026-12-07)
+                    mesh_packet = self.interface.sendData(
+                        text.encode('utf-8'),
                         destinationId=target_num,
-                        wantAck=True
+                        portNum=1,          # TEXT_MESSAGE_APP
+                        wantAck=True,
+                        hopLimit=self._dm_hop_limit(target),
                     )
 
                     # Capture request ID for ACK matching
