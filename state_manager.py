@@ -216,7 +216,8 @@ class LauncherStateManager:
             self.screens[state].shared_state = self.shared_state
 
         elif state in (config.STATE_MODULE_SSTV, config.STATE_MODULE_COMM,
-                       config.STATE_MODULE_RADIO, config.STATE_MODULE_TELETYPE):
+                       config.STATE_MODULE_RADIO, config.STATE_MODULE_TELETYPE,
+                       config.STATE_MODULE_NAV):
             # Placeholder shown during CRT transition before module launches
             self.screens[state] = ModulePlaceholderScreen(
                 self.screen, state, self.master_settings

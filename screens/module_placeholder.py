@@ -27,6 +27,11 @@ MODULE_INFO = {
         'desc': 'Text over audio',
         'status': 'READY',
     },
+    config.STATE_MODULE_NAV: {
+        'name': 'SAT/NAV',
+        'desc': 'Maps and navigation',
+        'status': 'READY',
+    },
     config.STATE_MODULE_RADIO: {
         'name': 'RADIO',
         'desc': 'SA818 Transceiver Control',

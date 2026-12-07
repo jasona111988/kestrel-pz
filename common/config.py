@@ -49,6 +49,7 @@ STATE_MODULE_SSTV = 'module_sstv'
 STATE_MODULE_COMM = 'module_comm'
 STATE_MODULE_RADIO = 'module_radio'
 STATE_MODULE_TELETYPE = 'module_teletype'
+STATE_MODULE_NAV = 'module_nav'      # SAT/NAV map (atlas_mini/nav), Jase 2026-12-07
 STATE_MODULE_EMD = 'module_emd'      # hidden: dial 911 / 999 on the main menu (main.py)
 
 # =============================================================================
@@ -58,6 +59,7 @@ MAIN_MENU_ITEMS = [
     ('SSTV TRANSCEIVER', STATE_MODULE_SSTV),
     ('COMM TERMINAL', STATE_MODULE_COMM),
     ('TELETYPE', STATE_MODULE_TELETYPE),
+    ('SAT/NAV', STATE_MODULE_NAV),
 ]
 
 # =============================================================================

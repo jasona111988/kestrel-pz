@@ -44,6 +44,12 @@ try:
 except ImportError as e:
     print(f"TELETYPE module not available: {e}")
 
+try:  # SAT/NAV map program, under TELETYPE (Jase, 2026-12-07)
+    from .modules.nav_wrapper import run_nav
+    MODULE_LAUNCHERS[config.STATE_MODULE_NAV] = run_nav
+except ImportError as e:
+    print(f"SAT/NAV module not available: {e}")
+
 try:  # EMD medical database: hidden easter egg, not in any menu (Jase, 2026-11-30)
     from .modules.emd_wrapper import run_emd
     MODULE_LAUNCHERS[config.STATE_MODULE_EMD] = run_emd
@@ -51,7 +57,8 @@ except ImportError as e:
     print(f"EMD module not available: {e}")
 
 # Dialled on the main menu, these open a hidden program. No box shows the
-# digits; a digit that can't continue a code acts as a normal shortcut (1-4).
+# digits; a digit that can't continue a code acts as a normal shortcut
+# (1-5: SSTV, COMM, TELETYPE, SAT/NAV, SETTINGS).
 SECRET_CODES = {'911': config.STATE_MODULE_EMD, '999': config.STATE_MODULE_EMD}
 SECRET_GAP_S = 4.0       # max time between the digits of a code
 
@@ -61,6 +68,7 @@ MODULE_NAMES = {
     'sstv': config.STATE_MODULE_SSTV,
     'comm': config.STATE_MODULE_COMM,
     'teletype': config.STATE_MODULE_TELETYPE,
+    'nav': config.STATE_MODULE_NAV,
 }
 
 

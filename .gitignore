@@ -45,3 +45,7 @@ nav_database/output/
 *.sqlite
 *.sqlite.*
 nav/database/
+
+# nav private places (street addresses)
+nav/destinations.json
+nav/recent.json

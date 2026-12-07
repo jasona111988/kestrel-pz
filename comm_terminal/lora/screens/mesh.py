@@ -49,6 +49,8 @@ COL_NAME = config.MESH_DIR_COL_NAME
 COL_SHORT = config.MESH_DIR_COL_SHORT
 COL_HEARD = config.MESH_DIR_COL_HEARD
 COL_SNR = config.MESH_DIR_COL_SNR
+COL_DIST = getattr(config, 'MESH_DIR_COL_DIST', 310)
+_MY_POS_TTL = 5.0     # re-read our own position (radio GPS / nav HOME) this often
 
 # Search popup geometry
 SP_X = config.SEARCH_POPUP_X
@@ -248,6 +250,7 @@ class ContactPanel:
             t.screen.blit(t.font_label.render("NAME", True, hdr_color), (COL_NAME, hdr_y))
             t.screen.blit(t.font_label.render("ID", True, hdr_color), (COL_SHORT, hdr_y))
             t.screen.blit(t.font_label.render("HEARD", True, hdr_color), (COL_HEARD, hdr_y))
+            t.screen.blit(t.font_label.render("MI", True, hdr_color), (COL_DIST, hdr_y))
             t.screen.blit(t.font_label.render("SNR", True, hdr_color), (COL_SNR, hdr_y))
 
         # Node list
@@ -345,12 +348,42 @@ class ContactPanel:
         heard_surf = t.font_label.render(node.last_heard_str(), True, info_color)
         t.screen.blit(heard_surf, (COL_HEARD, y + 3))
 
+        # MI — miles to the node when both positions are known, else '?'
+        dist_text = self._distance_text(node)
+        dist_c = config.COLOR_FAINT if (dimmed or dist_text == '?') else config.COLOR_TEXT
+        t.screen.blit(t.font_label.render(dist_text, True, dist_c), (COL_DIST, y + 3))
+
         # SNR — use font_label (16pt) instead of font_small (12pt)
         snr_text = f"{node.snr:+.1f}"
         snr_c = config.COLOR_FAINT if dimmed else (
             config.COLOR_BRIGHT if node.snr > 0 else config.COLOR_DIM)
         snr_surf = t.font_label.render(snr_text, True, snr_c)
         t.screen.blit(snr_surf, (COL_SNR, y + 3))
+
+    def _my_pos(self):
+        """Our position (radio GPS, else nav HOME), cached a few seconds."""
+        now = time.time()
+        cache = getattr(self, '_my_pos_cache', None)
+        if cache is None or now - cache[0] > _MY_POS_TTL:
+            pos = None
+            try:
+                from ....nav.position import my_position
+                pos = my_position(getattr(self.t, 'shared_state', None),
+                                  mesh=getattr(self.t, 'mesh', None))
+            except Exception:
+                pos = None
+            cache = (now, pos)
+            self._my_pos_cache = cache
+        return cache[1]
+
+    def _distance_text(self, node):
+        lat = getattr(node, 'latitude', None)
+        lon = getattr(node, 'longitude', None)
+        me = self._my_pos()
+        if lat is None or lon is None or not me:
+            return '?'
+        from ....nav.position import distance_miles, short_distance
+        return short_distance(distance_miles(me[0], me[1], lat, lon))
 
     def _draw_base_menu(self, y, dimmed):
         """Draw SEARCH / ADD ID / ACTIVE / BACK menu"""

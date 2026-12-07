@@ -39,7 +39,10 @@ class MainMenuScreen(BaseScreen):
         self.revealed = False
 
         # Fonts - match launcher
-        self.font_title_large = pygame.font.Font(None, 40)
+        # Atlas main menu sizes (screens/main_menu.py: title 48, items 36);
+        # items a little smaller so nav's 6 items fit the round screen
+        self.font_title_large = pygame.font.Font(None, 48)
+        self.font_item = pygame.font.Font(None, 30)
         self.letter_spacing = 3
         self.box_pad_x = 20
         self.box_pad_y = 6
@@ -282,16 +285,16 @@ class MainMenuScreen(BaseScreen):
         reveal_progress = min(1.0, elapsed / self.reveal_duration)
 
         # -- Title --
-        title_y = 110
+        title_y = 100
         if reveal_progress > 0.05:
-            self._draw_outlined_text("EXIT MAP?" if self.exit_confirm else "SAT NAV",
+            self._draw_outlined_text("EXIT MAP?" if self.exit_confirm else "SAT/NAV",
                                      self.center_x, title_y,
                                      self.font_title_large, pulse=self._line_pulse(0),
                                      spaced=True)
 
         # -- Menu items --
-        start_y = 190
-        line_spacing = 42
+        start_y = 168
+        line_spacing = 46
 
         for i, (label, state_key) in enumerate(self.menu_items):
             line_reveal_threshold = 0.2 + (i * 0.1)
@@ -307,16 +310,16 @@ class MainMenuScreen(BaseScreen):
                 if int(flash_elapsed * 12) % 2 != 0:
                     continue
 
-            text_w = self._spaced_text_width(label, self.font_medium)
-            text_h = self.font_medium.get_height()
+            text_w = self._spaced_text_width(label, self.font_item)
+            text_h = self.font_item.get_height()
 
             if is_selected and self.render_in_active:
-                self._draw_render_in_text(label, self.center_x, y, self.font_medium,
+                self._draw_render_in_text(label, self.center_x, y, self.font_item,
                                           text_w + self.box_pad_x * 2,
                                           text_h + self.box_pad_y * 2)
             else:
                 self._draw_outlined_text(label, self.center_x, y,
-                                         self.font_medium, pulse=self._line_pulse(i + 1),
+                                         self.font_item, pulse=self._line_pulse(i + 1),
                                          spaced=True)
 
             # Selection box

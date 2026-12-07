@@ -66,7 +66,7 @@ from .lora.constants import (
     MODE_CFG, MODE_CFG_EDIT, MODE_PSK, MODE_T9,
     MODE_CONV_BROWSE, MODE_CONV_ACTION, MODE_MSG_INFO, MODE_ROOMS,
     MODE_INVITE, MODE_INVITE_RX, MODE_MEMBERS,
-    BTN_KEY, BTN_MESH, BTN_CONV, BTN_CFG,
+    BTN_KEY, BTN_MESH, BTN_CONV, BTN_MAP, BTN_CFG,
     BTN_CONV_MENU, BTN_AREA_CHAT,
     NUM_SELECTIONS_BASE, NUM_SELECTIONS_CONV,
     SEND_IDLE, SEND_SENDING, SEND_RESULT,
@@ -201,7 +201,7 @@ class LoRaTerminal:
             config.NUM_CHAT_LINES, config.MENU_EDGE_BUFFER
         )
 
-        menu_buttons = ['KEY', 'MESH', 'CONV', 'CFG']
+        menu_buttons = ['KEY', 'MESH', 'CONV', 'MAP', 'CFG']
         self.menu = CurvedMenu(config.SCREEN_WIDTH, config.SCREEN_HEIGHT, menu_buttons)
         self.menu.selected_button = BTN_KEY
 
@@ -1366,8 +1366,37 @@ class LoRaTerminal:
             self._transition_to_fullscreen(MODE_MESH, self.contact_panel)
         elif button == BTN_CONV:
             self._toggle_conv_menu()
+        elif button == BTN_MAP:
+            self._open_map()
         elif button == BTN_CFG:
             self._transition_to_fullscreen(MODE_CFG, self.cfg_screen)
+
+    def _open_map(self):
+        """MAP: SAT/NAV's map with the mesh nodes that have a position
+        (restored from V6, 2026-12-07). Pick a node -> GO TO (straight line)
+        or CHAT (back here with that chat open)."""
+        try:
+            from ..nav.map_view import run_map_view
+        except ImportError as e:
+            log.warning(f"SAT NAV map not available: {e}")
+            return
+        state = self.shared_state if self.shared_state is not None else {}
+        if self.mesh is not None and self.mesh.connected:
+            state['mesh_nodes'] = self.mesh.get_positioned_nodes()
+            mine = self.mesh.get_my_position()
+            if mine:
+                state['my_lat'], state['my_lon'] = mine
+        pre_surface = self.screen.copy()
+        run_map_view(self.screen, state)          # blocks until BCK / Back
+        node_id = state.pop('_pending_chat_node_id', None)
+        if node_id:
+            try:
+                self.switch_chat(node_id)
+            except Exception as e:
+                log.warning(f"map CHAT: {e}")
+        self._render_frame()
+        post_surface = self.screen.copy()
+        self._run_blocking_transition(pre_surface, post_surface)
 
     # =========================================================================
     # CONV BROWSE / ACTION

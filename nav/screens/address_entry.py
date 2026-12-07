@@ -212,13 +212,18 @@ class AddressEntryScreen(BaseScreen):
             self.entry_mode = 'navigation'
 
     def _preload_ring(self):
+        AddressEntryScreen._preload_ring_frames_static(self.screen)
+
+    @staticmethod
+    def _preload_ring_frames_static(screen):
+        """Load the ring pictures in the background (shared with FIND)."""
         if AddressEntryScreen._ring_frames is not None:
             return
 
         def work():
             try:
                 from ...teletype import t9_draft
-                AddressEntryScreen._ring_frames = t9_draft.preload_frames(self.screen)
+                AddressEntryScreen._ring_frames = t9_draft.preload_frames(screen)
             except Exception as e:
                 print(f"[ADDRESS] T9 ring preload failed: {e}")
         threading.Thread(target=work, daemon=True, name='addr-ring-preload').start()
@@ -226,6 +231,18 @@ class AddressEntryScreen(BaseScreen):
     def _user_pos(self):
         d = self.shared_data or {}
         return d.get('user_lat'), d.get('user_lon')
+
+    def cleanup(self):
+        """Leaving nav: close the address database (memory, 2026-12-07)."""
+        if self._geocoder is not None:
+            try:
+                self._geocoder.close()
+            except Exception:
+                pass
+            self._geocoder = None
+        self._cities.clear()
+        self._street_words.clear()
+        self.ring = None
 
     # ------------------------------------------------------------ word lists
     def _state_names(self):

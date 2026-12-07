@@ -226,7 +226,8 @@ class NodeCycleController:
         # CHAT requires a usable node_id. In practice get_positioned_nodes always
         # populates it, but defend against a malformed entry.
         node_id = node.get('node_id') or node.get('from_id')
-        self.popup_chat_enabled = bool(node_id)
+        # CHAT needs the COMM map (it returns to the chat); from SAT/NAV only GO TO
+        self.popup_chat_enabled = bool(node_id) and getattr(self.map, 'map_view_mode', False)
         self.state = self.STATE_POPUP_ACTION
 
     def _activate_popup_action(self):
@@ -383,6 +384,9 @@ class NodeCycleController:
                 return 0.0, 0.0
             lat2 = node.get('lat', self.map.user_lat)
             lon2 = node.get('lon', self.map.user_lon)
+        elif self.state == self.STATE_POPUP_ACTION and self.popup_node:
+            lat2 = self.popup_node.get('lat', self.map.user_lat)
+            lon2 = self.popup_node.get('lon', self.map.user_lon)
         elif self.state == self.STATE_LOCKED:
             if self.locked_lat is None:
                 return 0.0, 0.0

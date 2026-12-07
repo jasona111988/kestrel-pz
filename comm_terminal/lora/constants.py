@@ -13,7 +13,7 @@ v5: Added CFG_ITEM_REGION and CFG_ITEM_REBOOT. CFG_NUM_ITEMS = 12.
 v6: Added CFG_ITEM_T9_SPEED. CFG_NUM_ITEMS = 13.
 v7: Added MODE_MSG_INFO for message detail popup.
 mini: MAP button and MODE_MAP removed (no GPS / map in Atlas Mini).
-      Buttons renumbered: CFG=4, CONV_MENU=5, CHAT=6.
+      2026-12-07: MAP button back (SAT/NAV): KEY MESH CONV MAP CFG.
 v8: Talk popup redesigned with curved menu (7 buttons), text editing,
     sentence/char browsing, punctuation multi-tap, Up/Lo caps toggle.
     T9 sectors reordered: numbers 1-0 continuous, actions grouped.
@@ -38,17 +38,20 @@ MODE_INVITE = 'invite'         # pick Atlas units to invite to a room
 MODE_INVITE_RX = 'invite_rx'   # an invite arrived: JOIN / IGNORE
 MODE_MEMBERS = 'members'       # who is in the open room
 
-# Menu button indices (bottom curved menu — 4 buttons; voice TALK removed)
+# Menu button indices (bottom curved menu — 5 buttons; voice TALK removed).
+# MAP restored 2026-12-07 (Jase): opens SAT/NAV's map with the mesh nodes.
+# CFG must stay the last button (lora_terminal compares <= BTN_CFG).
 BTN_KEY = 0
 BTN_MESH = 1
 BTN_CONV = 2
-BTN_CFG = 3
+BTN_MAP = 3
+BTN_CFG = 4
 
 # Extended focusable areas
-BTN_CONV_MENU = 4
-BTN_AREA_CHAT = 5
-NUM_SELECTIONS_BASE = 5   # Without conv menu (4 buttons + chat at slot 4)
-NUM_SELECTIONS_CONV = 6   # With conv menu (4 buttons + conv_menu + chat)
+BTN_CONV_MENU = 5
+BTN_AREA_CHAT = 6
+NUM_SELECTIONS_BASE = 6   # Without conv menu (5 buttons + chat at slot 5)
+NUM_SELECTIONS_CONV = 7   # With conv menu (5 buttons + conv_menu + chat)
 
 # Send states
 SEND_IDLE = 'idle'

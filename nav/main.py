@@ -47,6 +47,24 @@ def _slow_log(sm, t0, t1, t2, t3):
           flush=True)
 
 
+def _refresh_mesh(shared_state, state_manager):
+    mesh = shared_state.get('mesh_service')
+    if mesh is None or not getattr(mesh, 'connected', False):
+        return
+    try:
+        shared_state['mesh_nodes'] = mesh.get_positioned_nodes()
+        from .position import gps_position
+        p = gps_position(shared_state, mesh)
+        if p:          # our radio's GPS moved us
+            shared_state['my_lat'], shared_state['my_lon'] = p
+            state_manager.shared_data['user_lat'], state_manager.shared_data['user_lon'] = p
+            m = state_manager.screens.get(config.STATE_GPS_MAP)
+            if m is not None:
+                m.user_lat, m.user_lon = p
+    except Exception as e:
+        print(f"[nav] mesh refresh: {e}", flush=True)
+
+
 def main(screen=None, shared_state=None):
     """
     Main application entry point.
@@ -108,6 +126,7 @@ def main(screen=None, shared_state=None):
 
     running = True
     last_time = pygame.time.get_ticks()
+    last_mesh_refresh = 0.0
 
     while running:
         # Delta time
@@ -157,9 +176,12 @@ def main(screen=None, shared_state=None):
         # Handle back press
         if back:
             if state_manager.current_state == config.STATE_MAIN_MENU:
-                # Back on main menu = EXIT MAP? (NO / YES); Back again = NO
+                # Inside Atlas: Back on the nav main menu = back to Atlas's menu.
+                # Standalone test: EXIT MAP? (NO / YES); Back again = NO
                 menu = state_manager.get_current_screen()
-                if menu is not None and hasattr(menu, 'open_exit_confirm'):
+                if shared_state is not None:
+                    running = False
+                elif menu is not None and hasattr(menu, 'open_exit_confirm'):
                     if menu.exit_confirm:
                         menu.close_exit_confirm()
                     else:
@@ -173,6 +195,11 @@ def main(screen=None, shared_state=None):
         if (state_manager.current_state == config.STATE_MAIN_MENU and
                 getattr(state_manager.get_current_screen(), 'exit_requested', False)):
             running = False
+
+        # Mesh friends for the map: positions from the mesh service every 5 s
+        if shared_state is not None and time.time() - last_mesh_refresh > 5:
+            last_mesh_refresh = time.time()
+            _refresh_mesh(shared_state, state_manager)
 
         # Update
         _t0 = time.perf_counter()

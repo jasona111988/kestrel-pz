@@ -109,6 +109,9 @@ class GPSMapScreen(BaseScreen):
             self.buttons = config.MAP_BUTTONS
         self.selected_button = 0
         self.active_button = None
+        # Knob zooms by default; a click opens the button menu, Back returns
+        # to zooming (Jase, 2026-12-07)
+        self._zoom_mode_default()
         
         # Zoom debounce
         self.zoom_changed_time = 0
@@ -200,6 +203,12 @@ class GPSMapScreen(BaseScreen):
                 else:
                     self._lookup_destination_city()
             
+            # where we are: radio GPS or HOME (nav/position.py via state_manager)
+            if data.get('user_lat') is not None and data.get('user_lon') is not None:
+                self.user_lat, self.user_lon = data['user_lat'], data['user_lon']
+                if not self.navigating:
+                    self.center_lat, self.center_lon = self.user_lat, self.user_lon
+            
             settings = data.get('settings', {})
             self.units = settings.get('units', 'miles')
             self.auto_recenter = settings.get('auto_recenter', 0)
@@ -222,6 +231,14 @@ class GPSMapScreen(BaseScreen):
                 has_mesh_opt = any(attr == 'opt_mesh_nodes' for _, attr in self.options_items)
                 if not has_mesh_opt:
                     self.options_items.append(('MESH NODES', 'opt_mesh_nodes'))
+                    self.opt_mesh_nodes = True      # mesh friends shown by default
+                # NODE button: step through mesh friends -> GO TO (2026-12-07)
+                if not self.map_view_mode and 'NODE' not in self.buttons:
+                    self.buttons = list(self.buttons)
+                    self.buttons.insert(self.buttons.index('BCK'), 'NODE')
+                    self._zoom_mode_default()
+                    self.overlays._calculate_button_positions()   # new button layout
+                    self.overlays._build_pen_path()
     
     def _lookup_destination_city(self):
         """Look up city name for destination coordinates using city_centers table"""
@@ -377,7 +394,7 @@ class GPSMapScreen(BaseScreen):
             if not self.navigating:
                 self.pan_nav.start()
         
-        elif btn == 'LOCATE NODE':
+        elif btn in ('LOCATE NODE', 'NODE'):
             self.node_cycle.toggle()
         
         elif btn == 'VW':
@@ -452,12 +469,26 @@ class GPSMapScreen(BaseScreen):
         if self.pan_nav.handle_back():
             return True
         
-        if self.active_button:
+        if self.active_button and self.active_button != 'ZM':
             self.active_button = None
+            return True
+        
+        if self.active_button is None and 'ZM' in self.buttons:
+            self._zoom_mode_default()      # button menu -> back to zooming
             return True
         
         self.next_state = config.STATE_MAIN_MENU
         return True
+    
+    def handle_back_button(self):
+        """nav state_manager calls this on Back (knob hold): step back inside
+        the map first instead of leaving it straight away."""
+        return self.handle_back()
+    
+    def _zoom_mode_default(self):
+        if 'ZM' in self.buttons:
+            self.selected_button = self.buttons.index('ZM')
+            self.active_button = 'ZM'
     
     def handle_hold(self):
         """Handle hold action (spacebar) - opens popup in PAN/NAV mode"""

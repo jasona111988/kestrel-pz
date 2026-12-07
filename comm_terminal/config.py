@@ -136,7 +136,8 @@ MESH_DIR_LINE_H = 28
 MESH_DIR_VISIBLE = 6
 MESH_DIR_COL_NAME = 65
 MESH_DIR_COL_SHORT = 215        # Short name / ID column
-MESH_DIR_COL_HEARD = 280
+MESH_DIR_COL_HEARD = 262        # was 280; MI column added 2026-12-07
+MESH_DIR_COL_DIST = 310         # miles to the node (? = position unknown)
 MESH_DIR_COL_SNR = 360
 
 # Search popup — PSK-style slot entry overlay

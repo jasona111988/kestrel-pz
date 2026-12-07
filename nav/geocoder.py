@@ -160,14 +160,16 @@ class TigerGeocoder:
                         f"SELECT coalesce(zl, zr), avg(y0 + y1) / 2, avg(x0 + x1) / 2 FROM {t} "
                         f"WHERE name_id = ? GROUP BY coalesce(zl, zr)", (nid,)):
                     results.append((name, '%05d' % z if z else '', cy / Q, cx / Q))
-            if len(results) >= limit * 3:
+            # nearest-first lists look at every candidate name (a common name
+            # like MAGNOLIA ST fills the list with far-away ZIPs otherwise)
+            if len(results) >= limit * 3 and near_lat is None:
                 break
         if near_lat is not None and near_lon is not None:
             results.sort(key=lambda r: self._haversine(near_lat, near_lon, r[2], r[3]))
         return results[:limit]
 
     def geocode(self, street, state, house_number=None, zip_code=None, city=None,
-                near_lat=None, near_lon=None, radius_km=50):
+                near_lat=None, near_lon=None, radius_km=50, max_names=50):
         """-> (lat, lon, matched_address, confidence) or None"""
         if not self.available or not state or not street:
             return None
@@ -183,10 +185,18 @@ class TigerGeocoder:
         zips = self._zip_list(zip_code, city, state)
         t = f"r_{state}"
         best = None
-        for nid, name, nnorm in self._candidate_names(norm, state, limit=50):
-            for (zl, zr, lf, lt, rf, rt, x0, y0, x1, y1) in self.conn.execute(
+        # max_names=1: the exact street name only (FIND already picked it)
+        for nid, name, nnorm in self._candidate_names(norm, state, limit=max_names):
+            if zips:     # ZIP filter in SQL: far fewer rows on the Pi (2026-12-07)
+                q = ','.join('?' * len(zips))
+                rows = self.conn.execute(
+                    f"SELECT zl, zr, lf, lt, rf, rt, x0, y0, x1, y1 FROM {t} WHERE name_id = ? "
+                    f"AND (zl IN ({q}) OR zr IN ({q}))", [nid] + zips + zips)
+            else:
+                rows = self.conn.execute(
                     f"SELECT zl, zr, lf, lt, rf, rt, x0, y0, x1, y1 FROM {t} WHERE name_id = ?",
-                    (nid,)):
+                    (nid,))
+            for (zl, zr, lf, lt, rf, rt, x0, y0, x1, y1) in rows:
                 if zips and zl not in zips and zr not in zips:
                     continue
                 if near_lat is not None and not zips:

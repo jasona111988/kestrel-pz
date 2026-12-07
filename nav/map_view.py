@@ -32,6 +32,12 @@ def run_map_view(screen, shared_state=None):
     if shared_state and shared_state.get('input_handler') is not None:
         input_handler = shared_state['input_handler']
         _owns_input_handler = False
+    elif shared_state is not None:
+        # inside Atlas: its knob already posts keys; a second GPIO handler
+        # would clash with Atlas's and switch it off on cleanup
+        from ..common.input_handler import MockInputHandler
+        input_handler = MockInputHandler()
+        _owns_input_handler = False
     else:
         input_handler = create_input_handler()
         _owns_input_handler = True
@@ -50,11 +56,14 @@ def run_map_view(screen, shared_state=None):
         'launcher_shared_state': shared_state,
     }
 
-    # Pull user position from shared_state if available
-    if shared_state:
-        if shared_state.get('my_lat') is not None:
-            shared_data['user_lat'] = shared_state['my_lat']
-            shared_data['user_lon'] = shared_state['my_lon']
+    # Pull user position: radio GPS, else nav HOME (nav/position.py)
+    from .position import my_position
+    mine = my_position(shared_state)
+    if mine:
+        shared_data['user_lat'], shared_data['user_lon'] = mine[0], mine[1]
+    elif shared_state and shared_state.get('my_lat') is not None:
+        shared_data['user_lat'] = shared_state['my_lat']
+        shared_data['user_lon'] = shared_state['my_lon']
 
         # Pull settings from launcher if available
         master_settings = shared_state.get('master_settings', {})
@@ -92,7 +101,9 @@ def run_map_view(screen, shared_state=None):
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN:
-                if hasattr(input_handler, 'process_keyboard_event'):
+                if getattr(event, 'dial', False):
+                    input_handler.hold_pressed = True     # phone dial = HOLD
+                elif hasattr(input_handler, 'process_keyboard_event'):
                     input_handler.process_keyboard_event(event)
 
         if not running:
@@ -100,15 +111,17 @@ def run_map_view(screen, shared_state=None):
 
         rotation, select, hold, back = input_handler.poll()
 
-        if rotation:
+        while rotation:
             map_screen.handle_rotary(rotation)
+            rotation = input_handler.get_rotation()
         if select:
             map_screen.handle_rotary_press()
         if hold:
             map_screen.handle_hold()
         if back:
-            running = False
-            break
+            # step back inside the map first (popup, node cycle, button menu
+            # -> zooming); leaves when there is nothing left to close
+            map_screen.handle_back()
 
         # Check if map wants to exit (BCK button pressed)
         if map_screen.next_state is not None:

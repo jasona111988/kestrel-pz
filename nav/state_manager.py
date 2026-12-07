@@ -20,6 +20,7 @@ from .screens import (
     GPSMapScreen,
     SavedDestinationsScreen,
 )
+from .screens.find import FindScreen
 from .screens.crt_transition import CRTTransition
 
 # Settings file path - relative to this module's directory
@@ -98,6 +99,14 @@ class StateManager:
     
     def _get_user_position(self):
         """Get user position from GPS or override"""
+        # our radio's GPS first (Heltec V4 GPS via the mesh service)
+        try:
+            from .position import gps_position
+            p = gps_position(self.launcher_shared_state)
+            if p:
+                return p
+        except Exception:
+            pass
         if (self.saved_settings.get('user_location') == 'override' and
             self.saved_settings.get('override_lat') is not None and
             self.saved_settings.get('override_lon') is not None):
@@ -116,6 +125,7 @@ class StateManager:
             config.STATE_LATLON_ENTRY: LatLonEntryScreen,
             config.STATE_GPS_MAP: GPSMapScreen,
             config.STATE_SAVED_DESTINATIONS: SavedDestinationsScreen,
+            config.STATE_FIND: FindScreen,
         }
         
         if state in screen_classes:

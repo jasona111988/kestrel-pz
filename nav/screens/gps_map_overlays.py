@@ -80,6 +80,8 @@ class MapOverlays:
                 return 2
             elif btn == 'PAN/NAV':
                 return 2
+            elif btn == 'NODE':
+                return 1.4      # 4 letters (2026-12-07)
             else:
                 return 1
         
@@ -956,7 +958,7 @@ class MapOverlays:
         # Options
         from .gps_map_node_cycle import ACTION_NAV, ACTION_CHAT
         options = [
-            ('NAV', ACTION_NAV, True),
+            ('GO TO', ACTION_NAV, True),     # straight line to the node
             ('CHAT', ACTION_CHAT, nc.popup_chat_enabled),
         ]
         for i, (label, action_idx, enabled) in enumerate(options):

@@ -178,12 +178,26 @@ RECONNECT_INTERVAL = 900  # 15 minutes
 INITIAL_SYNC_GUARD = 15
 
 
+def _position_of(d):
+    """(lat, lon, alt) from a Meshtastic position dict; (None, None, None)
+    when missing or the 0,0 'no fix' value."""
+    pos = (d or {}).get('position') or {}
+    lat, lon = pos.get('latitude'), pos.get('longitude')
+    if lat is None and pos.get('latitudeI') is not None:
+        lat = pos['latitudeI'] * 1e-7
+    if lon is None and pos.get('longitudeI') is not None:
+        lon = pos['longitudeI'] * 1e-7
+    if lat is None or lon is None or (abs(lat) < 1e-6 and abs(lon) < 1e-6):
+        return None, None, None
+    return lat, lon, pos.get('altitude')
+
+
 class MeshNode:
     """Represents a node on the mesh network"""
 
     def __init__(self, node_id, long_name="", short_name="",
                  last_heard=None, snr=0.0, battery=0,
-                 hops_away=0):
+                 hops_away=0, latitude=None, longitude=None, altitude=None):
         self.node_id = node_id          # String "!hex" format
         self.long_name = long_name or node_id
         self.short_name = short_name or "????"
@@ -191,6 +205,11 @@ class MeshNode:
         self.snr = snr
         self.battery = battery
         self.hops_away = hops_away      # 0 = direct
+        # Position from the node's own GPS (mesh position packets / nodeDB),
+        # restored from V6 for SAT/NAV + MESH distances, Jase 2026-12-07
+        self.latitude = latitude
+        self.longitude = longitude
+        self.altitude = altitude        # metres above sea level, or None
 
     def time_since_heard(self):
         """Seconds since last heard (clamped to 0 for future timestamps)"""
@@ -282,6 +301,7 @@ class MeshtasticInterface:
         # Node database
         self.nodes = {}          # node_id (str) -> MeshNode
         self.my_node_id = None   # This device's !hex ID
+        self.my_position = None  # (lat, lon, alt, time) from our own radio GPS
         self.my_node_num = None  # This device's integer node number
 
         # Messages
@@ -444,15 +464,18 @@ class MeshtasticInterface:
         with self._lock:
             self.nodes["!11111111"] = MeshNode(
                 "!11111111", "BASE STATION", "BASE",
-                last_heard=datetime.now(), snr=8.5, battery=100
+                last_heard=datetime.now(), snr=8.5, battery=100,
+                latitude=34.0522, longitude=-118.2437, altitude=71.0
             )
             self.nodes["!22222222"] = MeshNode(
                 "!22222222", "MOBILE ONE", "MOB1",
-                last_heard=datetime.now(), snr=3.2, battery=72
+                last_heard=datetime.now(), snr=3.2, battery=72,
+                latitude=34.0580, longitude=-118.2500, altitude=85.0
             )
             self.nodes["!33333333"] = MeshNode(
                 "!33333333", "RELAY NORTH", "RLY1",
-                last_heard=datetime.now(), snr=-1.0, battery=45
+                last_heard=datetime.now(), snr=-1.0, battery=45,
+                latitude=34.0700, longitude=-118.2300, altitude=120.0
             )
 
     # =========================================================================
@@ -660,7 +683,10 @@ class MeshtasticInterface:
 
                     node_id = _node_num_to_id(int(node_num_raw))
 
+                    lat, lon, alt = _position_of(node)
                     if node_id == self.my_node_id:
+                        if lat is not None:     # our own radio's GPS (e.g. V4)
+                            self.my_position = (lat, lon, alt, time.time())
                         continue
 
                     user = node.get('user', {})
@@ -683,10 +709,13 @@ class MeshtasticInterface:
                     battery = device_metrics.get('batteryLevel', 0)
                     hops = node.get('hopsAway', 0)
 
+                    old = self.nodes.get(node_id)
+                    if lat is None and old is not None:     # keep last known
+                        lat, lon, alt = old.latitude, old.longitude, old.altitude
                     self.nodes[node_id] = MeshNode(
                         node_id, long_name, short_name,
                         last_heard=last_heard, snr=snr, battery=battery,
-                        hops_away=hops
+                        hops_away=hops, latitude=lat, longitude=lon, altitude=alt
                     )
 
             log.info(f"Synced {len(self.nodes)} nodes from device "
@@ -755,6 +784,18 @@ class MeshtasticInterface:
             # ---- Decode packet ----
             decoded = packet.get('decoded', {})
             portnum = decoded.get('portnum', '')
+
+            # ---- Position broadcasts: keep node positions live ----
+            if portnum == 'POSITION_APP' and from_raw is not None:
+                lat, lon, alt = _position_of(decoded)
+                if lat is not None:
+                    if sender_id == self.my_node_id:
+                        self.my_position = (lat, lon, alt, time.time())
+                    else:
+                        with self._lock:
+                            n = self.nodes.get(sender_id)
+                            if n is not None:
+                                n.latitude, n.longitude, n.altitude = lat, lon, alt
 
             # ---- Atlas control messages (HELLO / room invites) ----
             if portnum == 'PRIVATE_APP':
@@ -895,7 +936,10 @@ class MeshtasticInterface:
 
             node_id = _node_num_to_id(int(node_num_raw))
 
+            lat, lon, alt = _position_of(node)
             if node_id == self.my_node_id:
+                if lat is not None:
+                    self.my_position = (lat, lon, alt, time.time())
                 return
 
             user = node.get('user', {})
@@ -919,10 +963,13 @@ class MeshtasticInterface:
             hops = node.get('hopsAway', 0)
 
             with self._lock:
+                old = self.nodes.get(node_id)
+                if lat is None and old is not None:         # keep last known
+                    lat, lon, alt = old.latitude, old.longitude, old.altitude
                 self.nodes[node_id] = MeshNode(
                     node_id, long_name, short_name,
                     last_heard=last_heard, snr=snr, battery=battery,
-                    hops_away=hops
+                    hops_away=hops, latitude=lat, longitude=lon, altitude=alt
                 )
 
             log.info(f"Node updated: {short_name} ({node_id})")
@@ -1129,6 +1176,35 @@ class MeshtasticInterface:
             nodes = list(self.nodes.values())
         nodes.sort(key=lambda n: n.last_heard, reverse=True)
         return nodes
+
+    def get_positioned_nodes(self, max_age=7200):
+        """Nodes with a known position heard within max_age seconds (None =
+        any age), as dicts for SAT/NAV (restored from V6, 2026-12-07)."""
+        out = []
+        with self._lock:
+            nodes = list(self.nodes.values())
+        for n in nodes:
+            if n.latitude is None or n.longitude is None:
+                continue
+            age = n.time_since_heard()
+            if max_age is not None and age > max_age:
+                continue
+            out.append({
+                'node_id': n.node_id, 'long_name': n.long_name,
+                'short_name': n.short_name, 'lat': n.latitude, 'lon': n.longitude,
+                'alt': n.altitude, 'last_heard': n.last_heard.timestamp(),
+                'snr': n.snr, 'battery': n.battery, 'hops': n.hops_away,
+            })
+        return out
+
+    def get_my_position(self, max_age=None):
+        """(lat, lon) from our own radio's GPS, or None."""
+        p = getattr(self, 'my_position', None)
+        if not p:
+            return None
+        if max_age is not None and time.time() - p[3] > max_age:
+            return None
+        return p[0], p[1]
 
     def get_node_count(self):
         """Number of recently heard nodes"""

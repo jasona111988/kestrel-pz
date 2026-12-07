@@ -200,11 +200,13 @@ STATE_ADDRESS_ENTRY = 'address_entry'
 STATE_LATLON_ENTRY = 'latlon_entry'
 STATE_GPS_MAP = 'gps_map'
 STATE_SAVED_DESTINATIONS = 'saved_destinations'
+STATE_FIND = 'find'                # one-line T9 search (Jase, 2026-12-07)
 
 # =============================================================================
 # MAIN MENU
 # =============================================================================
 MAIN_MENU_ITEMS = [
+    ('FIND', STATE_FIND),
     ('SEARCH BY ADDRESS', STATE_ADDRESS_ENTRY),
     ('SEARCH BY LAT/LON', STATE_LATLON_ENTRY),
     ('SAVED DESTINATIONS', STATE_SAVED_DESTINATIONS),
