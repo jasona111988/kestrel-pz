@@ -32,6 +32,8 @@ except ImportError:
 
 
 VIEW_LIST, VIEW_WIFI, VIEW_WIFI_PW, VIEW_WIFI_MSG, VIEW_INFO, VIEW_PROC, VIEW_BT, VIEW_BT_MSG, VIEW_BT_DEV, VIEW_BT_ASK, VIEW_LOCK_CODE, VIEW_UPDATE, VIEW_RADIO = range(13)
+# saved Wi-Fi network menu + FORGET confirm (Jase, 2026-12-07)
+VIEW_WIFI_NET, VIEW_WIFI_ASK = 13, 14
 
 
 class SettingsScreen(BaseScreen):
@@ -248,6 +250,10 @@ class SettingsScreen(BaseScreen):
         self.scanning = False
         self.wifi_sel = 0
         self.wifi_scroll = 0.0
+        self.saved = []              # saved Wi-Fi networks (netinfo.saved_networks)
+        self.wifi_net = None         # saved network whose menu is open
+        self.wifi_net_sel = 0
+        self.wifi_ask_sel = 0
         self.pw_ssid = ''
         self.pw_text = ''
         self.msg = ''
@@ -293,10 +299,92 @@ class SettingsScreen(BaseScreen):
         self.scanning = True
 
         def work():
+            self.saved = netinfo.saved_networks()
             self.networks = netinfo.scan()
+            self.saved = netinfo.saved_networks()
             self.scanning = False
-            self.wifi_sel = min(self.wifi_sel, len(self.networks))
+            self.wifi_sel = min(self.wifi_sel, len(self._wifi_rows()))
         self._bg(work)
+
+    def _refresh_saved(self):
+        def work():
+            self.saved = netinfo.saved_networks()
+            if self.wifi_net:
+                # keep the open menu in step (AUTO RECONNECT / connected)
+                for n in self.saved:
+                    if n['uuid'] == self.wifi_net['uuid']:
+                        self.wifi_net = dict(n)
+        self._bg(work)
+
+    def _wifi_rows(self):
+        """WIFI list rows after RESCAN: networks in range (strongest first),
+        then saved networks that are out of range.
+        Each row: (ssid, signal or None, secured, saved dict or None)."""
+        by_ssid = {}
+        for n in self.saved:
+            # the connected / auto-reconnecting profile wins if two share a name
+            if n['ssid'] not in by_ssid or n['active'] or (n['auto'] and not by_ssid[n['ssid']]['active']):
+                by_ssid[n['ssid']] = n
+        rows, seen = [], set()
+        for ssid, sig, secured in self.networks:
+            rows.append((ssid, sig, secured, by_ssid.get(ssid)))
+            seen.add(ssid)
+        for n in self.saved:
+            if n['ssid'] not in seen and by_ssid.get(n['ssid']) is n:
+                rows.append((n['ssid'], None, True, n))
+                seen.add(n['ssid'])
+        return rows
+
+    def _wifi_actions(self):
+        n = self.wifi_net or {}
+        connected = n.get('active') or (self.net.get('ssid') and self.net.get('ssid') == n.get('ssid'))
+        # (no BACK row: holding the knob goes back)
+        return [('_wconn', 'DISCONNECT' if connected else 'CONNECT'),
+                ('_wauto', 'AUTO RECONNECT: ' + ('ON' if n.get('auto') else 'OFF')),
+                ('_wforget', 'FORGET')]
+
+    WIFI_ASK_ITEMS = [('_no', 'NO'), ('_yes', 'YES, FORGET')]
+
+    def _wifi_job(self, start_msg, fn, done_msg=None):
+        """Run a saved-network action in the background on the message view."""
+        self.view = VIEW_WIFI_MSG
+        self.busy = True
+        self.msg = start_msg
+
+        def work():
+            ok, m = fn()
+            self.msg = (done_msg or m) if ok else m
+            self.saved = netinfo.saved_networks()
+            self.busy = False
+            self._refresh_net()
+        self._bg(work)
+
+    def _wifi_net_select(self):
+        acts = self._wifi_actions()
+        act = acts[self.wifi_net_sel % len(acts)][0]
+        n = self.wifi_net or {}
+        if act == '_wconn':
+            if 'DISCONNECT' == acts[0][1]:
+                self._wifi_job("DISCONNECTING...", netinfo.disconnect,
+                               "DISCONNECTED" + (" UNTIL RESTART" if any(s['auto'] for s in self.saved) else ""))
+            else:
+                ssid = n.get('ssid', '')
+                self._wifi_job(f"CONNECTING TO {ssid[:16]}...", lambda: netinfo.connect_saved(n['uuid']),
+                               f"CONNECTED TO {ssid[:16]}")
+        elif act == '_wauto':
+            on = not n.get('auto')
+            ok, m = netinfo.set_autoconnect(n['uuid'], on)
+            if ok:
+                n['auto'] = on
+                for s in self.saved:
+                    if s['uuid'] == n['uuid']:
+                        s['auto'] = on
+            else:
+                self.msg, self.busy = m, False
+                self.view = VIEW_WIFI_MSG
+        elif act == '_wforget':
+            self.wifi_ask_sel = 0
+            self.view = VIEW_WIFI_ASK
 
     def _connect(self, ssid, password):
         self.view = VIEW_WIFI_MSG
@@ -307,6 +395,7 @@ class SettingsScreen(BaseScreen):
         def work():
             ok, m = netinfo.connect(ssid, password)
             self.msg = m if not ok else f"CONNECTED TO {ssid}"
+            self.saved = netinfo.saved_networks()
             self.busy = False
             self._refresh_net()
         self._bg(work)
@@ -515,8 +604,12 @@ class SettingsScreen(BaseScreen):
             self.render_in_time = time.time()
             self.render_in_active = True
         elif self.view == VIEW_WIFI:
-            n = len(self.networks) + 1          # +1 = RESCAN
+            n = len(self._wifi_rows()) + 1      # +1 = RESCAN
             self.wifi_sel = (self.wifi_sel + direction) % n
+        elif self.view == VIEW_WIFI_NET:
+            self.wifi_net_sel = (self.wifi_net_sel + direction) % len(self._wifi_actions())
+        elif self.view == VIEW_WIFI_ASK:
+            self.wifi_ask_sel = (self.wifi_ask_sel + direction) % len(self.WIFI_ASK_ITEMS)
         elif self.view == VIEW_BT:
             n = len(self._bt_list()) + 1        # +1 = SCAN
             self.bt_sel = (self.bt_sel + direction) % n
@@ -534,9 +627,15 @@ class SettingsScreen(BaseScreen):
             if self.wifi_sel == 0:
                 self._start_scan()
                 return
-            if self.wifi_sel - 1 < len(self.networks):
-                ssid, _, secured = self.networks[self.wifi_sel - 1]
-                if secured:
+            rows = self._wifi_rows()
+            if self.wifi_sel - 1 < len(rows):
+                ssid, _, secured, saved = rows[self.wifi_sel - 1]
+                if saved:
+                    # saved network: CONNECT/DISCONNECT, AUTO RECONNECT, FORGET
+                    self.wifi_net = dict(saved)
+                    self.wifi_net_sel = 0
+                    self.view = VIEW_WIFI_NET
+                elif secured:
                     self.pw_ssid, self.pw_text = ssid, ''
                     self.view = VIEW_WIFI_PW
                     self.wants_text = True
@@ -547,6 +646,20 @@ class SettingsScreen(BaseScreen):
         if self.view == VIEW_WIFI_MSG:
             if not self.busy:
                 self.view = VIEW_WIFI
+            return
+        if self.view == VIEW_WIFI_NET:
+            self._wifi_net_select()
+            return
+        if self.view == VIEW_WIFI_ASK:
+            act = self.WIFI_ASK_ITEMS[self.wifi_ask_sel % len(self.WIFI_ASK_ITEMS)][0]
+            if act == '_no':
+                self.view = VIEW_WIFI_NET
+                return
+            n = self.wifi_net or {}
+            self.wifi_net = None
+            self.wifi_sel = 0
+            self._wifi_job("FORGETTING...", lambda: netinfo.forget(n['uuid']),
+                           f"FORGOT {n.get('ssid', '')[:18]}")
             return
         if self.view == VIEW_BT:
             if self.bt_sel == 0:
@@ -670,6 +783,7 @@ class SettingsScreen(BaseScreen):
                 self.wifi_sel = 0
                 self._preload_ring_frames()
                 self._refresh_net()
+                self._refresh_saved()
                 if not self.networks:
                     self._start_scan()
             elif key == '_device':
@@ -887,6 +1001,12 @@ class SettingsScreen(BaseScreen):
             if not self.busy:
                 self.view = VIEW_WIFI
             return
+        if self.view == VIEW_WIFI_NET:
+            self.view = VIEW_WIFI
+            return
+        if self.view == VIEW_WIFI_ASK:
+            self.view = VIEW_WIFI_NET
+            return
         if self.view == VIEW_WIFI_PW:
             self.view = VIEW_WIFI
             self.wants_text = False
@@ -1098,9 +1218,14 @@ class SettingsScreen(BaseScreen):
             s = self.font_row.render(status, True, config.COLOR_DIM)
             self.screen.blit(s, s.get_rect(center=(self.center_x, 112)))
             items = [("RESCAN", "")]
-            for ssid, sig, secured in self.networks:
+            for ssid, sig, secured, saved in self._wifi_rows():
                 mark = '*' if ssid == cur else ''
-                items.append((mark + ssid[:18], f"{sig}%{' L' if secured else ''}"))
+                if saved:
+                    # saved networks: no lock mark (password already stored)
+                    val = ('ON ' if ssid == cur else 'SAVED ') + (f"{sig}%" if sig is not None else '')
+                else:
+                    val = f"{sig}%{' L' if secured else ''}"
+                items.append((mark + ssid[:18], val.strip()))
             self.screen.set_clip(pygame.Rect(0, 128, self.width, self.LIST_BOTTOM - 128))
             self._draw_rolodex(items, self.wifi_scroll, self.wifi_sel)
             self.screen.set_clip(None)
@@ -1129,6 +1254,25 @@ class SettingsScreen(BaseScreen):
                 items.append((d['label'][:19].upper(), ' '.join(x for x in (role, state) if x)))
             self.screen.set_clip(pygame.Rect(0, 128, self.width, self.LIST_BOTTOM - 128))
             self._draw_rolodex(items, self.bt_scroll, self.bt_sel)
+            self.screen.set_clip(None)
+        elif self.view == VIEW_WIFI_NET:
+            n = self.wifi_net or {}
+            self._draw_title("WIFI")
+            self._text_c(n.get('ssid', '')[:22].upper(), 118, self.font_value, config.COLOR_BRIGHT)
+            is_cur = n.get('active') or (self.net.get('ssid') == n.get('ssid'))
+            self._text_c("CONNECTED" if is_cur else "SAVED", 146, self.font_small, config.COLOR_DIM)
+            items = [(name, '') for _, name in self._wifi_actions()]
+            self.screen.set_clip(pygame.Rect(0, 160, self.width, self.LIST_BOTTOM - 160))
+            self._draw_rolodex(items, float(self.wifi_net_sel), self.wifi_net_sel)
+            self.screen.set_clip(None)
+        elif self.view == VIEW_WIFI_ASK:
+            n = self.wifi_net or {}
+            self._draw_title("FORGET NETWORK?", self._sel_font(40))
+            self._text_c(n.get('ssid', '')[:22].upper(), 118, self.font_value, config.COLOR_BRIGHT)
+            self._text_c("PASSWORD WILL BE ERASED", 146, self.font_small, config.COLOR_DIM)
+            items = [(name, '') for _, name in self.WIFI_ASK_ITEMS]
+            self.screen.set_clip(pygame.Rect(0, 160, self.width, self.LIST_BOTTOM - 160))
+            self._draw_rolodex(items, float(self.wifi_ask_sel), self.wifi_ask_sel)
             self.screen.set_clip(None)
         elif self.view == VIEW_BT_DEV:
             d = self.bt_dev or {}
