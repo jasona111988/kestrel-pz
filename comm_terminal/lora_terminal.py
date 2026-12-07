@@ -1748,7 +1748,8 @@ class LoRaTerminal:
                 self.send_result_text = "NO ACK"
             elif result == DELIVERY_SENT:
                 pending_entry.delivery = DELIVERY_SENT
-                self.send_result_text = "ROOM SENT" if room else "BROADCAST SENT"
+                # no "BROADCAST SENT" / "ROOM SENT" notice: superfluous (Jase)
+                self.send_result_text = ""
             else:
                 pending_entry.delivery = DELIVERY_SENT
                 self.send_result_text = "SENT"
@@ -1762,8 +1763,11 @@ class LoRaTerminal:
 
             self.composed_text = ""
 
-            self.send_state = SEND_RESULT
-            self.send_result_time = time.time()
+            if self.send_result_text:
+                self.send_state = SEND_RESULT
+                self.send_result_time = time.time()
+            else:
+                self.send_state = SEND_IDLE
 
             # Invalidate chat display
             self.chat_area.invalidate_cache()
