@@ -8,6 +8,7 @@ from .node_id import NodeIdScreen
 from .cfg import ConfigScreen
 from .psk import PskScreen
 from .rooms import RoomsScreen
+from .invite import InviteScreen
 
 __all__ = [
     'ContactPanel',
@@ -15,4 +16,5 @@ __all__ = [
     'ConfigScreen',
     'PskScreen',
     'RoomsScreen',
+    'InviteScreen',
 ]

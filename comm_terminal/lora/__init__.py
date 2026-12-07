@@ -134,6 +134,17 @@ def room_code_from_name(name):
     return None
 
 
+# ---- Atlas-to-Atlas control messages (Jase, 2026-12-07) ----
+# Sent on Meshtastic's PRIVATE_APP port, which phones and other radios
+# ignore. HELLO marks a radio as an Atlas unit (so only Atlas units are
+# offered as invitees); INV carries a room invite as a direct message
+# (Meshtastic encrypts direct messages to the receiving radio).
+ATLAS_PORT = 256                  # PRIVATE_APP
+ATLAS_MAGIC = b'ATL1|'
+HELLO_INTERVAL = 1800             # re-announce every 30 min
+HELLO_REPLY_GAP = 600             # answer one unit's HELLO at most every 10 min
+
+
 def room_conv_id(code):
     return f"{ROOM_CONV_PREFIX}{code}"
 
@@ -305,6 +316,12 @@ class MeshtasticInterface:
         self.dest_room = None    # room code being talked in, or None
         self.room_busy = False   # a join/leave is being written
 
+        # Other Atlas units (node ids) and room invites waiting for an answer
+        self.atlas_nodes = set()
+        self.pending_invites = []      # dicts: from_id, from_name, code, time
+        self._last_hello = 0.0
+        self._hello_replied = {}       # node id -> monotonic time
+
         # ACK tracking for pending sends
         self._pending_ack_id = None
         self._ack_event = threading.Event()
@@ -375,6 +392,7 @@ class MeshtasticInterface:
                 self._read_rooms()
                 self._apply_display_settings()
                 self._set_radio_clock()
+                self.send_hello()
 
                 self.connected = True
                 self.stub_mode = False
@@ -413,6 +431,7 @@ class MeshtasticInterface:
         self.channel_mode = CHANNEL_PUBLIC
         self.channel_name = ""
         self._add_stub_nodes()
+        self.atlas_nodes.add("!22222222")     # demo Atlas unit
         log.info("Running in stub mode with fake nodes")
 
     def _add_stub_nodes(self):
@@ -702,6 +721,11 @@ class MeshtasticInterface:
             # ---- Decode packet ----
             decoded = packet.get('decoded', {})
             portnum = decoded.get('portnum', '')
+
+            # ---- Atlas control messages (HELLO / room invites) ----
+            if portnum == 'PRIVATE_APP':
+                self._on_atlas_packet(packet, decoded)
+                return
 
             # ---- ACK/NAK detection via ROUTING_APP ----
             if portnum == 'ROUTING_APP':
@@ -1174,6 +1198,9 @@ class MeshtasticInterface:
 
         now = time.monotonic()
 
+        if now - self._last_hello >= HELLO_INTERVAL:
+            threading.Thread(target=self.send_hello, daemon=True).start()
+
         # Periodic full reconnect for firmware-level nodeDB refresh
         if now - self._last_reconnect >= RECONNECT_INTERVAL:
             thread = threading.Thread(
@@ -1489,3 +1516,84 @@ class MeshtasticInterface:
             return False
         finally:
             self.room_busy = False
+
+    # =========================================================================
+    # ATLAS UNITS + ROOM INVITES (Jase, 2026-12-07)
+    # =========================================================================
+    def is_atlas(self, node_id):
+        return node_id in self.atlas_nodes
+
+    def atlas_node_list(self):
+        """Known Atlas units (MeshNode), most recently heard first."""
+        with self._lock:
+            nodes = [n for nid, n in self.nodes.items() if nid in self.atlas_nodes]
+        nodes.sort(key=lambda n: n.last_heard, reverse=True)
+        return nodes
+
+    def _send_atlas(self, body, dest=None):
+        if self.stub_mode or not self.interface:
+            log.info(f"Stub: atlas msg {body!r} -> {dest or 'all'}")
+            return True
+        try:
+            self.interface.sendData(
+                ATLAS_MAGIC + body,
+                destinationId=_id_to_node_num(dest) if dest else '^all',
+                portNum=ATLAS_PORT, wantAck=bool(dest))
+            return True
+        except Exception as e:
+            log.error(f"Atlas msg send failed: {e}")
+            return False
+
+    def send_hello(self, dest=None):
+        """Tell other Atlas units this radio is an Atlas."""
+        if dest is None:
+            self._last_hello = time.monotonic()
+        return self._send_atlas(b'HELLO', dest)
+
+    def send_invite(self, node_id, code):
+        """Invite one Atlas unit to room `code` (direct message)."""
+        return self._send_atlas(f"INV|{code}".encode('ascii'), node_id)
+
+    def _on_atlas_packet(self, packet, decoded):
+        payload = decoded.get('payload', b'') or b''
+        if isinstance(payload, str):           # some library versions: base64
+            import base64
+            try:
+                payload = base64.b64decode(payload)
+            except Exception:
+                payload = payload.encode('latin-1', 'ignore')
+        if not payload.startswith(ATLAS_MAGIC):
+            return
+        body = payload[len(ATLAS_MAGIC):].decode('ascii', 'ignore')
+        from_raw = packet.get('fromId', packet.get('from'))
+        from_id = _node_num_to_id(from_raw) if isinstance(from_raw, int) else str(from_raw)
+        if not from_id or from_id == self.my_node_id:
+            return
+        new_unit = from_id not in self.atlas_nodes
+        self.atlas_nodes.add(from_id)
+        if new_unit:
+            log.info(f"Atlas unit found: {from_id}")
+        to_raw = packet.get('toId', packet.get('to'))
+        to_bcast = to_raw in ('^all', '!ffffffff', 0xFFFFFFFF)
+
+        if body == 'HELLO':
+            if to_bcast:
+                last = self._hello_replied.get(from_id, -1e9)
+                if time.monotonic() - last > HELLO_REPLY_GAP:
+                    self._hello_replied[from_id] = time.monotonic()
+                    threading.Thread(target=self.send_hello, args=(from_id,),
+                                     daemon=True).start()
+            return
+
+        if body.startswith('INV|'):
+            code = body[4:8]
+            if len(code) == ROOM_CODE_LEN and code.isdigit() and not to_bcast:
+                with self._lock:
+                    node = self.nodes.get(from_id)
+                name = node.short_name if node else from_id[-4:]
+                if not any(i['code'] == code and i['from_id'] == from_id
+                           for i in self.pending_invites):
+                    self.pending_invites.append({
+                        'from_id': from_id, 'from_name': name,
+                        'code': code, 'time': time.time()})
+                log.info(f"Room invite {code} from {name}")

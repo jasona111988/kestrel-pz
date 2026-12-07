@@ -34,6 +34,8 @@ MODE_CONV_ACTION = 'conv_action'
 MODE_T9 = 't9'
 MODE_MSG_INFO = 'msg_info'
 MODE_ROOMS = 'rooms'           # chat rooms (Jase, 2026-12-07)
+MODE_INVITE = 'invite'         # pick Atlas units to invite to a room
+MODE_INVITE_RX = 'invite_rx'   # an invite arrived: JOIN / IGNORE
 
 # Menu button indices (bottom curved menu — 4 buttons; voice TALK removed)
 BTN_KEY = 0

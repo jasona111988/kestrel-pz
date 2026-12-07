@@ -24,6 +24,7 @@ except ImportError:
 
 from ...ui.components import draw_text_centered
 from .. import ROOM_CODE_LEN, room_conv_id
+from ..constants import MODE_INVITE
 
 DIGITS = '0123456789'
 
@@ -71,7 +72,12 @@ class RoomsScreen:
         t = self.t
         if self._joined and not self.busy:
             # join finished in the worker thread: open the room's chat
-            code, self._joined = self._joined, None
+            (code, result), self._joined = self._joined, None
+            if result == 'ok':
+                # new room: offer to invite other Atlas units (Jase, 2026-12-07)
+                t.invite_screen.enter(code, after_join=True)
+                t.screen_mode = MODE_INVITE
+                return
             t.switch_chat(room_conv_id(code))
             t.return_to_main()
             return
@@ -199,7 +205,7 @@ class RoomsScreen:
             result = mesh.join_room(code)
             self.message = _JOIN_MESSAGES.get(result, "").format(code=code)
             if result in ('ok', 'already'):
-                self._joined = code
+                self._joined = (code, result)
             self.busy = False
 
         threading.Thread(target=work, daemon=True).start()

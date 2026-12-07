@@ -65,6 +65,7 @@ from .lora.constants import (
     MODE_MESH_ADD_ID, MODE_NODE_ID,
     MODE_CFG, MODE_CFG_EDIT, MODE_PSK, MODE_T9,
     MODE_CONV_BROWSE, MODE_CONV_ACTION, MODE_MSG_INFO, MODE_ROOMS,
+    MODE_INVITE, MODE_INVITE_RX,
     BTN_KEY, BTN_MESH, BTN_CONV, BTN_CFG,
     BTN_CONV_MENU, BTN_AREA_CHAT,
     NUM_SELECTIONS_BASE, NUM_SELECTIONS_CONV,
@@ -76,7 +77,7 @@ from .lora.constants import (
 )
 from .lora.screens import (
     ContactPanel, NodeIdScreen,
-    ConfigScreen, PskScreen, RoomsScreen,
+    ConfigScreen, PskScreen, RoomsScreen, InviteScreen,
 )
 from .lora.screens.t9_keyboard import T9Keyboard
 from .lora.screens import t9_ring as _t9_ring
@@ -216,6 +217,8 @@ class LoRaTerminal:
         self.cfg_screen = ConfigScreen(self)
         self.psk_screen = PskScreen(self)
         self.rooms_screen = RoomsScreen(self)
+        self.invite_screen = InviteScreen(self)
+        self._invite_rx_cursor = 0
         # Message entry screen (attribute name kept from the T9 days)
         self.t9_keyboard = _make_text_entry(self)
         self.t9_ring = self.t9_keyboard if isinstance(self.t9_keyboard, T9Ring) else None
@@ -276,6 +279,7 @@ class LoRaTerminal:
             MODE_CFG_EDIT: self.cfg_screen,
             MODE_PSK: self.psk_screen,
             MODE_ROOMS: self.rooms_screen,
+            MODE_INVITE: self.invite_screen,
         }
 
         ring = self.t9_ring if (self.screen_mode == MODE_T9
@@ -604,6 +608,8 @@ class LoRaTerminal:
                 self.contact_panel.active_filter_index = saved['active_filter_index']
             if 'last_sent_text' in saved:
                 self.last_sent_text = saved['last_sent_text']
+            if 'atlas_nodes' in saved:
+                self.mesh.atlas_nodes.update(saved['atlas_nodes'])
             # NOTE: active_chat intentionally NOT restored — always start on BROADCAST
         except Exception as e:
             log.error(f"Error loading LoRa config: {e}")
@@ -630,6 +636,7 @@ class LoRaTerminal:
                 'conv_menu_visible': self.conv_menu_visible,
                 'active_filter_index': self.contact_panel.active_filter_index,
                 'last_sent_text': self.last_sent_text,
+                'atlas_nodes': sorted(self.mesh.atlas_nodes),
             }
             with open(config.LORA_CONFIG_FILE, 'w') as f:
                 json.dump(data, f, indent=2)
@@ -837,6 +844,8 @@ class LoRaTerminal:
             MODE_CFG: "RADIO CONFIG",
             MODE_PSK: "CHANNEL KEY",
             MODE_ROOMS: "JOIN ROOM",
+            MODE_INVITE: "INVITE",
+            MODE_INVITE_RX: "ROOM INVITE",
             MODE_T9: "KEYBOARD",
             MODE_CONV_BROWSE: "CONVERSATIONS",
             MODE_CONV_ACTION: "CONVERSATIONS",
@@ -947,6 +956,13 @@ class LoRaTerminal:
         if self.screen_mode == MODE_MSG_INFO:
             self._draw_msg_info_popup()
 
+        # Room invite arrived (Jase, 2026-12-07)
+        if self.screen_mode == MODE_MAIN and self.mesh.pending_invites:
+            self._invite_rx_cursor = 0
+            self.screen_mode = MODE_INVITE_RX
+        if self.screen_mode == MODE_INVITE_RX:
+            self._draw_invite_rx()
+
     def _draw_conv_action_menu(self):
         items = self.conv_menu.items
         sel = self.conv_menu.selected_index
@@ -958,7 +974,7 @@ class LoRaTerminal:
             actions = ["CHAT", "DELETE", "CANCEL"]
         elif getattr(item, 'is_room', False):
             leave = "CONFIRM?" if getattr(self, '_room_leave_armed', False) else "LEAVE"
-            actions = ["CHAT", "DEL CHAT", leave]
+            actions = ["CHAT", "INVITE", "DEL CHAT", leave]
         else:
             is_pinned = self.is_conv_pinned(item.node_id) if item.node_id else False
             pin_label = "UNPIN" if is_pinned else "PIN"
@@ -1200,6 +1216,7 @@ class LoRaTerminal:
             MODE_CFG_EDIT: self.cfg_screen,
             MODE_PSK: self.psk_screen,
             MODE_ROOMS: self.rooms_screen,
+            MODE_INVITE: self.invite_screen,
             MODE_T9: self.t9_keyboard,
         }
 
@@ -1228,6 +1245,8 @@ class LoRaTerminal:
             return self._handle_conv_action(event)
         if self.screen_mode == MODE_MSG_INFO:
             return self._handle_msg_info(event)
+        if self.screen_mode == MODE_INVITE_RX:
+            return self._handle_invite_rx(event)
 
         return self._handle_key_main(event)
 
@@ -1358,7 +1377,7 @@ class LoRaTerminal:
         is_room = (not is_bcast and _sel < len(_items)
                    and getattr(_items[_sel], 'is_room', False))
         if is_room:
-            num_actions = 3   # room: CHAT / DEL CHAT / LEAVE
+            num_actions = 4   # room: CHAT / INVITE / DEL CHAT / LEAVE
 
         if event.key == pygame.K_UP:
             self.conv_action_cursor = (self.conv_action_cursor - 1) % num_actions
@@ -1373,12 +1392,24 @@ class LoRaTerminal:
                 item = items[sel]
                 idx = self.conv_action_cursor
 
-                if is_room and idx == 2:   # LEAVE, press again to confirm
-                    if not getattr(self, '_room_leave_armed', False):
-                        self._room_leave_armed = True
+                if is_room:
+                    code = room_code_from_conv(item.node_id)
+                    if idx == 0:                      # CHAT
+                        self.switch_chat(item.node_id)
+                        self.screen_mode = MODE_MAIN
+                        self.conv_menu.focused = False
+                    elif idx == 1:                    # INVITE
+                        self.conv_menu.focused = False
+                        self.invite_screen.enter(code)
+                        self._transition_to_fullscreen(MODE_INVITE, self.invite_screen)
+                    elif idx == 2:                    # DEL CHAT
+                        self.delete_chat_messages(item.node_id)
+                        self.screen_mode = MODE_CONV_BROWSE
+                    elif not getattr(self, '_room_leave_armed', False):
+                        self._room_leave_armed = True # LEAVE: press again
                     else:
                         self._room_leave_armed = False
-                        self._leave_room(room_code_from_conv(item.node_id))
+                        self._leave_room(code)
                         self.screen_mode = MODE_CONV_BROWSE
                     return None
 
@@ -1426,6 +1457,80 @@ class LoRaTerminal:
             self.screen_mode = MODE_CONV_BROWSE
         return None
 
+    # =========================================================================
+    # ROOM INVITES (Jase, 2026-12-07)
+    # =========================================================================
+    def flash_status(self, text, seconds=2.5):
+        """Show a short result in the status box."""
+        self.send_result_text = text
+        self.send_result_duration = seconds
+        self.send_state = SEND_RESULT
+        self.send_result_time = time.time()
+
+    def _draw_invite_rx(self):
+        if not self.mesh.pending_invites:
+            self.screen_mode = MODE_MAIN
+            return
+        inv = self.mesh.pending_invites[0]
+        w, h = 280, 112
+        x = (config.SCREEN_WIDTH - w) // 2
+        y = config.CHAT_AREA_Y + 40
+        bg = pygame.Surface((w, h), pygame.SRCALPHA)
+        bg.fill(_tc((10, 5, 0, 235)))
+        self.screen.blit(bg, (x, y))
+        pulse = 0.75 + 0.25 * math.sin(self.pulse_time * 3)
+        edge = tuple(int(c * pulse) for c in config.COLOR_BRIGHT)
+        pygame.draw.rect(self.screen, edge, (x, y, w, h), 2)
+        draw_text_centered(self.screen, "ROOM INVITE", y + 16,
+                           self.font_label, config.COLOR_BRIGHT)
+        draw_text_centered(self.screen, f"{inv['from_name']} INVITES YOU TO",
+                           y + 40, self.font_medium, config.COLOR_TEXT)
+        draw_text_centered(self.screen, f"ROOM {inv['code']}", y + 60,
+                           self.font_medium, config.COLOR_HIGHLIGHT)
+        for k, label in enumerate(("JOIN", "IGNORE")):
+            bw = 80
+            bx = config.SCREEN_CENTER_X - bw - 8 + k * (bw + 16)
+            by = y + h - 32
+            sel = (k == self._invite_rx_cursor)
+            color = config.COLOR_HIGHLIGHT if sel else config.COLOR_DIM
+            pygame.draw.rect(self.screen, color, (bx, by, bw, 24), 2 if sel else 1)
+            surf = self.font_label.render(label, True, color)
+            self.screen.blit(surf, surf.get_rect(center=(bx + bw // 2, by + 12)))
+
+    def _handle_invite_rx(self, event):
+        if not self.mesh.pending_invites:
+            self.screen_mode = MODE_MAIN
+            return None
+        if event.key in (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT):
+            self._invite_rx_cursor = 1 - self._invite_rx_cursor
+        elif event.key == pygame.K_ESCAPE:
+            self.mesh.pending_invites.pop(0)
+            self.screen_mode = MODE_MAIN
+        elif event.key == pygame.K_RETURN:
+            inv = self.mesh.pending_invites.pop(0)
+            self.screen_mode = MODE_MAIN
+            if self._invite_rx_cursor == 0:
+                self._join_from_invite(inv['code'])
+        return None
+
+    def _join_from_invite(self, code):
+        if self.mesh.room_index(code) is not None:
+            self.switch_chat(room_conv_id(code))
+            return
+        self.flash_status(f"JOINING ROOM {code}...", 30)
+
+        def work():
+            result = self.mesh.join_room(code)
+            if result in ('ok', 'already'):
+                self.switch_chat(room_conv_id(code))
+                self.flash_status(f"JOINED ROOM {code}")
+            elif result == 'full':
+                self.flash_status("ROOMS FULL (MAX 7)")
+            else:
+                self.flash_status("JOIN FAILED")
+
+        threading.Thread(target=work, daemon=True).start()
+
     def _leave_room(self, code):
         """Leave a chat room (radio write runs in a thread; the status box
         shows LEAVING... then the result). Its history stays in the DB."""
@@ -1467,6 +1572,7 @@ class LoRaTerminal:
         self.composed_text = text
         self.last_sent_text = text
         self.send_state = SEND_SENDING
+        self.send_result_duration = 2.0
 
         # Create pending message entry immediately
         is_broadcast = (self.mesh.dest_node_id is None)
