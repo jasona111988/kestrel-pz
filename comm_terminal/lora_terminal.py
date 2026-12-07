@@ -986,14 +986,15 @@ class LoRaTerminal:
         item = items[sel]
 
         if getattr(self, '_conv_action_is_broadcast', False):
-            actions = ["CHAT", "DELETE", "CANCEL"]
+            actions = ["CHAT", "CLR CHAT", "CANCEL"]   # CLR = clear messages
         elif getattr(item, 'is_room', False):
             leave = "CONFIRM?" if getattr(self, '_room_leave_armed', False) else "LEAVE"
-            actions = ["CHAT", "INVITE", "DEL CHAT", leave]
+            actions = ["CHAT", "INVITE", "CLR CHAT", leave]
         else:
             is_pinned = self.is_conv_pinned(item.node_id) if item.node_id else False
             pin_label = "UNPIN" if is_pinned else "PIN"
-            actions = ["CHAT", "DEL CHAT", "DELETE", pin_label]  # no BACK: holding the knob goes back (Jase, 2026-12-02)
+            # CLR CHAT = clear messages, DEL CHAT = remove the chat (Jase, 2026-12-07)
+            actions = ["CHAT", "CLR CHAT", "DEL CHAT", pin_label]  # no BACK: holding the knob goes back (Jase, 2026-12-02)
 
         # curved submenu fanning out of the side menu (Jase, 2026-12-07)
         self.conv_menu.draw_submenu(self.screen, actions, self.conv_action_cursor)
