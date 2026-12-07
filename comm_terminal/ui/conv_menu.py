@@ -523,7 +523,7 @@ class ConvMenu:
     # of the side menu as a second, inner arc band beside that item,
     # instead of a box popup.
     # =========================================================================
-    SUB_DEPTH = 92          # radial depth of the submenu band (px)
+    SUB_DEPTH = config.CONV_BAND_DEPTH   # same depth as the side menu (Jase)
     SUB_GAP = 5             # gap between side menu and submenu
     SUB_OPEN_S = 0.22       # grow-out time
 
@@ -539,7 +539,9 @@ class ConvMenu:
         cell = self._selected_cell()
         if not 0 <= cell < self.TOTAL_CELLS:
             cell = 0
-        span = self.cell_span * 1.4      # a little taller than side cells
+        # same cell height in pixels as the side menu's cells
+        sub_mid = self.inner_r - self.SUB_GAP - self.SUB_DEPTH / 2.0
+        span = self.cell_span * self.mid_r / sub_mid
         top = self._cell_center_angle(cell) + n * span / 2.0
         # stay beside the side menu (its arc runs ARC_START..ARC_END,
         # around 0 deg = 3 o'clock)
@@ -611,7 +613,7 @@ class ConvMenu:
             alpha = (ease - 0.6) / 0.4
             if not hasattr(self, '_sub_font'):
                 self._sub_font = pygame.font.Font(
-                    None, round(config.CONV_FONT_SIZE * 0.85) * ss)
+                    None, round(config.CONV_FONT_SIZE * 0.8) * ss)
             r_mid = (r_out + r_in) / 2.0
             for i, label in enumerate(labels):
                 a = top - (i + 0.5) * span
