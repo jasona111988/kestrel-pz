@@ -65,7 +65,7 @@ from .lora.constants import (
     MODE_MESH_ADD_ID, MODE_NODE_ID,
     MODE_CFG, MODE_CFG_EDIT, MODE_PSK, MODE_T9,
     MODE_CONV_BROWSE, MODE_CONV_ACTION, MODE_MSG_INFO, MODE_ROOMS,
-    MODE_INVITE, MODE_INVITE_RX,
+    MODE_INVITE, MODE_INVITE_RX, MODE_MEMBERS,
     BTN_KEY, BTN_MESH, BTN_CONV, BTN_CFG,
     BTN_CONV_MENU, BTN_AREA_CHAT,
     NUM_SELECTIONS_BASE, NUM_SELECTIONS_CONV,
@@ -346,7 +346,14 @@ class LoRaTerminal:
     # NAVIGATION
     # =========================================================================
     def _num_selections(self):
-        return NUM_SELECTIONS_CONV if self.conv_menu_visible else NUM_SELECTIONS_BASE
+        n = NUM_SELECTIONS_CONV if self.conv_menu_visible else NUM_SELECTIONS_BASE
+        return n + (1 if self._room_code() else 0)   # + MEMBERS box
+
+    def _room_code(self):
+        return room_code_from_conv(self.active_chat)
+
+    def _is_members_selected(self):
+        return bool(self._room_code()) and self.current_selection == self._num_selections() - 1
 
     def _is_chat_selected(self):
         if self.conv_menu_visible:
@@ -653,7 +660,7 @@ class LoRaTerminal:
             return "BROADCAST"
         room = room_code_from_conv(self.active_chat)
         if room:
-            return f"ROOM {room}"
+            return ""      # shown big in the top ROOM box instead
         with self.mesh._lock:
             node = self.mesh.nodes.get(self.active_chat)
         if node:
@@ -681,6 +688,9 @@ class LoRaTerminal:
 
     def switch_chat(self, conv_id):
         self.active_chat = conv_id
+        if self.current_selection >= self._num_selections():
+            self.current_selection = BTN_KEY
+            self._update_selection_visuals()
         if conv_id is None:
             self.mesh.set_destination(None)
             self.chat_area.label = ""
@@ -846,6 +856,7 @@ class LoRaTerminal:
             MODE_ROOMS: "JOIN ROOM",
             MODE_INVITE: "INVITE",
             MODE_INVITE_RX: "ROOM INVITE",
+            MODE_MEMBERS: "MEMBERS",
             MODE_T9: "KEYBOARD",
             MODE_CONV_BROWSE: "CONVERSATIONS",
             MODE_CONV_ACTION: "CONVERSATIONS",
@@ -912,6 +923,8 @@ class LoRaTerminal:
         self.status_box.text = self._get_status_text()
         self.status_box.active = self._is_status_active()
         self.status_box.draw(self.screen, self.font_label)
+        if self._room_code():
+            self._draw_room_boxes()
 
         self._update_menu_info()
         self._check_mesh_messages()
@@ -962,6 +975,8 @@ class LoRaTerminal:
             self.screen_mode = MODE_INVITE_RX
         if self.screen_mode == MODE_INVITE_RX:
             self._draw_invite_rx()
+        if self.screen_mode == MODE_MEMBERS:
+            self._draw_members()
 
     def _draw_conv_action_menu(self):
         items = self.conv_menu.items
@@ -1247,6 +1262,8 @@ class LoRaTerminal:
             return self._handle_msg_info(event)
         if self.screen_mode == MODE_INVITE_RX:
             return self._handle_invite_rx(event)
+        if self.screen_mode == MODE_MEMBERS:
+            return self._handle_members(event)
 
         return self._handle_key_main(event)
 
@@ -1265,6 +1282,8 @@ class LoRaTerminal:
             return None
 
         num_sel = self._num_selections()
+        if self.current_selection >= num_sel:   # room / side panel just closed
+            self.current_selection = BTN_KEY
 
         if event.key == pygame.K_UP:
             self._clear_area_selection()
@@ -1275,7 +1294,10 @@ class LoRaTerminal:
             self.current_selection = (self.current_selection + 1) % num_sel
             self._update_selection_visuals()
         elif event.key == pygame.K_RETURN:
-            if self.current_selection <= BTN_CFG:
+            if self._is_members_selected():
+                self._members_scroll = 0
+                self.screen_mode = MODE_MEMBERS
+            elif self.current_selection <= BTN_CFG:
                 self._activate_button(self.current_selection)
             elif self._is_conv_menu_selected():
                 self.conv_menu.focused = True
@@ -1297,6 +1319,12 @@ class LoRaTerminal:
         self.conv_menu.highlighted = False
 
     def _update_selection_visuals(self):
+        if self._is_members_selected():
+            self.menu.selected_button = -1
+            self.chat_area.selected = False
+            self.conv_menu.focused = False
+            self.conv_menu.highlighted = False
+            return
         if self.current_selection <= BTN_CFG:
             self.menu.selected_button = self.current_selection
             self.chat_area.selected = False
@@ -1460,6 +1488,89 @@ class LoRaTerminal:
     # =========================================================================
     # ROOM INVITES (Jase, 2026-12-07)
     # =========================================================================
+    # ---- top boxes for a room: [ROOM 1234][STATUS][MEMBERS] (Jase) ----
+    def _draw_room_boxes(self):
+        code = self._room_code()
+        sb = self.status_box
+        h = sb.height
+        y = sb.y
+        left = sb.x - sb.width // 2
+        right = sb.x + sb.width // 2
+        room_w, mem_w = 112, 96
+        line = config.COLOR_BRIGHT if sb.active else config.COLOR_DIM
+        # ROOM box (left, shares the status box's edge)
+        rr = pygame.Rect(left - room_w, y - 3, room_w + 1, h + 6)
+        pygame.draw.rect(self.screen, config.COLOR_BG, rr)
+        pygame.draw.rect(self.screen, config.COLOR_TEXT, rr, 1)
+        surf = self.font_value.render(f"ROOM {code}", True, config.COLOR_HIGHLIGHT)
+        self.screen.blit(surf, surf.get_rect(center=rr.center))
+        # MEMBERS box (right), selectable with the knob
+        sel = self._is_members_selected()
+        mr = pygame.Rect(right - 1, y, mem_w, h)
+        n = len(self.mesh.room_member_list(code)) + 1   # + this unit
+        if sel:
+            pulse = 0.85 + 0.15 * math.sin(self.pulse_time * 2.5)
+            col = tuple(int(c * pulse) for c in config.COLOR_HIGHLIGHT)
+        else:
+            col = config.COLOR_DIM
+        pygame.draw.rect(self.screen, col, mr, 2 if sel else 1)
+        surf = self.font_label.render(f"MEMBERS {n}", True, col)
+        self.screen.blit(surf, surf.get_rect(center=mr.center))
+        # re-draw the status box outline on top so the joins look clean
+        pygame.draw.rect(self.screen, line, (left, y, sb.width, h), 1)
+
+    def _draw_members(self):
+        code = self._room_code()
+        if not code:
+            self.screen_mode = MODE_MAIN
+            return
+        members = self.mesh.room_member_list(code)
+        rows = [(self.mesh.device_short_name or "ME", "THIS ATLAS", "YOU")]
+        now = time.time()
+        for nid, short, long_, ts in members:
+            secs = int(now - ts)
+            age = (f"{secs}s" if secs < 60 else f"{secs // 60}m" if secs < 3600
+                   else f"{secs // 3600}h" if secs < 86400 else f"{secs // 86400}d")
+            rows.append((short[:4], long_[:14], age))
+        visible = 6
+        scroll = max(0, min(getattr(self, '_members_scroll', 0), len(rows) - visible))
+        shown = rows[scroll:scroll + visible]
+        w, row_h = 280, 20
+        h = 44 + len(shown) * row_h + 26
+        x = (config.SCREEN_WIDTH - w) // 2
+        y = config.CHAT_AREA_Y + 14
+        bg = pygame.Surface((w, h), pygame.SRCALPHA)
+        bg.fill(_tc((10, 5, 0, 235)))
+        self.screen.blit(bg, (x, y))
+        pygame.draw.rect(self.screen, config.COLOR_DIM, (x, y, w, h), 1)
+        draw_text_centered(self.screen, f"ROOM {code} MEMBERS", y + 14,
+                           self.font_label, config.COLOR_BRIGHT)
+        draw_text_centered(self.screen, "ATLAS UNITS SEEN IN THIS ROOM", y + 30,
+                           self.font_small, config.COLOR_FAINT)
+        yy = y + 44
+        for short, long_, age in shown:
+            c = config.COLOR_TEXT
+            self.screen.blit(self.font_label.render(short, True, c), (x + 14, yy))
+            self.screen.blit(self.font_label.render(long_, True, config.COLOR_DIM), (x + 70, yy))
+            a = self.font_label.render(age, True, config.COLOR_FAINT)
+            self.screen.blit(a, (x + w - 14 - a.get_width(), yy))
+            yy += row_h
+        if len(rows) > visible:
+            more = f"{scroll + 1}-{scroll + len(shown)} OF {len(rows)}"
+            draw_text_centered(self.screen, more, y + h - 14, self.font_small, config.COLOR_FAINT)
+        else:
+            draw_text_centered(self.screen, "PRESS TO CLOSE", y + h - 14,
+                               self.font_small, config.COLOR_FAINT)
+
+    def _handle_members(self, event):
+        if event.key == pygame.K_UP:
+            self._members_scroll = max(0, getattr(self, '_members_scroll', 0) - 1)
+        elif event.key == pygame.K_DOWN:
+            self._members_scroll = getattr(self, '_members_scroll', 0) + 1
+        elif event.key in (pygame.K_RETURN, pygame.K_ESCAPE):
+            self.screen_mode = MODE_MAIN
+        return None
+
     def flash_status(self, text, seconds=2.5):
         """Show a short result in the status box."""
         self.send_result_text = text

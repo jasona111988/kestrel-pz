@@ -321,6 +321,9 @@ class MeshtasticInterface:
         self.pending_invites = []      # dicts: from_id, from_name, code, time
         self._last_hello = 0.0
         self._hello_replied = {}       # node id -> monotonic time
+        # Room members seen: code -> {node id: unix time last seen}
+        self.room_members = {}
+        self._here_sent = {}           # code -> monotonic time of our last HERE
 
         # ACK tracking for pending sends
         self._pending_ack_id = None
@@ -393,6 +396,8 @@ class MeshtasticInterface:
                 self._apply_display_settings()
                 self._set_radio_clock()
                 self.send_hello()
+                for code in self.room_codes():
+                    self.send_here(code)
 
                 self.connected = True
                 self.stub_mode = False
@@ -814,6 +819,8 @@ class MeshtasticInterface:
                 # Room broadcast? (channel index > 0 that holds a room)
                 ch_index = packet.get('channel', 0) or 0
                 room = self.rooms.get(ch_index) if is_broadcast else None
+                if room:
+                    self._mark_member(room, from_id)
 
                 msg = MeshMessage(
                     text=text,
@@ -1200,6 +1207,9 @@ class MeshtasticInterface:
 
         if now - self._last_hello >= HELLO_INTERVAL:
             threading.Thread(target=self.send_hello, daemon=True).start()
+            for code in self.room_codes():
+                threading.Thread(target=self.send_here, args=(code,),
+                                 daemon=True).start()
 
         # Periodic full reconnect for firmware-level nodeDB refresh
         if now - self._last_reconnect >= RECONNECT_INTERVAL:
@@ -1469,6 +1479,7 @@ class MeshtasticInterface:
             if self.stub_mode or not self.interface:
                 free = [i for i in range(1, ROOM_MAX + 1) if i not in self.rooms]
                 self.rooms[free[0]] = code
+                self.room_members.setdefault(code, {})['!22222222'] = time.time()
                 log.info(f"Stub: joined room {code} on ch {free[0]}")
                 return 'ok'
             node = self.interface.getNode('^local')
@@ -1482,6 +1493,8 @@ class MeshtasticInterface:
             node.writeChannel(ch.index)
             self.rooms[ch.index] = code
             log.info(f"Joined room {code} on channel {ch.index}")
+            time.sleep(1.0)
+            self.send_here(code)
             return 'ok'
         except Exception as e:
             log.error(f"Error joining room {code}: {e}")
@@ -1498,6 +1511,8 @@ class MeshtasticInterface:
             return True
         self.room_busy = True
         try:
+            self._send_atlas(b'BYE', channel=idx)
+            self.room_members.pop(code, None)
             if self.stub_mode or not self.interface:
                 self.rooms.pop(idx, None)
             else:
@@ -1530,15 +1545,15 @@ class MeshtasticInterface:
         nodes.sort(key=lambda n: n.last_heard, reverse=True)
         return nodes
 
-    def _send_atlas(self, body, dest=None):
+    def _send_atlas(self, body, dest=None, channel=0):
         if self.stub_mode or not self.interface:
-            log.info(f"Stub: atlas msg {body!r} -> {dest or 'all'}")
+            log.info(f"Stub: atlas msg {body!r} -> {dest or 'all'} ch {channel}")
             return True
         try:
             self.interface.sendData(
                 ATLAS_MAGIC + body,
                 destinationId=_id_to_node_num(dest) if dest else '^all',
-                portNum=ATLAS_PORT, wantAck=bool(dest))
+                portNum=ATLAS_PORT, wantAck=bool(dest), channelIndex=channel)
             return True
         except Exception as e:
             log.error(f"Atlas msg send failed: {e}")
@@ -1585,6 +1600,19 @@ class MeshtasticInterface:
                                      daemon=True).start()
             return
 
+        if body in ('HERE', 'BYE'):
+            room = self.rooms.get(packet.get('channel', 0) or 0)
+            if room:
+                if body == 'BYE':
+                    self.room_members.get(room, {}).pop(from_id, None)
+                else:
+                    new_member = from_id not in self.room_members.get(room, {})
+                    self._mark_member(room, from_id)
+                    if new_member:     # let the newcomer see us too
+                        threading.Thread(target=self.send_here, args=(room, 60),
+                                         daemon=True).start()
+            return
+
         if body.startswith('INV|'):
             code = body[4:8]
             if len(code) == ROOM_CODE_LEN and code.isdigit() and not to_bcast:
@@ -1597,3 +1625,30 @@ class MeshtasticInterface:
                         'from_id': from_id, 'from_name': name,
                         'code': code, 'time': time.time()})
                 log.info(f"Room invite {code} from {name}")
+
+    # ---- room members (Jase, 2026-12-07) ----
+    def _mark_member(self, code, node_id):
+        if node_id and node_id != self.my_node_id:
+            self.room_members.setdefault(code, {})[node_id] = time.time()
+
+    def send_here(self, code, min_gap=0):
+        """Announce ourselves inside room `code` (on its channel)."""
+        idx = self.room_index(code)
+        if idx is None:
+            return False
+        last = self._here_sent.get(code, -1e9)
+        if min_gap and time.monotonic() - last < min_gap:
+            return False
+        self._here_sent[code] = time.monotonic()
+        return self._send_atlas(b'HERE', channel=idx)
+
+    def room_member_list(self, code):
+        """[(node_id, short, long, last_seen_unix)] newest first, without us."""
+        out = []
+        for nid, ts in self.room_members.get(code, {}).items():
+            with self._lock:
+                node = self.nodes.get(nid)
+            out.append((nid, node.short_name if node else nid[-4:],
+                        node.long_name if node else nid, ts))
+        out.sort(key=lambda r: r[3], reverse=True)
+        return out

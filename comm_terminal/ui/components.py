@@ -353,8 +353,9 @@ class LinedTextArea:
         
         label_x, label_x_end = self._get_line_x_extent(self.y_start - 5, screen_width, screen_height)
         if label_x:
-            label_surf = font_label.render(self.label + ":", True, label_color)
-            screen.blit(label_surf, (label_x + 5, self.y_start - 18))
+            if self.label:   # rooms show their name in the top boxes instead
+                label_surf = font_label.render(self.label + ":", True, label_color)
+                screen.blit(label_surf, (label_x + 5, self.y_start - 18))
             pygame.draw.line(screen, line_color, (label_x, self.y_start - 2), 
                            (label_x_end, self.y_start - 2), 1)
         
