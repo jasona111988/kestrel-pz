@@ -221,7 +221,7 @@ class MeshtasticInterface:
     """
 
     def __init__(self, port=None):
-        self.port = port or config.LORA_UART
+        self.port = port or config.lora_port()
         self.connected = False
         self.stub_mode = False
         self.interface = None

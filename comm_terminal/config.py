@@ -163,7 +163,25 @@ MESH_ACTIVE_FILTER_DEFAULT = 9  # Index into above list (ALL)
 # =============================================================================
 # LORA / MESHTASTIC
 # =============================================================================
-LORA_UART = "/dev/ttyUSB0"
+# Heltec V4 is wired to the Pi's serial pins (GPIO 14/15 -> /dev/serial0),
+# its Meshtastic serial module in PROTO mode at LORA_BAUD.
+# A radio on USB (ttyACM*/ttyUSB*) wins if one is plugged in.
+# ATLAS_LORA_PORT in the environment overrides both.
+LORA_UART = "/dev/serial0"
+LORA_USB_GLOBS = ("/dev/ttyACM*", "/dev/ttyUSB*")
+
+
+def lora_port():
+    """Pick the port the Meshtastic radio is on."""
+    env = os.environ.get("ATLAS_LORA_PORT")
+    if env:
+        return env
+    import glob
+    for pattern in LORA_USB_GLOBS:
+        found = sorted(glob.glob(pattern))
+        if found:
+            return found[0]
+    return LORA_UART
 LORA_BAUD = 115200
 LORA_NODE_LONG_NAME = "ATLAS"
 LORA_NODE_SHORT_NAME = "ATLS"
