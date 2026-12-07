@@ -57,7 +57,7 @@ from .lora import (
     MeshtasticInterface, MeshMessage,
     DELIVERY_PENDING, DELIVERY_SENT, DELIVERY_DELIVERED, DELIVERY_FAILED,
     CHANNEL_PUBLIC, CHANNEL_PRIVATE,
-    room_conv_id, room_code_from_conv,
+    room_conv_id, room_code_from_conv, ROOM_MAX,
 )
 
 from .lora.constants import (
@@ -748,6 +748,9 @@ class LoRaTerminal:
                                 has_unread=self.get_unread_count(rid) > 0)
             item.is_room = True
             items.append(item)
+        if len(self.mesh.room_codes()) < ROOM_MAX:
+            # join a room by code (Jase, 2026-12-07)
+            items.append(ConvMenuItem("+ROOM", 'join_room'))
 
         for conv_id in self.get_active_conversations():
             with self.mesh._lock:
@@ -823,7 +826,7 @@ class LoRaTerminal:
             # Stub mode = no radio found; the UI runs on demo data
             return "NO DEVICE"
         if self.send_state == SEND_SENDING:
-            return "SENDING..."
+            return "LEAVING..." if getattr(self, '_leaving_room', None) else "SENDING..."
         status_map = {
             MODE_MESH: "CONTACTS",
             MODE_MESH_ACTION: "CONTACTS",
@@ -833,7 +836,7 @@ class LoRaTerminal:
             MODE_CFG_EDIT: "DEVICE CONFIG",
             MODE_CFG: "RADIO CONFIG",
             MODE_PSK: "CHANNEL KEY",
-            MODE_ROOMS: "CHAT ROOMS",
+            MODE_ROOMS: "JOIN ROOM",
             MODE_T9: "KEYBOARD",
             MODE_CONV_BROWSE: "CONVERSATIONS",
             MODE_CONV_ACTION: "CONVERSATIONS",
@@ -954,7 +957,8 @@ class LoRaTerminal:
         if getattr(self, '_conv_action_is_broadcast', False):
             actions = ["CHAT", "DELETE", "CANCEL"]
         elif getattr(item, 'is_room', False):
-            actions = ["CHAT", "DEL CHAT"]   # leave a room in CFG > ROOMS
+            leave = "CONFIRM?" if getattr(self, '_room_leave_armed', False) else "LEAVE"
+            actions = ["CHAT", "DEL CHAT", leave]
         else:
             is_pinned = self.is_conv_pinned(item.node_id) if item.node_id else False
             pin_label = "UNPIN" if is_pinned else "PIN"
@@ -1350,7 +1354,13 @@ class LoRaTerminal:
             sel = self.conv_menu.selected_index
             if sel < total:
                 item = items[sel]
+                if item.item_type == 'join_room':
+                    if self.mesh.connected:
+                        self.conv_menu.focused = False
+                        self._transition_to_fullscreen(MODE_ROOMS, self.rooms_screen)
+                    return None
                 self.conv_action_cursor = 0
+                self._room_leave_armed = False
                 self._conv_action_is_broadcast = (item.item_type == 'broadcast')
                 self.screen_mode = MODE_CONV_ACTION
         elif event.key == pygame.K_ESCAPE:
@@ -1363,19 +1373,32 @@ class LoRaTerminal:
         num_actions = 3 if is_bcast else CONV_ACT_BACK   # BACK removed
         _items = self.conv_menu.items
         _sel = self.conv_menu.selected_index
-        if not is_bcast and _sel < len(_items) and getattr(_items[_sel], 'is_room', False):
-            num_actions = 2   # room: CHAT / DEL CHAT
+        is_room = (not is_bcast and _sel < len(_items)
+                   and getattr(_items[_sel], 'is_room', False))
+        if is_room:
+            num_actions = 3   # room: CHAT / DEL CHAT / LEAVE
 
         if event.key == pygame.K_UP:
             self.conv_action_cursor = (self.conv_action_cursor - 1) % num_actions
+            self._room_leave_armed = False
         elif event.key == pygame.K_DOWN:
             self.conv_action_cursor = (self.conv_action_cursor + 1) % num_actions
+            self._room_leave_armed = False
         elif event.key == pygame.K_RETURN:
             items = self.conv_menu.items
             sel = self.conv_menu.selected_index
             if sel < len(items):
                 item = items[sel]
                 idx = self.conv_action_cursor
+
+                if is_room and idx == 2:   # LEAVE, press again to confirm
+                    if not getattr(self, '_room_leave_armed', False):
+                        self._room_leave_armed = True
+                    else:
+                        self._room_leave_armed = False
+                        self._leave_room(room_code_from_conv(item.node_id))
+                        self.screen_mode = MODE_CONV_BROWSE
+                    return None
 
                 if is_bcast:
                     # Broadcast: CHAT=0, DELETE=1, CANCEL=2
@@ -1420,6 +1443,26 @@ class LoRaTerminal:
         elif event.key == pygame.K_ESCAPE:
             self.screen_mode = MODE_CONV_BROWSE
         return None
+
+    def _leave_room(self, code):
+        """Leave a chat room (radio write runs in a thread; the status box
+        shows LEAVING... then the result). Its history stays in the DB."""
+        if not code or self.send_state != SEND_IDLE:
+            return
+        if self.active_chat == room_conv_id(code):
+            self.switch_chat(None)
+        self.send_state = SEND_SENDING
+        self.send_result_text = ""
+        self._leaving_room = code
+
+        def work():
+            ok = self.mesh.leave_room(code)
+            self.send_result_text = f"LEFT ROOM {code}" if ok else "LEAVE FAILED"
+            self._leaving_room = None
+            self.send_state = SEND_RESULT
+            self.send_result_time = time.time()
+
+        threading.Thread(target=work, daemon=True).start()
 
     # =========================================================================
     # SEND

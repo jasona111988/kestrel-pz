@@ -23,9 +23,9 @@ except ImportError:
 
 from ...ui.components import draw_text_centered
 from ..constants import (
-    MODE_MAIN, MODE_CFG, MODE_CFG_EDIT, MODE_PSK, MODE_ROOMS,
+    MODE_MAIN, MODE_CFG, MODE_CFG_EDIT, MODE_PSK,
     CFG_ITEM_LONG_NAME, CFG_ITEM_SHORT_NAME, CFG_ITEM_REGION,
-    CFG_ITEM_CHANNEL, CFG_ITEM_ROOMS, CFG_ITEM_RELAY, CFG_ITEM_POWER,
+    CFG_ITEM_CHANNEL, CFG_ITEM_RELAY, CFG_ITEM_POWER,
     CFG_ITEM_PRESET, CFG_ITEM_ROLE, CFG_ITEM_T9_SPEED,
     CFG_ITEM_DEL_CHATS, CFG_ITEM_REBOOT,
     CFG_ITEM_BACKGROUND, CFG_ITEM_BACK,
@@ -140,7 +140,6 @@ class ConfigScreen:
             ("SHORT NAME", self.short_name or "(none)"),
             ("REGION",     region_display),
             ("CHANNEL",    chan_display),
-            ("ROOMS",      self._rooms_display()),
             ("RELAY",      f"{t.mesh.hop_limit} HOPS"),
             ("POWER",      f"{t.mesh.tx_power} dBm" if t.mesh.tx_power else "DEFAULT (MAX)"),
             ("PRESET",     t.mesh.modem_preset.replace('_', ' ')),
@@ -154,8 +153,7 @@ class ConfigScreen:
             is_selected = (self.cursor == i)
 
             # Items with inline editing: region through role + T9 speed
-            is_inline = (CFG_ITEM_REGION <= i <= CFG_ITEM_T9_SPEED
-                         and i != CFG_ITEM_ROOMS)
+            is_inline = (i >= CFG_ITEM_REGION and i <= CFG_ITEM_T9_SPEED)
             is_editing_this = is_selected and self.editing and is_inline
 
             if is_editing_this:
@@ -237,13 +235,6 @@ class ConfigScreen:
         back_rect = back_surf.get_rect(center=(btn_x + btn_w // 2, back_y + 12))
         t.screen.blit(back_surf, back_rect)
 
-    def _rooms_display(self):
-        codes = self.t.mesh.room_codes()
-        if not codes:
-            return "NONE  (JOIN >)"
-        text = " ".join(codes)
-        return text if len(text) <= 19 else f"{len(codes)} ROOMS"
-
     def _draw_confirm_item(self, t, normal_label, pending_label, done_label,
                            item_idx, target_id, label_x, y):
         """Draw a two-press confirmation item (DELETE, REBOOT)."""
@@ -302,9 +293,6 @@ class ConfigScreen:
             self._start_name_edit('long', self.long_name, 12)
         elif self.cursor == CFG_ITEM_SHORT_NAME:
             self._start_name_edit('short', self.short_name, 4)
-        elif self.cursor == CFG_ITEM_ROOMS:
-            self.t.rooms_screen.enter()
-            self.t.screen_mode = MODE_ROOMS
         elif self.cursor in (CFG_ITEM_REGION, CFG_ITEM_CHANNEL, CFG_ITEM_RELAY,
                              CFG_ITEM_POWER, CFG_ITEM_PRESET, CFG_ITEM_ROLE,
                              CFG_ITEM_T9_SPEED):
