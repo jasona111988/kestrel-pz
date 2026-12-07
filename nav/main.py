@@ -120,6 +120,11 @@ def main(screen=None, shared_state=None):
             if event.type == pygame.QUIT:
                 _quit_app = True
                 running = False
+            elif (event.type in (pygame.KEYDOWN, pygame.KEYUP)
+                  and not state_manager.transition.active
+                  and getattr(state_manager.get_current_screen(), 'wants_text', False)):
+                # a T9 ring is open (address entry): it reads the raw keys
+                state_manager.get_current_screen().handle_text_event(event)
             elif event.type == pygame.KEYDOWN:
                 if getattr(event, 'dial', False):
                     # rotary phone dial: any number = HOLD (the knob has no

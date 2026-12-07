@@ -32,9 +32,10 @@ class MapOverlays:
         self.BAND_INFO = config.MENU_BAND_INFO
         
         # Supersampled fonts for curved menu
-        self.menu_font = pygame.font.Font(None, 18 * self.SS)
-        self.menu_font_info = pygame.font.Font(None, 19 * self.SS)
-        self.menu_font_btn_long = pygame.font.Font(None, 15 * self.SS)
+        _sc = getattr(config, 'MENU_SCALE', 1.0)
+        self.menu_font = pygame.font.Font(None, round(18 * _sc) * self.SS)
+        self.menu_font_info = pygame.font.Font(None, round(19 * _sc) * self.SS)
+        self.menu_font_btn_long = pygame.font.Font(None, round(15 * _sc) * self.SS)
         
         # Supersampled surfaces for curved menu
         self.menu_surface = pygame.Surface(

@@ -1,11 +1,25 @@
 """
-Address Entry Screen (ZIP Required)
-Search destination by USA address using TIGER interpolated geocoding
-ZIP is required - city auto-populates from ZIP lookup
+Address Entry Screen (T9 ring, ZIP optional) - Jase, 2026-12-07
+Search destination by USA address using TIGER interpolated geocoding.
+
+Rows (turn the knob to move, click to edit):
+  STATE   T9 ring, word guesses = state names / codes (CA or CALIFORNIA)
+  CITY    T9 ring, word guesses = cities in that state      (optional)
+  ZIP     T9 ring, digits only; fills CITY                  (optional)
+  NUMBER  T9 ring, digits only                              (optional)
+  STREET  T9 ring, word guesses = street names in the state after 3
+          letters; DONE with 3+ letters lists matching streets
+  SEARCH / BACK
+Every text box uses Atlas's shared T9 ring (comm_terminal/lora/screens/
+t9_ring.py via teletype/t9_draft.DraftRing): DONE keeps the text, CNCL leaves
+it unchanged. The phone dial types digits. Without ZIP the search uses the
+city's ZIPs, or the whole state with the match nearest you.
 
 Supports two modes:
   - 'navigation' (default): Sets destination and goes to GPS map
   - 'location_override': Sets user location override and returns to settings
+Before this version (knob letter picker, ZIP required, ZIP DB popup):
+'atlas mini program archive/nav_address_entry_before_t9_2026-12-07.py'.
 """
 import pygame
 import threading
@@ -29,90 +43,153 @@ US_STATES = [
     'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI',
     'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY'
 ]
+STATE_NAMES = {
+    'AL': 'ALABAMA', 'AK': 'ALASKA', 'AZ': 'ARIZONA', 'AR': 'ARKANSAS',
+    'CA': 'CALIFORNIA', 'CO': 'COLORADO', 'CT': 'CONNECTICUT', 'DE': 'DELAWARE',
+    'DC': 'DISTRICT OF COLUMBIA', 'FL': 'FLORIDA', 'GA': 'GEORGIA', 'HI': 'HAWAII',
+    'ID': 'IDAHO', 'IL': 'ILLINOIS', 'IN': 'INDIANA', 'IA': 'IOWA', 'KS': 'KANSAS',
+    'KY': 'KENTUCKY', 'LA': 'LOUISIANA', 'ME': 'MAINE', 'MD': 'MARYLAND',
+    'MA': 'MASSACHUSETTS', 'MI': 'MICHIGAN', 'MN': 'MINNESOTA', 'MS': 'MISSISSIPPI',
+    'MO': 'MISSOURI', 'MT': 'MONTANA', 'NE': 'NEBRASKA', 'NV': 'NEVADA',
+    'NH': 'NEW HAMPSHIRE', 'NJ': 'NEW JERSEY', 'NM': 'NEW MEXICO', 'NY': 'NEW YORK',
+    'NC': 'NORTH CAROLINA', 'ND': 'NORTH DAKOTA', 'OH': 'OHIO', 'OK': 'OKLAHOMA',
+    'OR': 'OREGON', 'PA': 'PENNSYLVANIA', 'RI': 'RHODE ISLAND',
+    'SC': 'SOUTH CAROLINA', 'SD': 'SOUTH DAKOTA', 'TN': 'TENNESSEE', 'TX': 'TEXAS',
+    'UT': 'UTAH', 'VT': 'VERMONT', 'VA': 'VIRGINIA', 'WA': 'WASHINGTON',
+    'WV': 'WEST VIRGINIA', 'WI': 'WISCONSIN', 'WY': 'WYOMING',
+}
+
+ROWS = ['STATE', 'CITY', 'ZIP', 'NUMBER', 'STREET', 'SEARCH', 'BACK']
+TEXT_ROWS = ('STATE', 'CITY', 'ZIP', 'NUMBER', 'STREET')
+DIGIT_ROWS = ('ZIP', 'NUMBER')
+MAX_LEN = {'STATE': 20, 'CITY': 30, 'ZIP': 5, 'NUMBER': 6, 'STREET': 30}
+STREET_GUESS_MIN = 3          # street guesses only after this many letters (Jase)
+WORD_GUESSES = 8              # word guesses offered by the ring's WORD key
+
+
+def _word_guesses(typed, names):
+    """Completions for the word being typed, from whole names that start
+    with everything typed so far ('SAN D' -> 'diego' from 'SAN DIEGO')."""
+    t = typed.upper()
+    if t.endswith(' ') or not t.strip():
+        return []
+    n = len(t.split(' ')) - 1           # index of the word being typed
+    out = []
+    for name in names:
+        if name.startswith(t):
+            parts = name.split(' ')
+            if n < len(parts):
+                w = parts[n].lower()
+                if w not in out:
+                    out.append(w)
+        if len(out) >= WORD_GUESSES:
+            break
+    return out
+
+
+def _make_ring_class():
+    """The shared Atlas T9 ring, tuned for address boxes (imported lazily:
+    pulls in the Comm Terminal ring code)."""
+    from ...teletype.t9_draft import DraftRing
+    from ...comm_terminal.lora.constants import CAPS_LOCK
+
+    class AddressRing(DraftRing):
+        def __init__(self, screen, on_done, on_cancel):
+            super().__init__(screen, on_done, on_cancel)
+            self.predictor = None        # fn(text) -> [word, ...]
+            self.digits_only = False
+
+        def open(self, text, predictor=None, digits_only=False):
+            self.predictor = predictor
+            self.digits_only = digits_only
+            super().open(text)
+            self.caps_state = CAPS_LOCK  # addresses are all capitals
+
+        def learn_sent(self):
+            pass                         # keep addresses out of the Comm word bank
+
+        def _update_predictions(self):
+            text = self.composed_text
+            if self.pending_char:
+                text += self._apply_case(self.pending_char)
+            current = text.split(' ')[-1] if text and not text.endswith(' ') else ''
+            self.predict_prefix = current.lower()
+            self.predictions = (self.predictor(text) if (self.predictor and current)
+                                else [])
+            self.predict_index = 0
+
+        def _tap_sector(self, sector_idx):
+            s = self.sectors[sector_idx]
+            if s['type'] == 'word':
+                self._tap_word()             # no PHRASE list in address boxes
+                return
+            if self.digits_only and s['type'] in ('letters', 'symbols'):
+                d = s.get('sublabel', '')    # digit boxes: a key types its number
+                if d.isdigit():
+                    self._commit_pending()
+                    self.composed_text += d
+                return
+            super()._tap_sector(sector_idx)
+
+    return AddressRing
 
 
 class AddressEntryScreen(BaseScreen):
-    """Address entry with ZIP required, city auto-populated"""
-    
+    """Address entry: STATE / CITY / ZIP / NUMBER / STREET on the T9 ring"""
+
     MODE_ENTRY = 'entry'
     MODE_STREET_SUGGEST = 'street_suggest'
-    MODE_CITY_LOOKUP = 'city_lookup'
     MODE_CONFIRM = 'confirm'
-    
+
+    _ring_frames = None               # preloaded ring pictures (shared)
+
     def __init__(self, screen):
         super().__init__(screen)
-        
+
         self.mode = self.MODE_ENTRY
-        
-        # Entry mode: 'navigation' (default) or 'location_override'
         self.entry_mode = 'navigation'
-        
-        self.fields = ['STATE', 'ZIP', 'NUMBER', 'STREET']
-        self.current_field = 0
-        
-        self.state_index = 4  # Default CA
-        self.selected_state = US_STATES[self.state_index]
-        
-        self.zip_code = ''
-        self.zip_editing = False
-        self.zip_digit = 0
-        
-        self.city_name = ''
-        
-        self.street_number = ''
-        self.number_editing = False
-        self.current_digit = 0
-        
-        self.street_name = ''
-        self.street_editing = False
-        self.street_char_index = 0
-        self.charset = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-        
+
+        self.row = 0
+        self.values = {'STATE': 'CA', 'CITY': '', 'ZIP': '', 'NUMBER': '', 'STREET': ''}
+        self.city_from_zip = False
+
         self.street_suggestions = []
         self.street_suggest_index = 0
-        
-        # City lookup state
-        self.city_search_text = ''
-        self.city_search_editing = False
-        self.city_search_char_index = 0
-        self.city_search_action = 0
-        self.city_lookup_results = []
-        self.city_lookup_index = 0
-        self.city_lookup_on_results = False
-        self.city_zip_results = []
-        self.city_zip_index = 0
-        self.city_lookup_stage = 'search'
-        self.city_lookup_on_back = False
-        
-        self.field_action = 0
-        self.city_button_selected = False
-        
+        self._street_zip = None       # ZIP of the street picked from the list
+
         self.result_lat = None
         self.result_lon = None
         self.result_address = None
         self.result_confidence = None
-        
+
         # Confirm popup: 0=SAVE, 1=CONFIRM, 2=CANCEL
-        self.confirm_selection = 1  # Default to CONFIRM
+        self.confirm_selection = 1
         self.saved_checkmark = False
-        
-        self.buttons = ['SEARCH', 'BACK']
-        self.button_selected = -1
-        
+
         self.search_error = None
         self.status_message = None
         self.loading = False
-        
+
         self.shared_data = None
-        
-        # config.TIGER_DB is absolute and directory-independent
+
         self.db_path = getattr(config, 'TIGER_DB', None)
         if not self.db_path:
             module_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             self.db_path = os.path.join(module_dir, 'database', 'atlas_tiger_addr.sqlite')
-        
         self._geocoder = None
-    
+        self._db_lock = threading.Lock()
+
+        # T9 ring
+        self.ring = None
+        self.ring_open = False
+        self.ring_row = None
+        self._cities = {}             # state -> [CITY, ...] most ZIPs first
+        self._street_words = {}       # (state, typed) -> [word, ...]
+        self._street_query = None     # typed text being looked up
+        self._street_pending = None   # newest typed text still to look up
+        self._preload_ring()
+
+    # ------------------------------------------------------------------ setup
     @property
     def geocoder(self):
         if self._geocoder is None:
@@ -121,132 +198,296 @@ class AddressEntryScreen(BaseScreen):
             except Exception as e:
                 print(f"Failed to load geocoder: {e}")
         return self._geocoder
-    
+
+    @property
+    def selected_state(self):
+        return self.values['STATE']
+
     def set_shared_data(self, data):
         self.shared_data = data
-        # Check if we're in location override mode
         if data and data.get('_address_entry_mode') == 'location_override':
             self.entry_mode = 'location_override'
-            # Clear the flag so it doesn't persist
             data['_address_entry_mode'] = None
         else:
             self.entry_mode = 'navigation'
-    
-    def lookup_city_from_zip(self):
-        if len(self.zip_code) == 5 and self.geocoder:
-            city = self.geocoder.get_city_for_zip(self.zip_code)
-            if city:
-                self.city_name = city
-            else:
-                self.city_name = '(UNKNOWN ZIP)'
-    
-    def open_city_lookup(self):
-        self.mode = self.MODE_CITY_LOOKUP
-        self.city_search_text = ''
-        self.city_search_editing = False
-        self.city_search_char_index = 0
-        self.city_search_action = 0
-        self.city_lookup_results = []
-        self.city_lookup_on_results = False
-        self.city_zip_results = []
-        self.city_zip_index = 0
-        self.city_lookup_stage = 'search'
-        self.city_button_selected = False
-        self.city_lookup_on_back = False
-    
-    def search_cities_in_db(self):
-        if len(self.city_search_text.strip()) < 2 or not self.geocoder:
+
+    def _preload_ring(self):
+        if AddressEntryScreen._ring_frames is not None:
             return
-        results = self.geocoder.search_cities(self.city_search_text, self.selected_state, limit=15)
-        self.city_lookup_results = results
-        self.city_lookup_index = 0
-        self.city_search_editing = False
-        if results:
-            self.city_lookup_on_results = True
-    
-    def select_city_from_lookup(self):
-        if not self.city_lookup_results:
+
+        def work():
+            try:
+                from ...teletype import t9_draft
+                AddressEntryScreen._ring_frames = t9_draft.preload_frames(self.screen)
+            except Exception as e:
+                print(f"[ADDRESS] T9 ring preload failed: {e}")
+        threading.Thread(target=work, daemon=True, name='addr-ring-preload').start()
+
+    def _user_pos(self):
+        d = self.shared_data or {}
+        return d.get('user_lat'), d.get('user_lon')
+
+    # ------------------------------------------------------------ word lists
+    def _state_names(self):
+        return sorted(set(STATE_NAMES.values()) | set(US_STATES))
+
+    def _city_names(self, state):
+        if state not in self._cities:
+            names = []
+            g = self.geocoder
+            if g and g.available:
+                try:
+                    with self._db_lock:
+                        names = [r[0].upper() for r in g.conn.execute(
+                            "SELECT city FROM zip_cities WHERE state = ? "
+                            "GROUP BY city ORDER BY COUNT(zip) DESC", (state,))]
+                except Exception as e:
+                    print(f"[ADDRESS] city list: {e}")
+            self._cities[state] = names
+        return self._cities[state]
+
+    def _street_guesses(self, typed):
+        """Word guesses for STREET: looked up in the background (the DB can
+        take a moment on the Pi), shown when ready."""
+        t = typed.upper()
+        if len(t.replace(' ', '')) < STREET_GUESS_MIN or t.endswith(' '):
+            return []
+        key = (self.selected_state, t)
+        if key in self._street_words:
+            return self._street_words[key]
+        self._street_pending = t
+        if self._street_query is None:
+            self._start_street_query()
+        return []
+
+    def _start_street_query(self):
+        t, state = self._street_pending, self.selected_state
+        self._street_pending = None
+        self._street_query = t
+
+        def work():
+            names = []
+            try:
+                g = self.geocoder
+                if g and g.available:
+                    with self._db_lock:
+                        cands = g._candidate_names(g.normalize_street(t), state, limit=60)
+                    names = [c[1].upper() for c in cands]
+            except Exception as e:
+                print(f"[ADDRESS] street guesses: {e}")
+            words = _word_guesses(t, names)
+            if not words and names:             # abbreviations: 'ST' vs 'STREET'
+                n = len(t.split(' ')) - 1
+                for nm in names:
+                    parts = nm.split(' ')
+                    if n < len(parts) and parts[n].lower() not in words:
+                        words.append(parts[n].lower())
+                    if len(words) >= WORD_GUESSES:
+                        break
+            self._street_words[(state, t)] = words
+            self._street_query = None
+        threading.Thread(target=work, daemon=True, name='addr-street-guess').start()
+
+    # ------------------------------------------------------------------ ring
+    @property
+    def wants_text(self):
+        """nav/main.py sends raw key events here while the ring is open."""
+        return self.ring_open
+
+    def _open_ring(self, row):
+        try:
+            if self.ring is None:
+                self.ring = _make_ring_class()(self.screen, self._ring_done, self._ring_cancel)
+            self.ring.use_frames(AddressEntryScreen._ring_frames)
+            predictor = None
+            if row == 'STATE':
+                predictor = lambda t: _word_guesses(t, self._state_names())
+            elif row == 'CITY':
+                predictor = lambda t: _word_guesses(t, self._city_names(self.selected_state))
+            elif row == 'STREET':
+                predictor = self._street_guesses
+            self.ring.open(self.values[row], predictor=predictor,
+                           digits_only=row in DIGIT_ROWS)
+            self.ring_row = row
+            self.ring_open = True
+            if row == 'CITY':      # build the list now, not on the first letter
+                threading.Thread(target=self._city_names, args=(self.selected_state,),
+                                 daemon=True).start()
+        except Exception as e:
+            print(f"[ADDRESS] T9 ring unavailable: {e}")
+            self.search_error = "TEXT ENTRY UNAVAILABLE"
+
+    def _ring_cancel(self):
+        self.ring_open = False
+
+    def _ring_done(self, text):
+        self.ring_open = False
+        row = self.ring_row
+        text = ' '.join(text.upper().split())[:MAX_LEN[row]]
+        self.search_error = None
+        if row in DIGIT_ROWS:
+            text = ''.join(ch for ch in text if ch.isdigit())[:MAX_LEN[row]]
+        if row == 'STATE':
+            code = self._state_code(text)
+            if not code:
+                self.search_error = "UNKNOWN STATE"
+                return
+            if code != self.values['STATE']:
+                self.values.update({'CITY': '', 'ZIP': ''})
+                self.city_from_zip = False
+            self.values['STATE'] = code
+        elif row == 'CITY':
+            if text:
+                names = self._city_names(self.selected_state)
+                if text not in names:
+                    match = next((n for n in names if n.startswith(text)), None)
+                    if not match:
+                        self.search_error = f"NO CITY {text[:14]} IN {self.selected_state}"
+                        return
+                    text = match
+            self.values['CITY'] = text
+            self.city_from_zip = False
+            if text and self.values['ZIP'] and self.geocoder:
+                zips = self.geocoder.get_zips_for_city(text, self.selected_state)
+                if self.values['ZIP'] not in zips:
+                    self.values['ZIP'] = ''      # ZIP from another city
+        elif row == 'ZIP':
+            if text and len(text) != 5:
+                self.search_error = "ZIP NEEDS 5 DIGITS"
+                return
+            self.values['ZIP'] = text
+            if text and self.geocoder:
+                city = self.geocoder.get_city_for_zip(text)
+                if city:
+                    self.values['CITY'] = city.upper()
+                    self.city_from_zip = True
+                else:
+                    self.search_error = "UNKNOWN ZIP"
+            elif self.city_from_zip:
+                self.values['CITY'] = ''
+                self.city_from_zip = False
+        elif row == 'NUMBER':
+            self.values['NUMBER'] = text
+        elif row == 'STREET':
+            self.values['STREET'] = text
+            self._street_zip = None
+            if len(text.replace(' ', '')) >= STREET_GUESS_MIN:
+                self.load_street_suggestions()
+                return
+        # on to the next box
+        self.row = min(ROWS.index(row) + 1, len(ROWS) - 1)
+
+    @staticmethod
+    def _state_code(text):
+        t = text.strip().upper()
+        if t in US_STATES:
+            return t
+        for code, name in STATE_NAMES.items():
+            if name == t:
+                return code
+        hits = [c for c, n in STATE_NAMES.items() if n.startswith(t)] if t else []
+        return hits[0] if len(hits) == 1 else None
+
+    def handle_text_event(self, event):
+        """Raw keys while the ring is open (knob / USB keyboard / dial)."""
+        from ...common.input_handler import remap_arrows
+        ring = self.ring
+        event = remap_arrows(event, vertical=True)
+        if event.type == pygame.KEYUP:
+            ring.handle_keyup(event)
             return
-        city_name, zip_count = self.city_lookup_results[self.city_lookup_index]
-        self.city_zip_results = self.geocoder.get_zips_for_city(city_name, self.selected_state)
-        self.city_zip_index = 0
-        self.city_lookup_stage = 'zips'
-        self.city_lookup_on_back = False
-        self.city_lookup_on_results = False
-    
-    def select_zip_from_lookup(self):
-        if not self.city_zip_results:
+        if event.type != pygame.KEYDOWN:
             return
-        selected_zip = self.city_zip_results[self.city_zip_index]
-        self.zip_code = selected_zip
-        self.lookup_city_from_zip()
-        self.mode = self.MODE_ENTRY
-        self.current_field = 2
-        self.field_action = 0
-        self.city_button_selected = False
-    
+        ch = getattr(event, 'unicode', '') or ''
+        if getattr(event, 'dial', False) and len(ch) == 1:
+            ring.type_char(ch)                       # rotary dial digit
+            ring._update_predictions()
+            return
+        if (len(ch) == 1 and ch.isprintable()
+                and event.key not in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)):
+            if self.ring_row in DIGIT_ROWS and not ch.isdigit():
+                return
+            ring.type_char(ch.upper())               # USB keyboard letter
+            ring._update_predictions()
+            return
+        if event.key == pygame.K_BACKSPACE:
+            ring.delete()
+            return
+        ring.handle_key(event)
+
+    def update(self, dt):
+        if self.ring_open and self.ring is not None:
+            if self._street_query is None and self._street_pending:
+                self._start_street_query()
+            # street guesses arrived for the text on the ring: show them
+            if self.ring_row == 'STREET' and not self.ring.predictions:
+                self.ring._update_predictions()
+
+    # ------------------------------------------------------------------ search
     def load_street_suggestions(self):
-        if len(self.street_name.strip()) < 2 or not self.geocoder:
-            return
-        if len(self.zip_code) < 5:
-            self.search_error = "ENTER ZIP CODE FIRST"
+        name = self.values['STREET']
+        if len(name.replace(' ', '')) < STREET_GUESS_MIN or not self.geocoder:
             return
         self.loading = True
         self.status_message = "SEARCHING STREETS..."
-        
+        lat, lon = self._user_pos()
+        state, zip_code, city = self.selected_state, self.values['ZIP'], self.values['CITY']
+
         def load_thread():
             try:
-                results = self.geocoder.search_streets(
-                    self.street_name, self.selected_state,
-                    zip_code=self.zip_code, limit=20
-                )
-                self.street_suggestions = []
+                with self._db_lock:
+                    results = self.geocoder.search_streets(
+                        name, state, zip_code=zip_code or None, city=city or None,
+                        limit=20, near_lat=lat, near_lon=lon)
+                sugg = []
                 seen = set()
-                for street_name, zip_code, lat, lon in results:
-                    key = f"{street_name}_{zip_code}"
+                for street_name, zc, slat, slon in results:
+                    key = f"{street_name}_{zc}"
                     if key not in seen:
                         seen.add(key)
-                        display = f"{street_name} ({zip_code})" if zip_code else street_name
-                        self.street_suggestions.append((display, street_name, zip_code, lat, lon))
+                        display = f"{street_name} ({zc})" if zc else street_name
+                        sugg.append((display, street_name, zc, slat, slon))
+                self.street_suggestions = sugg
                 self.street_suggest_index = 0
-                if self.street_suggestions:
+                if sugg:
                     self.mode = self.MODE_STREET_SUGGEST
                 else:
-                    self.search_error = "NO STREETS FOUND IN ZIP"
+                    where = zip_code or city or state
+                    self.search_error = f"NO {name[:12]} IN {where[:14]}"
             except Exception as e:
                 print(f"Street search error: {e}")
                 self.search_error = "SEARCH ERROR"
             self.loading = False
             self.status_message = None
-        
+
         threading.Thread(target=load_thread, daemon=True).start()
-    
+
     def select_street(self):
         if not self.street_suggestions:
             return
         display, street_name, zip_code, lat, lon = self.street_suggestions[self.street_suggest_index]
-        self.street_name = street_name
+        self.values['STREET'] = street_name.upper()
+        self._street_zip = zip_code or None
+        self.mode = self.MODE_ENTRY
+        if self.values['NUMBER']:
+            self.do_search()             # house number: find it on that street
+            return
         self.result_lat = lat
         self.result_lon = lon
-        parts = []
-        if self.street_number:
-            parts.append(self.street_number)
-        parts.append(street_name)
-        if self.city_name and self.city_name != '(UNKNOWN ZIP)':
-            parts.append(self.city_name)
-        parts.append(self.zip_code)
+        parts = [street_name]
+        if self.values['CITY']:
+            parts.append(self.values['CITY'])
+        if zip_code:
+            parts.append(zip_code)
         parts.append(self.selected_state)
         self.result_address = ', '.join(parts)
         self.result_confidence = 'street_match'
-        self.confirm_selection = 1  # Default to CONFIRM
+        self.confirm_selection = 1
         self.saved_checkmark = False
         self.mode = self.MODE_CONFIRM
-    
+
     def do_search(self):
-        if len(self.zip_code) < 5:
-            self.search_error = "ZIP CODE REQUIRED"
-            return
-        if not self.street_name.strip():
+        if not self.values['STREET'].strip():
             self.search_error = "ENTER STREET NAME"
             return
         if not self.geocoder:
@@ -255,23 +496,31 @@ class AddressEntryScreen(BaseScreen):
         self.loading = True
         self.status_message = "SEARCHING..."
         self.search_error = None
-        
+        v = dict(self.values)
+        zip_code = v['ZIP'] or self._street_zip
+        lat, lon = self._user_pos()
+
         def search_thread():
             try:
-                address = self.street_name.strip()
-                if self.street_number:
-                    address = f"{self.street_number} {address}"
-                result = self.geocoder.geocode(
-                    street=address, state=self.selected_state,
-                    zip_code=self.zip_code, radius_km=100
-                )
+                address = v['STREET'].strip()
+                if v['NUMBER']:
+                    address = f"{v['NUMBER']} {address}"
+                near = not (zip_code or v['CITY'])
+                with self._db_lock:
+                    result = self.geocoder.geocode(
+                        street=address, state=v['STATE'],
+                        zip_code=zip_code or None,
+                        city=None if zip_code else (v['CITY'] or None),
+                        near_lat=lat if near else None,
+                        near_lon=lon if near else None,
+                        radius_km=100)
                 if result:
-                    lat, lon, matched_address, confidence = result
-                    self.result_lat = lat
-                    self.result_lon = lon
+                    rlat, rlon, matched_address, confidence = result
+                    self.result_lat = rlat
+                    self.result_lon = rlon
                     self.result_address = matched_address
                     self.result_confidence = confidence
-                    self.confirm_selection = 1  # Default to CONFIRM
+                    self.confirm_selection = 1
                     self.saved_checkmark = False
                     self.mode = self.MODE_CONFIRM
                 else:
@@ -280,20 +529,17 @@ class AddressEntryScreen(BaseScreen):
                 self.search_error = f"ERROR: {str(e)[:20]}"
             self.loading = False
             self.status_message = None
-        
+
         threading.Thread(target=search_thread, daemon=True).start()
-    
+
     def _save_destination(self):
         """Save current result to destinations.json"""
         if not self.result_lat or not self.result_lon:
             return
-        
         dest_file = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             'destinations.json'
         )
-        
-        # Load existing
         destinations = []
         try:
             if os.path.exists(dest_file):
@@ -301,31 +547,20 @@ class AddressEntryScreen(BaseScreen):
                     destinations = json.load(f)
         except Exception as e:
             print(f"Error loading destinations: {e}")
-        
-        # Add new - use address as name
         name = self.result_address if self.result_address else f"{self.result_lat:.5f}, {self.result_lon:.5f}"
-        # Truncate long names
         if len(name) > 30:
             name = name[:27] + "..."
-        
-        destinations.append({
-            'name': name,
-            'lat': self.result_lat,
-            'lon': self.result_lon
-        })
-        
-        # Save
+        destinations.append({'name': name, 'lat': self.result_lat, 'lon': self.result_lon})
         try:
             with open(dest_file, 'w') as f:
                 json.dump(destinations, f, indent=2)
             self.saved_checkmark = True
         except Exception as e:
             print(f"Error saving destination: {e}")
-    
+
     def confirm_result(self):
         """Confirm the result - behavior depends on entry mode"""
         if self.entry_mode == 'location_override':
-            # Return to settings with override location
             if self.shared_data:
                 self.shared_data['_location_override_pending'] = True
                 self.shared_data['override_lat'] = self.result_lat
@@ -339,7 +574,6 @@ class AddressEntryScreen(BaseScreen):
             }
             self.next_state = config.STATE_SETTINGS
         else:
-            # Normal navigation mode - go to GPS map
             if self.shared_data:
                 self.shared_data['dest_lat'] = self.result_lat
                 self.shared_data['dest_lon'] = self.result_lon
@@ -350,539 +584,134 @@ class AddressEntryScreen(BaseScreen):
                 'navigating': True,
             }
             self.next_state = config.STATE_GPS_MAP
-    
+
+    # ------------------------------------------------------------------ knob
     def handle_rotary(self, direction):
         self.search_error = None
-        
         if self.mode == self.MODE_CONFIRM:
-            # 0=SAVE, 1=CONFIRM, 2=CANCEL
             self.confirm_selection = (self.confirm_selection + direction) % 3
             return
-        
-        if self.mode == self.MODE_CITY_LOOKUP:
-            self._handle_city_lookup_rotate(direction)
-            return
-        
         if self.mode == self.MODE_STREET_SUGGEST:
             if self.street_suggestions:
                 self.street_suggest_index = (self.street_suggest_index + direction) % len(self.street_suggestions)
             return
-        
-        if self.button_selected >= 0:
-            new_sel = self.button_selected + direction
-            if new_sel < 0:
-                self.button_selected = -1
-                self.current_field = 3
-                self.field_action = 0
-                self.city_button_selected = False
-            elif new_sel >= len(self.buttons):
-                self.button_selected = len(self.buttons) - 1
-            else:
-                self.button_selected = new_sel
+        if self.loading:
             return
-        
-        if self.is_editing():
-            self._handle_edit_rotate(direction)
-        else:
-            self._handle_field_navigate(direction)
-    
-    def _handle_city_lookup_rotate(self, direction):
-        if self.city_lookup_on_back:
-            if direction < 0:
-                self.city_lookup_on_back = False
-                if self.city_lookup_stage == 'zips' and self.city_zip_results:
-                    self.city_zip_index = len(self.city_zip_results) - 1
-                elif self.city_lookup_on_results and self.city_lookup_results:
-                    self.city_lookup_index = len(self.city_lookup_results) - 1
-                else:
-                    self.city_lookup_on_results = False
-                    self.city_search_action = 2
-            return
-        
-        if self.city_lookup_stage == 'search':
-            if self.city_lookup_on_results:
-                if self.city_lookup_results:
-                    new_idx = self.city_lookup_index + direction
-                    if new_idx < 0:
-                        self.city_lookup_on_results = False
-                        self.city_search_action = 2
-                    elif new_idx >= len(self.city_lookup_results):
-                        self.city_lookup_on_back = True
-                    else:
-                        self.city_lookup_index = new_idx
-                else:
-                    if direction > 0:
-                        self.city_lookup_on_back = True
-                    else:
-                        self.city_lookup_on_results = False
-                        self.city_search_action = 2
-            elif self.city_search_editing:
-                self.city_search_char_index = (self.city_search_char_index + direction) % len(self.charset)
-            else:
-                new_action = self.city_search_action + direction
-                if new_action < 0:
-                    self.city_search_action = 0
-                elif new_action > 2:
-                    if self.city_lookup_results:
-                        self.city_lookup_on_results = True
-                        self.city_lookup_index = 0
-                    else:
-                        self.city_lookup_on_back = True
-                else:
-                    self.city_search_action = new_action
-        else:
-            if self.city_zip_results:
-                new_idx = self.city_zip_index + direction
-                if new_idx < 0:
-                    self.city_zip_index = 0
-                elif new_idx >= len(self.city_zip_results):
-                    self.city_lookup_on_back = True
-                else:
-                    self.city_zip_index = new_idx
-    
-    def _handle_edit_rotate(self, direction):
-        if self.current_field == 1:
-            self.zip_digit = (self.zip_digit + direction) % 10
-        elif self.current_field == 2:
-            self.current_digit = (self.current_digit + direction) % 10
-        elif self.current_field == 3:
-            self.street_char_index = (self.street_char_index + direction) % len(self.charset)
-    
-    def _handle_field_navigate(self, direction):
-        if self.city_button_selected:
-            if direction > 0:
-                self.city_button_selected = False
-                self.current_field = 2
-                self.field_action = 0
-            else:
-                self.city_button_selected = False
-                self.current_field = 1
-                self.field_action = 2
-            return
-        
-        if self.current_field == 0:
-            self.state_index = (self.state_index + direction) % len(US_STATES)
-            self.selected_state = US_STATES[self.state_index]
-            return
-        
-        new_action = self.field_action + direction
-        if new_action < 0:
-            if self.current_field == 2:
-                self.city_button_selected = True
-                self.field_action = 0
-            elif self.current_field > 0:
-                self.current_field -= 1
-                self.field_action = 2 if self.current_field > 0 else 0
-        elif new_action > 2:
-            if self.current_field == 1:
-                self.city_button_selected = True
-                self.field_action = 0
-            elif self.current_field < 3:
-                self.current_field += 1
-                self.field_action = 0
-            else:
-                self.button_selected = 0
-                self.city_button_selected = False
-        else:
-            self.field_action = new_action
-    
-    def is_editing(self):
-        return self.zip_editing or self.number_editing or self.street_editing
-    
+        self.row = max(0, min(len(ROWS) - 1, self.row + direction))
+
     def handle_rotary_press(self):
         if self.mode == self.MODE_CONFIRM:
             if self.confirm_selection == 0:
-                # SAVE
                 self._save_destination()
             elif self.confirm_selection == 1:
-                # CONFIRM - navigate
                 self.confirm_result()
             else:
-                # CANCEL
                 self.mode = self.MODE_ENTRY
                 self.saved_checkmark = False
             return
-        
-        if self.mode == self.MODE_CITY_LOOKUP:
-            self._handle_city_lookup_press()
-            return
-        
         if self.mode == self.MODE_STREET_SUGGEST:
             self.select_street()
             return
-        
-        if self.button_selected >= 0:
-            btn = self.buttons[self.button_selected]
-            if btn == 'BACK':
-                self._handle_back()
-            elif btn == 'SEARCH':
-                self.do_search()
+        if self.loading:
             return
-        
-        if self.field_action == 1:
-            self._do_backspace()
-            return
-        elif self.field_action == 2:
-            self._do_clear()
-            return
-        
-        if self.city_button_selected:
-            self.open_city_lookup()
-            return
-        
-        self._handle_field_press()
-    
-    def _handle_city_lookup_press(self):
-        if self.city_lookup_on_back:
-            if self.city_lookup_stage == 'zips':
-                self.city_lookup_stage = 'search'
-                self.city_lookup_on_results = True if self.city_lookup_results else False
-                self.city_lookup_on_back = False
-            else:
-                self.mode = self.MODE_ENTRY
-                self.city_button_selected = True
-                self.city_lookup_on_back = False
-            return
-        
-        if self.city_lookup_stage == 'search':
-            if self.city_lookup_on_results:
-                self.select_city_from_lookup()
-                return
-            
-            if self.city_search_action == 1:
-                if self.city_search_text:
-                    self.city_search_text = self.city_search_text[:-1]
-                    self.city_lookup_results = []
-                    self.city_lookup_on_results = False
-            elif self.city_search_action == 2:
-                self.city_search_text = ''
-                self.city_lookup_results = []
-                self.city_lookup_on_results = False
-                self.city_search_editing = False
-            elif self.city_search_action == 0:
-                if self.city_search_editing:
-                    char = self.charset[self.city_search_char_index]
-                    self.city_search_text += char
-                    self.city_search_char_index = 0
-                    if len(self.city_search_text.strip()) >= 2:
-                        self.search_cities_in_db()
-                else:
-                    self.city_search_editing = True
-                    self.city_search_char_index = 0
+        name = ROWS[self.row]
+        if name == 'BACK':
+            self._handle_back()
+        elif name == 'SEARCH':
+            self.do_search()
         else:
-            self.select_zip_from_lookup()
-    
-    def _handle_field_press(self):
-        if self.current_field == 0:
-            self.current_field = 1
-            self.field_action = 0
-        elif self.current_field == 1:
-            if self.zip_editing:
-                self.zip_code += str(self.zip_digit)
-                self.zip_digit = 0
-                self.zip_editing = False
-                if len(self.zip_code) >= 5:
-                    self.lookup_city_from_zip()
-                    self.current_field = 2
-                    self.field_action = 0
-            else:
-                if len(self.zip_code) < 5:
-                    self.zip_editing = True
-                    self.zip_digit = 0
-                else:
-                    self.current_field = 2
-                    self.field_action = 0
-        elif self.current_field == 2:
-            if self.number_editing:
-                self.street_number += str(self.current_digit)
-                self.current_digit = 0
-                self.number_editing = False
-            else:
-                if len(self.street_number) < 6:
-                    self.number_editing = True
-                    self.current_digit = 0
-                else:
-                    self.current_field = 3
-                    self.field_action = 0
-        elif self.current_field == 3:
-            if self.street_editing:
-                char = self.charset[self.street_char_index]
-                self.street_name += char
-                self.street_char_index = 0
-                self.street_editing = False
-                if len(self.street_name.strip()) >= 2:
-                    self.load_street_suggestions()
-            else:
-                self.street_editing = True
-                self.street_char_index = 0
-    
-    def _do_backspace(self):
-        if self.current_field == 1:
-            if self.zip_code:
-                self.zip_code = self.zip_code[:-1]
-                self.city_name = ''
-            self.zip_editing = False
-        elif self.current_field == 2:
-            if self.street_number:
-                self.street_number = self.street_number[:-1]
-            self.number_editing = False
-        elif self.current_field == 3:
-            if self.street_name:
-                self.street_name = self.street_name[:-1]
-            self.street_editing = False
-    
-    def _do_clear(self):
-        if self.current_field == 1:
-            self.zip_code = ''
-            self.zip_editing = False
-            self.city_name = ''
-        elif self.current_field == 2:
-            self.street_number = ''
-            self.number_editing = False
-        elif self.current_field == 3:
-            self.street_name = ''
-            self.street_editing = False
-            self.street_suggestions = []
-    
+            self._open_ring(name)
+
     def _handle_back(self):
-        """Handle back - return to appropriate screen based on mode"""
         if self.entry_mode == 'location_override':
             self.next_state = config.STATE_SETTINGS
         else:
             self.next_state = config.STATE_MAIN_MENU
-    
+
     def handle_back_button(self):
         if self.mode == self.MODE_CONFIRM:
             self.mode = self.MODE_ENTRY
             self.saved_checkmark = False
             return True
-        elif self.mode == self.MODE_CITY_LOOKUP:
-            if self.city_lookup_stage == 'zips':
-                self.city_lookup_stage = 'search'
-                self.city_lookup_on_results = True if self.city_lookup_results else False
-                self.city_lookup_on_back = False
-            else:
-                self.mode = self.MODE_ENTRY
-                self.city_button_selected = True
-                self.city_lookup_on_back = False
-            return True
-        elif self.mode == self.MODE_STREET_SUGGEST:
+        if self.mode == self.MODE_STREET_SUGGEST:
             self.mode = self.MODE_ENTRY
             self.street_suggestions = []
             return True
-        else:
-            self._handle_back()
-            return True
-    
+        self._handle_back()
+        return True
+
+    # ------------------------------------------------------------------ draw
     def render(self):
+        if self.ring_open and self.ring is not None:
+            if self.ring.needs_background():
+                self.ring.set_background(self._ring_background())
+            self.ring.draw()
+            return
+
+        self._render_entry()
+        if self.mode == self.MODE_STREET_SUGGEST:
+            self._draw_street_popup()
+        elif self.mode == self.MODE_CONFIRM:
+            self._draw_confirm_popup()
+
+        self.apply_crt_effects()
+        self.draw_round_mask()
+
+    def _ring_background(self):
+        """Behind the ring: just the name of the box being typed, so the
+        ring's centre stays readable."""
         self.screen.fill(config.COLOR_BG)
-        
-        # Title changes based on mode
-        if self.entry_mode == 'location_override':
-            self.draw_text_centered("SET USER LOCATION", 100, self.font_large, config.COLOR_BRIGHT)
-        else:
-            self.draw_text_centered("SEARCH BY ADDRESS", 100, self.font_large, config.COLOR_BRIGHT)
-        
-        y_start = 130
-        row_height = 48
-        
-        self._draw_state_row(y_start)
-        self._draw_digit_field("ZIP:", self.zip_code, y_start + row_height, 1, 5,
-                               self.zip_editing, self.zip_digit, "(REQUIRED)")
-        self._draw_city_display(y_start + row_height * 2)
-        self._draw_digit_field("NUMBER:", self.street_number, y_start + row_height * 3, 2, 6,
-                               self.number_editing, self.current_digit, "(OPTIONAL)")
-        self._draw_text_field("STREET:", self.street_name, y_start + row_height * 4, 3, 20,
-                              self.street_editing, self.charset[self.street_char_index])
-        
-        msg_y = y_start + row_height * 5 + 5
+        hint = {'STATE': 'STATE (CA OR CALIFORNIA)', 'CITY': 'CITY IN ' + self.selected_state,
+                'ZIP': 'ZIP CODE', 'NUMBER': 'HOUSE NUMBER', 'STREET': 'STREET NAME'}
+        self.draw_text_centered(hint.get(self.ring_row, ''), 205, self.font_small,
+                                config.COLOR_DIM)
+        self.draw_round_mask()
+        return self.screen.copy()
+
+    def _render_entry(self):
+        self.screen.fill(config.COLOR_BG)
+        title = "SET USER LOCATION" if self.entry_mode == 'location_override' else "SEARCH BY ADDRESS"
+        self.draw_text_centered(title, 92, self.font_large, config.COLOR_BRIGHT)
+
+        y0, row_h = 132, 40
+        hints = {'STATE': '', 'CITY': '(OPTIONAL)', 'ZIP': '(OPTIONAL)',
+                 'NUMBER': '(OPTIONAL)', 'STREET': ''}
+        for i, name in enumerate(TEXT_ROWS):
+            y = y0 + i * row_h
+            sel = self.mode == self.MODE_ENTRY and self.row == i
+            label = self.font_small.render(name + ":", True, config.COLOR_DIM)
+            self.screen.blit(label, (70, y + 4))
+            val = self.values[name]
+            if name == 'STATE':
+                val = f"{val}  {STATE_NAMES.get(val, '')}"
+            shown = val if val else hints[name]
+            if len(shown) > 20:
+                shown = shown[:19] + '.'
+            col = (config.COLOR_HIGHLIGHT if sel else
+                   (config.COLOR_TEXT if self.values[name] else config.COLOR_FAINT))
+            surf = self.font_medium.render(shown, True, col)
+            self.screen.blit(surf, (160, y + 2))
+            if sel:
+                box = pygame.Rect(150, y - 4, 270, row_h - 8)
+                pygame.draw.rect(self.screen, config.COLOR_DIM, box, 1)
+
+        msg_y = y0 + len(TEXT_ROWS) * row_h + 4
         if self.search_error:
             self.draw_text_centered(self.search_error, msg_y, self.font_small, config.COLOR_ALERT)
         elif self.status_message:
             self.draw_text_centered(self.status_message, msg_y, self.font_small, config.COLOR_DIM)
-        
-        button_y = 410
+        elif self.mode == self.MODE_ENTRY and self.row < len(TEXT_ROWS):
+            self.draw_text_centered("PRESS: TYPE   DIAL: DIGITS", msg_y, self.font_small,
+                                    config.COLOR_FAINT)
+
+        button_y = 395
         button_spacing = 120
         start_x = self.center_x - button_spacing // 2
-        for i, btn in enumerate(self.buttons):
+        for i, btn in enumerate(('SEARCH', 'BACK')):
             x = start_x + (i * button_spacing)
-            selected = (self.mode == self.MODE_ENTRY and self.button_selected == i)
+            selected = (self.mode == self.MODE_ENTRY and ROWS[self.row] == btn)
             self.draw_button(btn, x, button_y, 80, 28, selected)
-        
-        if self.mode == self.MODE_CITY_LOOKUP:
-            self._draw_city_lookup_popup()
-        elif self.mode == self.MODE_STREET_SUGGEST:
-            self._draw_street_popup()
-        elif self.mode == self.MODE_CONFIRM:
-            self._draw_confirm_popup()
-        
-        self.apply_crt_effects()
-        self.draw_round_mask()
-    
-    def _draw_state_row(self, y):
-        is_selected = (self.mode == self.MODE_ENTRY and self.button_selected < 0 and self.current_field == 0)
-        color = config.COLOR_HIGHLIGHT if is_selected else config.COLOR_TEXT
-        label = self.font_small.render("STATE:", True, config.COLOR_DIM)
-        self.screen.blit(label, (50, y))
-        display = f"< {self.selected_state} >" if is_selected else self.selected_state
-        surface = self.font_large.render(display, True, color)
-        self.screen.blit(surface, (120, y - 5))
-    
-    def _draw_city_display(self, y):
-        label = self.font_small.render("CITY:", True, config.COLOR_DIM)
-        self.screen.blit(label, (50, y))
-        if self.city_name:
-            display = self.city_name
-            color = config.COLOR_DIM
-        else:
-            display = "(ENTER ZIP ABOVE)"
-            color = config.COLOR_FAINT
-        surface = self.font_medium.render(display, True, color)
-        self.screen.blit(surface, (120, y))
-        btn_color = config.COLOR_HIGHLIGHT if self.city_button_selected else config.COLOR_DIM
-        btn_text = "> ZIP DB <" if self.city_button_selected else "ZIP DB"
-        btn_surface = self.font_small.render(btn_text, True, btn_color)
-        self.screen.blit(btn_surface, (320, y))
-    
-    def _draw_digit_field(self, label, value, y, field_idx, max_len, editing, digit, hint):
-        is_current = (self.mode == self.MODE_ENTRY and self.button_selected < 0 and self.current_field == field_idx)
-        label_surface = self.font_small.render(label, True, config.COLOR_DIM)
-        self.screen.blit(label_surface, (50, y))
-        if editing:
-            display = value + f"[{digit}]"
-        elif is_current and self.field_action == 0:
-            display = value + "_" if len(value) < max_len else value
-        else:
-            display = value if value else hint
-        val_color = config.COLOR_HIGHLIGHT if (is_current and self.field_action == 0) else config.COLOR_TEXT
-        if not value and not editing:
-            val_color = config.COLOR_DIM
-        val_surface = self.font_medium.render(display, True, val_color)
-        self.screen.blit(val_surface, (120, y))
-        bs_color = config.COLOR_HIGHLIGHT if (is_current and self.field_action == 1) else config.COLOR_DIM
-        self.screen.blit(self.font_small.render("DEL", True, bs_color), (320, y))
-        clr_color = config.COLOR_HIGHLIGHT if (is_current and self.field_action == 2) else config.COLOR_DIM
-        self.screen.blit(self.font_small.render("CLR", True, clr_color), (365, y))
-    
-    def _draw_text_field(self, label, value, y, field_idx, max_len, editing, current_char):
-        is_current = (self.mode == self.MODE_ENTRY and self.button_selected < 0 and self.current_field == field_idx)
-        label_surface = self.font_small.render(label, True, config.COLOR_DIM)
-        self.screen.blit(label_surface, (50, y))
-        if editing:
-            char_display = '_' if current_char == ' ' else current_char
-            display = value + f"[{char_display}]"
-        elif is_current and self.field_action == 0:
-            display = value + "_" if len(value) < max_len else value
-        else:
-            display = value if value else ""
-        if len(display) > 14:
-            display = "..." + display[-11:]
-        val_color = config.COLOR_HIGHLIGHT if (is_current and self.field_action == 0) else config.COLOR_TEXT
-        if not value and not editing:
-            val_color = config.COLOR_DIM
-        val_surface = self.font_medium.render(display, True, val_color)
-        self.screen.blit(val_surface, (120, y))
-        bs_color = config.COLOR_HIGHLIGHT if (is_current and self.field_action == 1) else config.COLOR_DIM
-        self.screen.blit(self.font_small.render("DEL", True, bs_color), (320, y))
-        clr_color = config.COLOR_HIGHLIGHT if (is_current and self.field_action == 2) else config.COLOR_DIM
-        self.screen.blit(self.font_small.render("CLR", True, clr_color), (365, y))
-    
-    def _draw_city_lookup_popup(self):
-        popup_w, popup_h = 320, 280
-        popup_x = self.center_x - popup_w // 2
-        popup_y = self.center_y - popup_h // 2
-        
-        pygame.draw.rect(self.screen, config.COLOR_BG, (popup_x, popup_y, popup_w, popup_h))
-        pygame.draw.rect(self.screen, config.COLOR_BRIGHT, (popup_x, popup_y, popup_w, popup_h), 2)
-        
-        title = self.font_medium.render("ZIP DATABASE", True, config.COLOR_BRIGHT)
-        self.screen.blit(title, title.get_rect(center=(self.center_x, popup_y + 18)))
-        
-        pygame.draw.line(self.screen, config.COLOR_DIM,
-                        (popup_x + 10, popup_y + 35), (popup_x + popup_w - 10, popup_y + 35), 1)
-        
-        if self.city_lookup_stage == 'search':
-            state_text = f"STATE: {self.selected_state}"
-            state_surface = self.font_small.render(state_text, True, config.COLOR_DIM)
-            self.screen.blit(state_surface, state_surface.get_rect(center=(self.center_x, popup_y + 50)))
-            
-            input_y = popup_y + 75
-            in_input_area = not self.city_lookup_on_results and not self.city_lookup_on_back
-            
-            label_surface = self.font_small.render("CITY:", True, config.COLOR_DIM)
-            self.screen.blit(label_surface, (popup_x + 20, input_y))
-            
-            if self.city_search_editing:
-                char = self.charset[self.city_search_char_index]
-                char_display = '_' if char == ' ' else char
-                search_display = self.city_search_text + f"[{char_display}]"
-            elif in_input_area and self.city_search_action == 0:
-                search_display = self.city_search_text + "_"
-            else:
-                search_display = self.city_search_text if self.city_search_text else ""
-            
-            input_selected = in_input_area and self.city_search_action == 0
-            search_color = config.COLOR_HIGHLIGHT if input_selected else config.COLOR_TEXT
-            if not self.city_search_text and not self.city_search_editing:
-                search_color = config.COLOR_DIM
-            search_surface = self.font_medium.render(search_display[:12], True, search_color)
-            self.screen.blit(search_surface, (popup_x + 70, input_y))
-            
-            del_selected = in_input_area and self.city_search_action == 1
-            del_color = config.COLOR_HIGHLIGHT if del_selected else config.COLOR_DIM
-            del_text = ">DEL<" if del_selected else "DEL"
-            self.screen.blit(self.font_small.render(del_text, True, del_color), (popup_x + 220, input_y))
-            
-            clr_selected = in_input_area and self.city_search_action == 2
-            clr_color = config.COLOR_HIGHLIGHT if clr_selected else config.COLOR_DIM
-            clr_text = ">CLR<" if clr_selected else "CLR"
-            self.screen.blit(self.font_small.render(clr_text, True, clr_color), (popup_x + 265, input_y))
-            
-            if self.city_lookup_results:
-                city_name, zip_count = self.city_lookup_results[self.city_lookup_index]
-                result_selected = self.city_lookup_on_results and not self.city_lookup_on_back
-                result_color = config.COLOR_HIGHLIGHT if result_selected else config.COLOR_TEXT
-                result_surface = self.font_large.render(city_name[:18], True, result_color)
-                self.screen.blit(result_surface, result_surface.get_rect(center=(self.center_x, popup_y + 125)))
-                count_text = f"({zip_count} ZIP codes)"
-                count_surface = self.font_small.render(count_text, True, config.COLOR_DIM)
-                self.screen.blit(count_surface, count_surface.get_rect(center=(self.center_x, popup_y + 150)))
-                nav_text = f"< {self.city_lookup_index + 1} / {len(self.city_lookup_results)} >"
-                nav_surface = self.font_medium.render(nav_text, True, config.COLOR_TEXT)
-                self.screen.blit(nav_surface, nav_surface.get_rect(center=(self.center_x, popup_y + 175)))
-                inst = "PRESS: VIEW ZIPS"
-            elif self.city_search_text and len(self.city_search_text.strip()) >= 2:
-                no_results = self.font_medium.render("NO CITIES FOUND", True, config.COLOR_ALERT)
-                self.screen.blit(no_results, no_results.get_rect(center=(self.center_x, popup_y + 140)))
-                inst = "ROTATE: NAV  PRESS: SELECT"
-            else:
-                hint = self.font_small.render("TYPE 2+ LETTERS TO SEARCH", True, config.COLOR_FAINT)
-                self.screen.blit(hint, hint.get_rect(center=(self.center_x, popup_y + 140)))
-                inst = "ROTATE: NAV  PRESS: SELECT"
-        else:
-            city_name, _ = self.city_lookup_results[self.city_lookup_index]
-            city_surface = self.font_medium.render(city_name, True, config.COLOR_TEXT)
-            self.screen.blit(city_surface, city_surface.get_rect(center=(self.center_x, popup_y + 55)))
-            
-            if self.city_zip_results:
-                zip_code = self.city_zip_results[self.city_zip_index]
-                zip_selected = not self.city_lookup_on_back
-                zip_color = config.COLOR_HIGHLIGHT if zip_selected else config.COLOR_TEXT
-                zip_surface = self.font_large.render(zip_code, True, zip_color)
-                self.screen.blit(zip_surface, zip_surface.get_rect(center=(self.center_x, popup_y + 110)))
-                nav_text = f"< {self.city_zip_index + 1} / {len(self.city_zip_results)} >"
-                nav_surface = self.font_medium.render(nav_text, True, config.COLOR_TEXT)
-                self.screen.blit(nav_surface, nav_surface.get_rect(center=(self.center_x, popup_y + 155)))
-            inst = "PRESS: SELECT ZIP"
-        
-        inst_surface = self.font_small.render(inst, True, config.COLOR_DIM)
-        self.screen.blit(inst_surface, inst_surface.get_rect(center=(self.center_x, popup_y + 220)))
-        
-        back_color = config.COLOR_HIGHLIGHT if self.city_lookup_on_back else config.COLOR_DIM
-        back_text = "> BACK <" if self.city_lookup_on_back else "BACK"
-        back_surface = self.font_medium.render(back_text, True, back_color)
-        self.screen.blit(back_surface, back_surface.get_rect(center=(self.center_x, popup_y + 250)))
-    
+
     def _draw_street_popup(self):
         popup_w, popup_h = 320, 260
         popup_x = self.center_x - popup_w // 2

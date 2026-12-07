@@ -266,11 +266,14 @@ ZOOM_PER_TICK = 1       # Zoom levels per rotary tick
 # =============================================================================
 # CURVED MENU (GPS Map bottom arc menu)
 # =============================================================================
-MENU_ARC_START = 219.5        # Starting angle (degrees)
-MENU_ARC_SPAN = 100           # Total arc span (degrees)
+# Same size as the Atlas curved menus (comm_terminal/ui/curved_menu.py,
+# sstv/curved_menu.py: MENU_SCALE 1.2), Jase 2026-12-07. 1.0 = old nav size.
+MENU_SCALE = 1.2
+MENU_ARC_SPAN = 100 * MENU_SCALE            # Total arc span (degrees)
+MENU_ARC_START = 269.5 - MENU_ARC_SPAN / 2  # Starting angle (centred at the bottom)
 MENU_EDGE_BUFFER = 8          # Pixels from screen edge
-MENU_BAND_BUTTONS = 24        # Outer band depth (buttons)
-MENU_BAND_INFO = 24           # Inner band depth (info row)
+MENU_BAND_BUTTONS = round(24 * MENU_SCALE)  # Outer band depth (buttons)
+MENU_BAND_INFO = round(24 * MENU_SCALE)     # Inner band depth (info row)
 MENU_SS = 3                   # Supersample factor for smooth rendering
 MENU_PLOTTER_DURATION = 1.25   # Pen plotter animation duration (seconds)
 MENU_FLASH_DURATION = 1.0     # Flash trail effect duration (seconds)
