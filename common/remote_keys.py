@@ -11,6 +11,7 @@ pygame as if they were typed on a keyboard. From an SSH session:
 Key names: up down left right enter esc space backspace tab, single
 characters (a-z, 0-9, punctuation), or type:<text>.
 `shot` saves the next frame shown on screen to ~/atlas_shot.png.
+`mem` / `memwhy` log live program objects / what keeps them alive.
 `smack` / `fault:<name>` test the CRT malfunction (common/malfunction.py).
 """
 import os
@@ -87,10 +88,88 @@ def _mem_report():
                     nsurf += 1
                 except Exception:
                     pass
-        print(time.strftime("%H:%M:%S ") + f"[mem] objects {counts} surfaces {nsurf} = "
+        proc = ''
+        try:
+            with open('/proc/self/status') as f:
+                proc = ' ' + ' '.join(l.split()[0] + l.split()[1] for l in f
+                                      if l.startswith(('VmRSS', 'VmSwap'))) + ' kB'
+        except Exception:
+            pass
+        print(time.strftime("%H:%M:%S ") + f"[mem]{proc} objects {counts} surfaces {nsurf} = "
               f"{surf_bytes / 1048576:.1f} MB, gc objects {len(gc.get_objects())}", flush=True)
     except Exception as e:
         print(f"[mem] failed: {e}", flush=True)
+
+
+def _mem_why():
+    """`memwhy`: for every COMM / Teletype / SSTV program object still alive,
+    log the chain of objects keeping it in memory, and every thread's stack.
+    Read-only diagnostic (memory leak hunt 2026-12-07)."""
+    import gc, sys, types, traceback
+    names = ('LoRaTerminal', 'TeletypeApp', 'SSTVApp')
+    out = [time.strftime("%H:%M:%S ") + "[memwhy] start"]
+    try:
+        gc.collect()
+        objs = [o for o in gc.get_objects() if type(o).__name__ in names]
+        me = sys._getframe()
+        ignore = {id(objs), id(me)}
+
+        def desc(r, child):
+            t = type(r).__name__
+            if isinstance(r, types.FrameType):
+                return f"frame {r.f_code.co_name} {os.path.basename(r.f_code.co_filename)}:{r.f_lineno}"
+            if isinstance(r, dict):
+                ks = [k for k, v in r.items() if v is child][:3]
+                owner = ''
+                for o2 in gc.get_referrers(r):
+                    if getattr(o2, '__dict__', None) is r:
+                        owner = f" (__dict__ of {type(o2).__name__})"
+                        break
+                    if isinstance(o2, types.ModuleType):
+                        owner = f" (module {o2.__name__})"
+                        break
+                return f"dict keys={ks}{owner}"
+            if isinstance(r, types.MethodType):
+                return f"bound method {r.__func__.__qualname__}"
+            if isinstance(r, types.FunctionType):
+                return f"function {r.__qualname__}"
+            if isinstance(r, types.CellType):
+                return "closure cell"
+            if isinstance(r, (list, tuple, set)):
+                return f"{t} len={len(r)}"
+            return t
+
+        def walk(o, depth, seen):
+            if depth > 7:
+                return
+            refs = gc.get_referrers(o)
+            ignore.add(id(refs))
+            for r in refs:
+                if id(r) in ignore or id(r) in seen or type(r).__name__.endswith('iterator'):
+                    continue
+                if isinstance(r, types.FrameType) and r.f_code is me.f_code:
+                    continue
+                seen.add(id(r))
+                out.append('  ' * depth + '<- ' + desc(r, o)[:200])
+                if isinstance(r, (types.ModuleType, types.FrameType, type, types.FunctionType, threading.Thread)) or '(module ' in out[-1]:
+                    continue
+                walk(r, depth + 1, seen)
+
+        for i, o in enumerate(objs):
+            out.append(f"[memwhy] {type(o).__name__} #{i} id={id(o):x}")
+            walk(o, 1, {id(o)})
+        del objs
+        frames = sys._current_frames()
+        for t in threading.enumerate():
+            f = frames.get(t.ident)
+            where = ''
+            if f is not None:
+                st = traceback.extract_stack(f)[-3:]
+                where = ' | '.join(f"{os.path.basename(s.filename)}:{s.lineno} {s.name}" for s in st)
+            out.append(f"[memwhy] thread {t.name}: {where}")
+    except Exception as e:
+        out.append(f"[memwhy] failed: {e}")
+    print('\n'.join(out), flush=True)
 
 
 def _handle_line(line):
@@ -109,6 +188,9 @@ def _handle_line(line):
                 screen_power.request_wake()
         except Exception as e:
             print(f"[remote_keys] {e}")
+        return
+    if line.lower() == 'memwhy':               # what keeps leaked program objects alive
+        threading.Thread(target=_mem_why, daemon=True).start()
         return
     if line.lower() == 'mem':                  # memory check: live objects (2026-12-07 leak hunt)
         threading.Thread(target=_mem_report, daemon=True).start()

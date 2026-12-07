@@ -13,6 +13,9 @@ import pygame
 import sys
 import time
 
+from .common import memory as _memory
+_memory.setup()     # before any thread starts (memory leak fix 2026-12-07)
+
 from .common import config
 from .common.input_handler import create_input_handler
 from .common.crt_effects import draw_round_mask
@@ -568,6 +571,7 @@ def main():
                 state_mgr.shared_state.pop('next_module', None)
                 launcher = MODULE_LAUNCHERS[target]
                 should_quit = launcher(screen, state_mgr.shared_state)
+                _memory.release()   # free the closed program now, give the memory back
                 if should_quit:
                     break
                 nxt = state_mgr.shared_state.get('next_module')
