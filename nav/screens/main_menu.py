@@ -58,6 +58,31 @@ class MainMenuScreen(BaseScreen):
         self.render_in_duration = 0.75
         self.render_in_active = False
 
+        # EXIT MAP? confirm (Back on this menu), NO picked first, so an extra
+        # knob hold doesn't drop out of the map by accident (Jase, 2026-12-07)
+        self.exit_confirm = False
+        self.exit_requested = False
+        self._saved_index = 0
+
+    _CONFIRM_ITEMS = [('NO', None), ('YES', None)]
+
+    def open_exit_confirm(self):
+        if self.select_flash_active:
+            return
+        self._saved_index = self.selected_index
+        self.exit_confirm = True
+        self.menu_items = self._CONFIRM_ITEMS
+        self.selected_index = 0
+        self.render_in_time = time.time()
+        self.render_in_active = True
+
+    def close_exit_confirm(self):
+        self.exit_confirm = False
+        self.menu_items = config.MAIN_MENU_ITEMS
+        self.selected_index = self._saved_index
+        self.render_in_time = time.time()
+        self.render_in_active = True
+
     def handle_input(self, event):
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_UP:
@@ -82,6 +107,12 @@ class MainMenuScreen(BaseScreen):
 
     def handle_rotary_press(self):
         if self.select_flash_active:
+            return
+        if self.exit_confirm:
+            if self.selected_index == 1:
+                self.exit_requested = True
+            else:
+                self.close_exit_confirm()
             return
         self.select_flash_active = True
         self.select_flash_time = time.time()
@@ -253,7 +284,8 @@ class MainMenuScreen(BaseScreen):
         # -- Title --
         title_y = 110
         if reveal_progress > 0.05:
-            self._draw_outlined_text("SAT NAV", self.center_x, title_y,
+            self._draw_outlined_text("EXIT MAP?" if self.exit_confirm else "SAT NAV",
+                                     self.center_x, title_y,
                                      self.font_title_large, pulse=self._line_pulse(0),
                                      spaced=True)
 

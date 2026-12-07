@@ -23,9 +23,28 @@ Desktop testing:
 
 import pygame
 import sys
+import time
 from . import config
 from .state_manager import StateManager
 from ..common.input_handler import create_input_handler
+
+
+_SLOW_FRAME_S = 0.12          # log frames slower than this (Pi perf check)
+_last_slow_log = [0.0]
+
+
+def _slow_log(sm, t0, t1, t2, t3):
+    if t3 - t0 < _SLOW_FRAME_S or t3 - _last_slow_log[0] < 1.0:
+        return
+    _last_slow_log[0] = t3
+    extra = ''
+    scr = sm.screens.get(sm.current_state) if hasattr(sm, 'screens') else None
+    pn = getattr(scr, 'pan_nav', None)
+    if pn is not None and pn.is_active():
+        extra = f' pan_nav={pn.state}'
+    print(f"[nav-perf] slow frame {1000*(t3-t0):.0f} ms (update {1000*(t1-t0):.0f}"
+          f" render {1000*(t2-t1):.0f} flip {1000*(t3-t2):.0f}) {sm.current_state}{extra}",
+          flush=True)
 
 
 def main(screen=None, shared_state=None):
@@ -115,9 +134,12 @@ def main(screen=None, shared_state=None):
         # Poll hardware/mock inputs
         rotation, select, hold, back = input_handler.poll()
 
-        # Handle rotation
-        if rotation:
+        # Handle rotation: every knob click queued since the last frame, not
+        # one per frame (on the Pi a fast turn used to trail behind, Jase
+        # saw PAN/NAV lag 2026-12-07)
+        while rotation:
             state_manager.handle_rotary(rotation)
+            rotation = input_handler.get_rotation()
 
         # Handle select press
         if select:
@@ -130,17 +152,34 @@ def main(screen=None, shared_state=None):
         # Handle back press
         if back:
             if state_manager.current_state == config.STATE_MAIN_MENU:
-                # Back on main menu = exit to launcher (or quit if standalone)
-                running = False
+                # Back on main menu = EXIT MAP? (NO / YES); Back again = NO
+                menu = state_manager.get_current_screen()
+                if menu is not None and hasattr(menu, 'open_exit_confirm'):
+                    if menu.exit_confirm:
+                        menu.close_exit_confirm()
+                    else:
+                        menu.open_exit_confirm()
+                else:
+                    running = False
             else:
                 state_manager.handle_back()
 
+        # EXIT MAP? answered YES
+        if (state_manager.current_state == config.STATE_MAIN_MENU and
+                getattr(state_manager.get_current_screen(), 'exit_requested', False)):
+            running = False
+
         # Update
+        _t0 = time.perf_counter()
         state_manager.update(dt)
 
         # Render
+        _t1 = time.perf_counter()
         state_manager.render()
+        _t2 = time.perf_counter()
         pygame.display.flip()
+        _t3 = time.perf_counter()
+        _slow_log(state_manager, _t0, _t1, _t2, _t3)
 
         # Cap framerate
         clock.tick(config.FPS)
