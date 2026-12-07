@@ -964,27 +964,8 @@ class LoRaTerminal:
             pin_label = "UNPIN" if is_pinned else "PIN"
             actions = ["CHAT", "DEL CHAT", "DELETE", pin_label]  # no BACK: holding the knob goes back (Jase, 2026-12-02)
 
-        popup_x = config.SCREEN_WIDTH - 170
-        popup_y = 140
-        popup_w = 90
-        popup_h = len(actions) * 24 + 8
-
-        bg = pygame.Surface((popup_w, popup_h), pygame.SRCALPHA)
-        bg.fill(_tc((15, 8, 0, 220)))
-        self.screen.blit(bg, (popup_x, popup_y))
-        pygame.draw.rect(self.screen, config.COLOR_DIM,
-                         (popup_x, popup_y, popup_w, popup_h), 1)
-
-        for i, label in enumerate(actions):
-            ay = popup_y + 4 + i * 24
-            is_s = (i == self.conv_action_cursor)
-            color = config.COLOR_HIGHLIGHT if is_s else config.COLOR_DIM
-
-            if is_s:
-                ind = self.font_label.render(">", True, color)
-                self.screen.blit(ind, (popup_x + 5, ay))
-            surf = self.font_label.render(label, True, color)
-            self.screen.blit(surf, (popup_x + 16, ay))
+        # curved submenu fanning out of the side menu (Jase, 2026-12-07)
+        self.conv_menu.draw_submenu(self.screen, actions, self.conv_action_cursor)
 
     # =========================================================================
     # MESSAGE INFO POPUP
@@ -1363,6 +1344,7 @@ class LoRaTerminal:
                 self._room_leave_armed = False
                 self._conv_action_is_broadcast = (item.item_type == 'broadcast')
                 self.screen_mode = MODE_CONV_ACTION
+                self.conv_menu.open_submenu()
         elif event.key == pygame.K_ESCAPE:
             self.screen_mode = MODE_MAIN
             self.conv_menu.focused = False

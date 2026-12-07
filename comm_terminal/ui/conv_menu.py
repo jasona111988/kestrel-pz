@@ -516,3 +516,109 @@ class ConvMenu:
             p1 = self._get_arc_point(angle, r1 / ss, ss)
             p2 = self._get_arc_point(angle, actual_r2 / ss, ss)
             return [p1, p2]
+
+    # =========================================================================
+    # CURVED SUBMENU (Jase, 2026-12-07)
+    # The CHAT / DEL CHAT / LEAVE ... actions of the selected item fan out
+    # of the side menu as a second, inner arc band beside that item,
+    # instead of a box popup.
+    # =========================================================================
+    SUB_DEPTH = 92          # radial depth of the submenu band (px)
+    SUB_GAP = 5             # gap between side menu and submenu
+    SUB_OPEN_S = 0.22       # grow-out time
+
+    def open_submenu(self):
+        """Call when the submenu opens: replays the grow-out."""
+        self._sub_t0 = time.time()
+
+    def draw_submenu(self, screen, labels, cursor):
+        if not labels:
+            return
+        ss = self.SS
+        n = len(labels)
+        cell = self._selected_cell()
+        if not 0 <= cell < self.TOTAL_CELLS:
+            cell = 0
+        span = self.cell_span * 1.4      # a little taller than side cells
+        top = self._cell_center_angle(cell) + n * span / 2.0
+        # stay beside the side menu (its arc runs ARC_START..ARC_END,
+        # around 0 deg = 3 o'clock)
+        top = min(top, self.ARC_END + span)
+        bottom = top - n * span
+        if bottom < self.ARC_START - span:
+            top += (self.ARC_START - span) - bottom
+            bottom = top - n * span
+
+        t0 = getattr(self, '_sub_t0', 0.0)
+        prog = max(0.0, min(1.0, (time.time() - t0) / self.SUB_OPEN_S))
+        ease = 1 - (1 - prog) ** 3
+        r_out = self.inner_r - self.SUB_GAP
+        r_in_final = r_out - self.SUB_DEPTH
+        r_in = r_out - self.SUB_DEPTH * ease
+
+        # bounding box of the band
+        xs, ys = [], []
+        for i in range(17):
+            a = math.radians(bottom + (top - bottom) * i / 16)
+            for r in (r_out, r_in_final):
+                xs.append(self.cx + math.cos(a) * r)
+                ys.append(self.cy - math.sin(a) * r)
+        m = 8
+        x0, y0 = int(min(xs)) - m, int(min(ys)) - m
+        x1, y1 = int(max(xs)) + m + 1, int(max(ys)) + m + 1
+        w, h = x1 - x0, y1 - y0
+        key = (w, h)
+        if getattr(self, '_sub_key', None) != key:
+            self._sub_surf = pygame.Surface((w * ss, h * ss), pygame.SRCALPHA)
+            self._sub_key = key
+        surf = self._sub_surf
+        surf.fill((0, 0, 0, 0))
+
+        def pt(angle, radius):
+            a = math.radians(angle)
+            return ((self.cx - x0 + math.cos(a) * radius) * ss,
+                    (self.cy - y0 - math.sin(a) * radius) * ss)
+
+        def band(a0, a1, ri, ro, color):
+            steps = 10
+            po = [pt(a0 + (a1 - a0) * k / steps, ro) for k in range(steps + 1)]
+            pi = [pt(a0 + (a1 - a0) * k / steps, ri) for k in range(steps + 1)]
+            pygame.draw.polygon(surf, color, po + pi[::-1])
+
+        def arc(radius, a0, a1, color, width):
+            pts = [pt(a0 + (a1 - a0) * k / 16, radius) for k in range(17)]
+            pygame.draw.lines(surf, color, False, pts, width)
+
+        band(bottom, top, r_in, r_out, _tc((15, 8, 0)))
+        sel = max(0, min(n - 1, cursor))
+        pulse = 0.6 + 0.4 * math.sin(self.pulse_time * 3)
+        s_top = top - sel * span
+        band(s_top - span, s_top, r_in, r_out,
+             _tc((int(50 * pulse), int(32 * pulse), 0)))
+
+        faint, bright = config.COLOR_FAINT, config.COLOR_BRIGHT
+        arc(r_out, bottom, top, faint, ss)
+        arc(r_in, bottom, top, faint, ss)
+        for i in range(n + 1):
+            a = top - i * span
+            edge = (i == sel or i == sel + 1)
+            pygame.draw.line(surf, bright if edge else faint,
+                             pt(a, r_in), pt(a, r_out), ss * 2 if edge else ss)
+        arc(r_out, s_top - span, s_top, bright, ss * 2)
+        arc(r_in, s_top - span, s_top, bright, ss * 2)
+
+        if ease > 0.6:
+            alpha = (ease - 0.6) / 0.4
+            if not hasattr(self, '_sub_font'):
+                self._sub_font = pygame.font.Font(
+                    None, round(config.CONV_FONT_SIZE * 0.85) * ss)
+            r_mid = (r_out + r_in) / 2.0
+            for i, label in enumerate(labels):
+                a = top - (i + 0.5) * span
+                base = config.COLOR_HIGHLIGHT if i == sel else config.COLOR_DIM
+                color = tuple(int(c * alpha) for c in base)
+                txt = self._sub_font.render(label, True, color)
+                rot = pygame.transform.rotate(txt, a)
+                surf.blit(rot, rot.get_rect(center=tuple(int(v) for v in pt(a, r_mid))))
+
+        screen.blit(pygame.transform.smoothscale(surf, (w, h)), (x0, y0))
