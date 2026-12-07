@@ -1694,8 +1694,10 @@ class LoRaTerminal:
         if room and self.mesh.room_index(room) is None:
             return   # room was left
 
+        sent_at = datetime.now()   # same stamp in memory + DB, so the
+                                   # delivery result updates the saved row
         pending_entry = MessageEntry(
-            display_text, datetime.now(),
+            display_text, sent_at,
             direction='tx',
             delivery=DELIVERY_PENDING,
             from_id=self.mesh.my_node_id or '',
@@ -1716,6 +1718,7 @@ class LoRaTerminal:
             delivery=DELIVERY_PENDING,
             direction='tx',
             room=room,
+            timestamp=sent_at,
         )
         self._save_message('tx', display_text, tx_msg)
 
