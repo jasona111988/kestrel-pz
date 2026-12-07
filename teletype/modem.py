@@ -929,6 +929,13 @@ class DecoderWorker:
         self.proc.join(timeout=1.0)
         if self.proc.is_alive():
             self.proc.terminate()
+            self.proc.join(timeout=0.5)
+        if self.proc.is_alive():
+            # a forked copy of Atlas can inherit Atlas's SIGTERM handling and
+            # ignore terminate(); left alive it holds ~90 MB of old Atlas
+            # memory in swap (found 2026-12-07): kill it for sure
+            self.proc.kill()
+            self.proc.join(timeout=0.5)
 
 
 def loud(audio, drive=2.5):

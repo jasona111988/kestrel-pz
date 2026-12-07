@@ -99,6 +99,7 @@ class _CachedFont:
 
 # frames shared by every ring in this run: (theme, mic) -> (plot, base)
 _shared_frames = {}
+_converted = {}     # (theme, mic) -> (source frames, display-format frames)
 
 
 def preload_frames(screen, mic=False):
@@ -237,18 +238,29 @@ class T9Ring(T9Keyboard):
     def use_frames(self, frames=None):
         """Use ready-made frames (those preloaded this run for this ring's
         layout; frames passed in for the other layout are ignored)."""
-        mine = _shared_frames.get((_theme_name(), self._mic_on))
+        key = (_theme_name(), self._mic_on)
+        mine = _shared_frames.get(key)
         if frames is None or mine is not None or not self._frames_fit(frames):
             frames = mine
         if frames and frames is not self._frames_src:
             self._frames_src = frames
-            plot, base = frames
-            try:   # display-format copies blit faster (main thread only)
-                plot = [f.convert_alpha() for f in plot]
-                base = [f.convert_alpha() for f in base]
-            except pygame.error:
-                pass
-            self._plot_frames, self._base_frames = plot, base
+            conv = _converted.get(key)
+            if conv is None or conv[0] is not frames:
+                plot, base = frames
+                try:   # display-format copies blit faster (main thread only)
+                    plot = [f.convert_alpha() for f in plot]
+                    base = [f.convert_alpha() for f in base]
+                except pygame.error:
+                    pass
+                # ONE converted copy per layout, shared by every ring; the
+                # loaded originals are let go (memory, 2026-12-07)
+                conv_frames = (plot, base)
+                conv = (conv_frames, conv_frames)
+                _converted[key] = conv
+                if key in _shared_frames:
+                    _shared_frames[key] = conv_frames
+                self._frames_src = conv_frames
+            self._plot_frames, self._base_frames = conv[1]
             self._comps = {}
 
     def _frames_fit(self, frames):

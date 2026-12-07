@@ -397,11 +397,14 @@ class TeletypeApp:
         try:
             from . import t9_draft
             # draft ring has MIC (16 sectors); album names use the plain ring
-            frames = t9_draft.preload_frames(self.screen, mic=True)   # shared ring frames
-            self._ring_frames = frames
+            t9_draft.preload_frames(self.screen, mic=True)   # shared ring frames
+            # no reference kept here: the ring shares one display copy and
+            # the loaded originals can be freed (memory, 2026-12-07)
+            self._ring_frames = None
             if self.ring is not None and not self.ring_open:
-                self.ring.use_frames(frames)
-            t9_draft.preload_frames(self.screen, mic=False)
+                self.ring.use_frames()
+            # (album names use the no-MIC ring: its images load when a
+            # rename opens, not now - memory, 2026-12-07)
         except Exception as e:
             print(f"[TTY] T9 ring preload failed: {e}")
 
@@ -477,10 +480,13 @@ class TeletypeApp:
                 self.audio_in.stop()
             if self.decoder is not None:
                 d, self.decoder = self.decoder, None
-                try:
-                    d.close()          # frees its memory while speech runs
-                except Exception:
-                    pass
+
+                def close(d=d):        # frees its memory while speech runs
+                    try:
+                        d.close()      # (can take ~2 s: not on the screen thread)
+                    except Exception:
+                        pass
+                threading.Thread(target=close, daemon=True).start()
             self._speech_paused.set()
         if self._speech_resume_req:
             self._speech_resume_req = False
@@ -897,6 +903,9 @@ class TeletypeApp:
             self.naming = done
             if hasattr(self.ring, 'set_mic'):
                 self.ring.set_mic(False)  # no MIC for album names
+                from . import t9_draft
+                threading.Thread(target=lambda: t9_draft.preload_frames(self.screen, mic=False),
+                                 daemon=True).start()
             self.ring.open(old)
         elif self.view == View.DRAFT:
             self.view = View.ALBUMS
