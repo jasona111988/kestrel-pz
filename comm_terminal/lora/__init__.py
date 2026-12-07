@@ -573,6 +573,16 @@ class MeshtasticInterface:
                 log.info("Set Heltec OLED screenOnSecs=1")
         except Exception as e:
             log.error(f"Error setting display config: {e}")
+        # Board LED off: the V4's white LED otherwise stays lit / blinks
+        # inside the Atlas case (Jase 2026-12-07)
+        try:
+            node = self.interface.getNode('^local')
+            if not node.localConfig.device.led_heartbeat_disabled:
+                node.localConfig.device.led_heartbeat_disabled = True
+                node.writeConfig('device')
+                log.info("Board LED heartbeat disabled")
+        except Exception as e:
+            log.error(f"Error setting LED config: {e}")
 
     def _sync_nodes_from_device(self):
         """Pull current node database from device.
