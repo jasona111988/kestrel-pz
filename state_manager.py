@@ -38,7 +38,10 @@ def _make_bg_callback(shared_state):
         # Track per-conversation unread for conv menu pulse
         is_broadcast = getattr(msg, 'is_broadcast', False)
         from_id = getattr(msg, 'from_id', '')
-        if is_broadcast:
+        room = getattr(msg, 'room', None)
+        if is_broadcast and room:
+            conv_id = '^room:' + room       # chat room (Jase, 2026-12-07)
+        elif is_broadcast:
             conv_id = '^broadcast'
         elif from_id:
             conv_id = from_id
