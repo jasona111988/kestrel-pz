@@ -134,6 +134,14 @@ class TeletypeApp:
         # the ring's modules take ~2 s to import on the Pi: load them in the
         # background now so DRFT opens straight away
         threading.Thread(target=self._preload_ring, daemon=True).start()
+        # speech-to-text (MIC on the draft ring): the recognizer loads in its
+        # own process while Teletype is open, see common/speech.py (2026-12-07)
+        self._speech_resume = False
+        try:
+            from atlas_mini.common import speech as _speech
+            _speech.acquire('teletype')
+        except Exception as e:
+            print(f"[TTY] speech unavailable: {e}")
 
         self.view = View.MAIN
         self.focus = B_RX
@@ -380,10 +388,12 @@ class TeletypeApp:
         smoothly."""
         try:
             from . import t9_draft
-            frames = t9_draft.preload_frames(self.screen)   # shared ring frames
+            # draft ring has MIC (16 sectors); album names use the plain ring
+            frames = t9_draft.preload_frames(self.screen, mic=True)   # shared ring frames
             self._ring_frames = frames
             if self.ring is not None and not self.ring_open:
                 self.ring.use_frames(frames)
+            t9_draft.preload_frames(self.screen, mic=False)
         except Exception as e:
             print(f"[TTY] T9 ring preload failed: {e}")
 
@@ -404,10 +414,25 @@ class TeletypeApp:
                 print(f"[TTY] T9 ring unavailable: {e}")
                 self.view = View.DRAFT
                 return
+        if hasattr(self.ring, 'set_mic'):
+            self.ring.set_mic(True)   # MIC: speech-to-text into the draft
+            self.ring.speech_hooks = (self._speech_before, self._speech_after)
         self.ring.use_frames(getattr(self, '_ring_frames', None))
         self.ring.open(self.draft)
         self.ring_open = True
         self._ring_bg = None          # Teletype screen frozen behind the ring
+
+    def _speech_before(self):
+        """MIC pressed: RX listening holds the sound card, pause it."""
+        self._speech_resume = self.listening and self.audio_in.running
+        if self._speech_resume:
+            self.audio_in.stop()
+
+    def _speech_after(self):
+        """Recording over: listen again if RX was on."""
+        if self._speech_resume and self.listening and not self.sending:
+            self.audio_in.start()
+        self._speech_resume = False
 
     def _ring_done(self, text):
         self.ring_open = False
@@ -430,6 +455,9 @@ class TeletypeApp:
         ch = getattr(ev, 'unicode', '') or ''
         if getattr(ev, 'dial', False) and len(ch) == 1:
             self.ring.type_char(ch)          # rotary dial digit goes into the text
+            return
+        if getattr(self.ring, '_speech_busy', lambda: False)():   # listening / decoding
+            self.ring.handle_key(ev)
             return
         if (self.naming and len(ch) == 1 and ch.isprintable() and ch != ' '
                 and ev.key not in (pygame.K_RETURN, pygame.K_KP_ENTER)):
@@ -804,6 +832,8 @@ class TeletypeApp:
         self._open_ring()
         if self.ring_open:            # (no ring: nothing to rename with)
             self.naming = done
+            if hasattr(self.ring, 'set_mic'):
+                self.ring.set_mic(False)  # no MIC for album names
             self.ring.open(old)
         elif self.view == View.DRAFT:
             self.view = View.ALBUMS
@@ -1363,6 +1393,13 @@ class TeletypeApp:
                 except Exception:
                     pass
 
+        try:   # speech-to-text: stop recording, free the recognizer's memory
+            if self.ring is not None:
+                self.ring.cancel_speech()
+            from atlas_mini.common import speech as _speech
+            _speech.release('teletype')
+        except Exception:
+            pass
         if not self.handing_off:
             self.audio_in.stop()
         self.audio_out.stop()

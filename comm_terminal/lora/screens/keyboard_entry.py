@@ -18,6 +18,10 @@ Keys:
     BACKSPACE                    delete last character
     ENTER                        send
     ESC                          cancel (discard the draft)
+
+TALK with a keyboard connected (speech-to-text, Jase 2026-12-07): the box
+opens listening; ENTER stops, ESC cancels the recording, the words are
+added to the text (common/speech.py).
 """
 import math
 
@@ -55,6 +59,7 @@ class KeyboardEntry:
 
         self.composed_text = ""
         self.pulse_time = 0.0
+        self.dictation = None         # speech-to-text while TALK is used
 
         self._overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
         self._overlay.fill((0, 0, 0, 160))
@@ -63,8 +68,38 @@ class KeyboardEntry:
     # Lifecycle
     # ------------------------------------------------------------------
     def enter(self):
+        self.cancel_speech()
         self.composed_text = ""
         self.pulse_time = 0.0
+
+    # ------------------------------------------------------------------
+    # Speech-to-text (TALK)
+    # ------------------------------------------------------------------
+    def start_listening(self):
+        try:
+            if self.dictation is None:
+                from atlas_mini.common.speech import Dictation
+                self.dictation = Dictation()
+            self.dictation.start()
+        except Exception as e:
+            print(f"[KEYBOARD] speech unavailable: {e}")
+
+    def cancel_speech(self):
+        if self.dictation is not None:
+            self.dictation.cancel()
+
+    def _poll_speech(self):
+        d = self.dictation
+        if d is None:
+            return
+        text = d.poll()
+        if text:
+            if self.composed_text and not self.composed_text.endswith(' '):
+                text = ' ' + text
+            candidate = self.composed_text + text + ' '
+            while len(candidate.encode('utf-8')) > MAX_MESSAGE_BYTES:
+                candidate = candidate[:-1]
+            self.composed_text = candidate
 
     def _send(self):
         text = self.composed_text.strip()
@@ -84,6 +119,13 @@ class KeyboardEntry:
         if event.type != pygame.KEYDOWN:
             return None
         key = event.key
+        d = self.dictation
+        if d is not None and d.busy():      # listening / decoding
+            if key == pygame.K_ESCAPE:
+                d.cancel()
+            elif key in (pygame.K_RETURN, pygame.K_KP_ENTER) and d.state == 'listening':
+                d.stop()
+            return None
         if key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self._send()
         elif key == pygame.K_ESCAPE:
@@ -131,6 +173,7 @@ class KeyboardEntry:
     def draw(self):
         screen = self.t.screen
         self.pulse_time += 0.033
+        self._poll_speech()
 
         screen.blit(self._overlay, (0, 0))
 
@@ -181,3 +224,12 @@ class KeyboardEntry:
         count_color = config.COLOR_ALERT if used >= MAX_MESSAGE_BYTES else config.COLOR_FAINT
         count = self.font_hint.render(f"{used}/{MAX_MESSAGE_BYTES}", True, count_color)
         screen.blit(count, (x0 + PANEL_W - TEXT_PAD_X - count.get_width(), y0 + PANEL_H - 18))
+
+        # Speech-to-text status (TALK): LISTENING / DECODING / NO SPEECH
+        lab = self.dictation.label() if self.dictation is not None else None
+        if lab:
+            text = lab[0] + (("  " + lab[1]) if lab[1] else "")
+            blink = int(self.pulse_time * 4) % 2 == 0
+            col = config.COLOR_HIGHLIGHT if (blink or self.dictation.state != 'listening') else config.COLOR_DIM
+            st = self.font_hint.render(text, True, col)
+            screen.blit(st, (x0 + TEXT_PAD_X, y0 + PANEL_H - 18))
