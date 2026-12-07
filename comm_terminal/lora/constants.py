@@ -37,22 +37,18 @@ MODE_ROOMS = 'rooms'           # chat rooms (Jase, 2026-12-07)
 MODE_INVITE = 'invite'         # pick Atlas units to invite to a room
 MODE_INVITE_RX = 'invite_rx'   # an invite arrived: JOIN / IGNORE
 MODE_MEMBERS = 'members'       # who is in the open room
-MODE_TALK = 'talk'             # TALK: voice message without T9 (common/talk_box.py)
 
-# Menu button indices (bottom curved menu — 5 buttons). TALK is back
-# (speech-to-text, Jase 2026-12-07): it opens the message ring already
-# listening (common/speech.py). Was 4 buttons KEY/MESH/CONV/CFG.
-BTN_TALK = 0
-BTN_KEY = 1
-BTN_MESH = 2
-BTN_CONV = 3
-BTN_CFG = 4
+# Menu button indices (bottom curved menu — 4 buttons; voice TALK removed)
+BTN_KEY = 0
+BTN_MESH = 1
+BTN_CONV = 2
+BTN_CFG = 3
 
 # Extended focusable areas
-BTN_CONV_MENU = 5
-BTN_AREA_CHAT = 6
-NUM_SELECTIONS_BASE = 6   # Without conv menu (5 buttons + chat at slot 5)
-NUM_SELECTIONS_CONV = 7   # With conv menu (5 buttons + conv_menu + chat)
+BTN_CONV_MENU = 4
+BTN_AREA_CHAT = 5
+NUM_SELECTIONS_BASE = 5   # Without conv menu (4 buttons + chat at slot 4)
+NUM_SELECTIONS_CONV = 6   # With conv menu (4 buttons + conv_menu + chat)
 
 # Send states
 SEND_IDLE = 'idle'

@@ -22,13 +22,6 @@ multi-tap, caps, word list) and adds:
     saved in comm_terminal/lora/ring_cache and loaded in the background;
     the program freezes its screen behind the ring (set_background) and the
     selected sector is filled at screen resolution. Text is cached.
-  * MIC sector after WORD (speech-to-text, Jase 2026-12-07): only on the
-    LoRa message ring and the Teletype draft ring (set_mic(True)); hidden
-    on the other uses (Wi-Fi password, renames). Press MIC = LISTENING
-    (sector blinks), press again = stop (auto-stop 10 s), Back = cancel;
-    then DECODING and the words go in at the end of the text, following
-    the caps state. The recognizer runs in its own process
-    (common/speech.py + speech_helper.py).
 """
 import math
 import os
@@ -56,11 +49,12 @@ _PLOT_STEPS = 16        # ready-made plotter intro frames
 _WORD_CHOICES = 6       # predictions offered by WORD (then your own letters)
 _CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                           'ring_cache')
-_CACHE_VERSION = 2      # bump when the ring's look changes (2: MIC sector layout)
+_CACHE_VERSION = 3      # bump when the ring's look changes (3: back to 15 keys
+                        # after the speech-to-text MIC key was removed, 2026-12-07)
 FAST_FPS = 45           # frame rate programs use while the ring is open
 
 
-def ring_sectors(send_label='SEND', mic=False):
+def ring_sectors(send_label='SEND'):
     out = []
     for s in SECTORS:
         s = dict(s)
@@ -69,8 +63,6 @@ def ring_sectors(send_label='SEND', mic=False):
         out.append(s)
         if s['label'] == 'SPC':
             out.append({"label": "WORD", "sublabel": "", "chars": [], "type": "word"})
-            if mic:     # speech-to-text, between WORD and CNCL (16 sectors)
-                out.append({"label": "MIC", "sublabel": "", "chars": [], "type": "mic"})
     return out
 
 
@@ -97,25 +89,22 @@ class _CachedFont:
         return getattr(self._f, name)
 
 
-# frames shared by every ring in this run: (theme, mic) -> (plot, base)
+# frames shared by every ring in this run: (theme, (plot, base))
 _shared_frames = {}
-_converted = {}     # (theme, mic) -> (source frames, display-format frames)
+_converted = {}     # theme -> (source frames, display-format frames)
 
 
-def preload_frames(screen, mic=False):
-    """Load (or, the first time per theme, render and save) the ring frames
-    (mic=True: the 16-sector layout with MIC). Call from a background
-    thread when a program starts."""
-    key = (_theme_name(), bool(mic))
-    if key in _shared_frames:
-        return _shared_frames[key]
-    frames = T9Ring.load_frames(mic)
+def preload_frames(screen):
+    """Load (or, the first time per theme, render and save) the ring frames.
+    Call from a background thread when a program starts."""
+    theme = _theme_name()
+    if theme in _shared_frames:
+        return _shared_frames[theme]
+    frames = T9Ring.load_frames()
     if frames is None:
-        ring = T9Ring(_Dummy(screen))
-        ring.set_mic(mic)
-        frames = ring.prerender()
-        T9Ring.save_frames(frames, mic)
-    _shared_frames[key] = frames
+        frames = T9Ring(_Dummy(screen)).prerender()
+        T9Ring.save_frames(frames)
+    _shared_frames[theme] = frames
     return frames
 
 
@@ -138,10 +127,8 @@ class T9Ring(T9Keyboard):
         for name in list(vars(self)):
             if name.startswith('font_') and isinstance(getattr(self, name), pygame.font.Font):
                 setattr(self, name, _CachedFont(getattr(self, name)))
-        self._mic_on = any(s['type'] == 'mic' for s in self.sectors)
-        self._index_sectors()
-        self.dictation = None         # speech-to-text (common/speech.Dictation)
-        self.speech_hooks = (None, None)   # (before, after) around recording
+        self._del_idx = next(i for i, s in enumerate(self.sectors) if s['type'] == 'delete')
+        self._word_idx_sector = next(i for i, s in enumerate(self.sectors) if s['type'] == 'word')
         self._bg = None
         self._comps = {}
         self._no_sel = False
@@ -158,42 +145,14 @@ class T9Ring(T9Keyboard):
         self._phr_idx = 0
         self._creating = None         # text saved while a new phrase is typed
 
-    def _index_sectors(self):
-        self._del_idx = next(i for i, s in enumerate(self.sectors) if s['type'] == 'delete')
-        self._word_idx_sector = next(i for i, s in enumerate(self.sectors) if s['type'] == 'word')
-        self._mic_idx = next((i for i, s in enumerate(self.sectors) if s['type'] == 'mic'), None)
-
-    def set_mic(self, on):
-        """Show / hide the MIC sector (LoRa message + Teletype draft only)."""
-        on = bool(on)
-        if on == self._mic_on:
-            return
-        self.cancel_speech()
-        self._mic_on = on
-        send = next((s['label'] for s in self.sectors if s['type'] == 'send'), 'SEND')
-        self.sectors = ring_sectors(send, mic=on)
-        self.num_sectors = len(self.sectors)
-        self.sector_span = 360.0 / self.num_sectors
-        self.start_angle = 90.0 + self.sector_span / 2
-        self._build_sector_geometry()
-        self._build_pen_path()
-        self._index_sectors()
-        self.current_sector = 0
-        self._sel_cache = {}
-        self._comps = {}
-        self.__dict__.pop('_ring_cache', None)
-        self._plot_frames = self._base_frames = self._frames_src = None
-        self.use_frames()
-
     # ─── ready-made frames ──────────────────────────────────────────────────
     @staticmethod
-    def _cache_path(mic=False):
-        return os.path.join(_CACHE_DIR, f"v{_CACHE_VERSION}_{_theme_name()}"
-                            + ("_mic" if mic else ""))
+    def _cache_path():
+        return os.path.join(_CACHE_DIR, f"v{_CACHE_VERSION}_{_theme_name()}")
 
     @classmethod
-    def load_frames(cls, mic=False):
-        d = cls._cache_path(mic)
+    def load_frames(cls):
+        d = cls._cache_path()
         try:
             plot = [pygame.image.load(os.path.join(d, f"plot_{k:02d}.png"))
                     for k in range(_PLOT_STEPS)]
@@ -204,8 +163,8 @@ class T9Ring(T9Keyboard):
             return None
 
     @classmethod
-    def save_frames(cls, frames, mic=False):
-        d = cls._cache_path(mic)
+    def save_frames(cls, frames):
+        d = cls._cache_path()
         try:
             os.makedirs(d, exist_ok=True)
             plot, base = frames
@@ -236,15 +195,14 @@ class T9Ring(T9Keyboard):
         return plot, base
 
     def use_frames(self, frames=None):
-        """Use ready-made frames (those preloaded this run for this ring's
-        layout; frames passed in for the other layout are ignored)."""
-        key = (_theme_name(), self._mic_on)
-        mine = _shared_frames.get(key)
-        if frames is None or mine is not None or not self._frames_fit(frames):
+        """Use ready-made frames (default: those preloaded this run)."""
+        theme = _theme_name()
+        mine = _shared_frames.get(theme)
+        if frames is None or mine is not None:
             frames = mine
         if frames and frames is not self._frames_src:
             self._frames_src = frames
-            conv = _converted.get(key)
+            conv = _converted.get(theme)
             if conv is None or conv[0] is not frames:
                 plot, base = frames
                 try:   # display-format copies blit faster (main thread only)
@@ -252,21 +210,17 @@ class T9Ring(T9Keyboard):
                     base = [f.convert_alpha() for f in base]
                 except pygame.error:
                     pass
-                # ONE converted copy per layout, shared by every ring; the
-                # loaded originals are let go (memory, 2026-12-07)
+                # ONE display copy shared by every ring (each ring used to
+                # keep its own ~22 MB copy); the loaded originals are let go
+                # (memory, 2026-12-07)
                 conv_frames = (plot, base)
                 conv = (conv_frames, conv_frames)
-                _converted[key] = conv
-                if key in _shared_frames:
-                    _shared_frames[key] = conv_frames
+                _converted[theme] = conv
+                if theme in _shared_frames:
+                    _shared_frames[theme] = conv_frames
                 self._frames_src = conv_frames
             self._plot_frames, self._base_frames = conv[1]
             self._comps = {}
-
-    def _frames_fit(self, frames):
-        """Frames passed in belong to this layout (not the other one)?"""
-        return not any(frames is f for k, f in _shared_frames.items()
-                       if k[1] != self._mic_on)
 
     # ─── open / background ──────────────────────────────────────────────────
     def enter(self, text=''):
@@ -275,7 +229,6 @@ class T9Ring(T9Keyboard):
         self._word = None
         self._phr_open = False
         self._creating = None
-        self.cancel_speech()
         self._bg = None
         self._comps = {}
         self.use_frames()
@@ -303,15 +256,11 @@ class T9Ring(T9Keyboard):
         return self.composed_text
 
     def delete(self):
-        if self._speech_busy():
-            return
         self._tap_sector(self._del_idx)
 
     def type_char(self, ch):
         """Add a character straight to the text (rotary dial digits,
         Jase 2026-11-30)."""
-        if self._speech_busy():
-            return
         self._finish_word()
         self._commit_pending()
         self.composed_text += ch
@@ -338,91 +287,6 @@ class T9Ring(T9Keyboard):
             self.pending_char = ''
             return
         super()._cancel()
-
-    # ─── MIC: speech-to-text ────────────────────────────────────────────────
-    def _speech(self):
-        if self.dictation is None:
-            from atlas_mini.common.speech import Dictation
-            self.dictation = Dictation()
-        return self.dictation
-
-    def _speech_busy(self):
-        d = self.dictation
-        return d is not None and d.busy()
-
-    def has_mic(self):
-        return self._mic_idx is not None
-
-    def start_listening(self):
-        """TALK: open the ring with this, it starts listening at once."""
-        if self._mic_idx is None:
-            return
-        self.current_sector = self._mic_idx
-        self._mic_press()
-
-    def cancel_speech(self):
-        """Stop any recording / drop a pending result (ring closing)."""
-        if self.dictation is not None:
-            self.dictation.cancel()
-
-    def _mic_press(self):
-        try:
-            d = self._speech()
-        except Exception as e:
-            print(f"[T9] speech unavailable: {e}")
-            return
-        if d.state == 'listening':
-            d.stop()
-        elif not d.busy():
-            before, after = self.speech_hooks
-            d.start(before, after)
-
-    def _poll_speech(self):
-        d = self.dictation
-        if d is None:
-            return
-        text = d.poll()
-        if text:
-            self._insert_speech(text)
-
-    def _insert_speech(self, text):
-        self._finish_word()
-        self._commit_pending()
-        if self.caps_state == CAPS_LOCK:
-            text = text.upper()
-        elif self.caps_state == CAPS_SHIFT:
-            text = text[:1].upper() + text[1:]
-            self.caps_state = CAPS_OFF
-        if self.composed_text and not self.composed_text.endswith(' '):
-            text = ' ' + text
-        self.composed_text += text + ' '
-        self.predictions = []
-
-    def _draw_speech_layer(self, screen):
-        d = self.dictation
-        lab = d.label() if d is not None else None
-        if lab is None:
-            return
-        big, small = lab
-        cfg = _t9.config
-        blink = int(self.pulse_time * 4) % 2 == 0
-        listening = d.state == 'listening'
-        col = cfg.COLOR_HIGHLIGHT if (blink or not listening) else cfg.COLOR_DIM
-        t1 = self.font_sector_letter.render(big, True, col)
-        t2 = self.font_hint.render(small, True, cfg.COLOR_TEXT) if small else None
-        w = max(170, t1.get_width() + 30, (t2.get_width() + 30) if t2 else 0)
-        h = 64 if (t2 or listening) else 46
-        box = pygame.Rect(self.cx - w // 2, self.cy - h // 2, w, h)
-        pygame.draw.rect(screen, (0, 0, 0), box)
-        pygame.draw.rect(screen, cfg.COLOR_FAINT, box, 1)
-        screen.blit(t1, t1.get_rect(center=(self.cx, box.y + 22)))
-        if t2 is not None:
-            screen.blit(t2, t2.get_rect(center=(self.cx, box.y + 44)))
-        if listening:       # input level
-            bw = int((w - 30) * max(0.0, min(1.0, d.level)))
-            pygame.draw.rect(screen, cfg.COLOR_FAINT, (box.x + 15, box.bottom - 9, w - 30, 3), 1)
-            if bw > 0:
-                pygame.draw.rect(screen, cfg.COLOR_BRIGHT, (box.x + 15, box.bottom - 9, bw, 3))
 
     # ─── PHRASE list ────────────────────────────────────────────────────────
     def _at_word_start(self):
@@ -553,11 +417,6 @@ class T9Ring(T9Keyboard):
 
     def _tap_sector(self, sector_idx):
         s_type = self.sectors[sector_idx]["type"]
-        if s_type == "mic":
-            self._finish_word()
-            self._commit_pending()
-            self._mic_press()
-            return
         if s_type == "word":
             if self._at_word_start():
                 self._open_phrases()           # PHRASE
@@ -572,26 +431,12 @@ class T9Ring(T9Keyboard):
         super()._tap_sector(sector_idx)
 
     def _check_auto_commit(self):
-        self._poll_speech()
         w = self._word
         if w is not None and time.time() - w['t'] > self.auto_commit_time:
             self._finish_word()
         super()._check_auto_commit()
 
     def handle_key(self, event):
-        if self._speech_busy():
-            # listening / decoding: press = stop listening, Back = cancel,
-            # the knob does nothing meanwhile
-            if event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_ESCAPE:
-                    self.dictation.cancel()
-                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                    self._enter_is_down = True    # act on release, like sectors
-                    self._long_press_fired = False
-                    self._enter_down_time = time.time()
-            elif event.type == pygame.KEYUP and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                return self.handle_keyup(event)
-            return None
         if self._phr_open:
             if event.type == pygame.KEYDOWN:
                 rows = self._phr_rows()
@@ -629,10 +474,6 @@ class T9Ring(T9Keyboard):
         return      # hold = Back (knob); no long-press actions
 
     def _handle_short_press(self):
-        if self._speech_busy():
-            if self.dictation.state == 'listening':
-                self.dictation.stop()
-            return None
         if self._phr_open:                     # press in the PHRASE list
             self._phr_press()
             return None
@@ -655,15 +496,6 @@ class T9Ring(T9Keyboard):
         screen.blit(surf, surf.get_rect(center=box.center))
 
     def _draw_action_label(self, screen, idx, tx, ty, text_color, is_sel):
-        if self._label_word and idx == self._mic_idx:
-            d = self.dictation
-            col = text_color
-            if d is not None and d.state == 'listening':
-                blink = int(self.pulse_time * 4) % 2 == 0
-                col = _t9.config.COLOR_HIGHLIGHT if blink else _t9.config.COLOR_DIM
-            lbl = self.font_sector_action.render("MIC", True, col)
-            screen.blit(lbl, lbl.get_rect(center=(tx, ty)))
-            return
         if not (self._label_word and idx == self._word_idx_sector):
             return super()._draw_action_label(screen, idx, tx, ty, text_color, is_sel)
         if self._at_word_start():
@@ -686,11 +518,7 @@ class T9Ring(T9Keyboard):
         i = self._word_idx_sector
         saved = self.sectors[i]
         self.sectors[i] = dict(saved, type='send')
-        m = self._mic_idx
-        mic_saved = self.sectors[m] if m is not None else None
-        if m is not None:
-            self.sectors[m] = dict(mic_saved, type='send')
-        send_i = next(k for k, s in enumerate(self.sectors) if s['type'] == 'send' and k not in (i, m))
+        send_i = next(k for k, s in enumerate(self.sectors) if s['type'] == 'send' and k != i)
         send_saved = self.sectors[send_i]
         if self._creating is not None:          # new phrase: SEND saves it
             self.sectors[send_i] = dict(send_saved, label='SAVE')
@@ -699,8 +527,6 @@ class T9Ring(T9Keyboard):
             super()._draw_sector_labels_screen(screen)
         finally:
             self.sectors[i] = saved
-            if m is not None:
-                self.sectors[m] = mic_saved
             self.sectors[send_i] = send_saved
             self._label_word = False
 
@@ -778,10 +604,6 @@ class T9Ring(T9Keyboard):
         jx = random.randint(-1, 1) if random.random() < _t9.T9_JITTER_CHANCE else 0
         screen.blit(comp, (jx, 0))
         pygame.draw.polygon(screen, _tc((50, 32, 0)), self._sel_polygon(self.current_sector))
-        d = self.dictation
-        if (d is not None and d.state == 'listening' and self._mic_idx is not None
-                and int(self.pulse_time * 4) % 2 == 0):
-            pygame.draw.polygon(screen, _tc((110, 70, 0)), self._sel_polygon(self._mic_idx))
         self._draw_sector_labels_screen(screen)
         self._draw_center_text(screen)
         if self.predictions and self.predict_mode:
@@ -793,7 +615,6 @@ class T9Ring(T9Keyboard):
             self._draw_creating_hint(screen)
         if self._phr_open:
             self._draw_phrases(screen)
-        self._draw_speech_layer(screen)
 
     def draw(self):
         if self.fast():

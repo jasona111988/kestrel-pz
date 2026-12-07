@@ -34,17 +34,6 @@ try:  # SCAN EFFECT: scan line or hum bar (common/scan_bar.py)
 except ImportError:
     _scan_bar = None
 
-
-def _speech_quiet():
-    """Speech-to-text listening / loading / decoding: SPFX pause to give the
-    recognizer the CPU (Jase, 2026-12-07). Never imports speech itself."""
-    import sys
-    m = sys.modules.get('atlas_mini.common.speech')
-    try:
-        return m is not None and m.active()
-    except Exception:
-        return False
-
 class CRTEffects:
     """CRT visual effects matching ATLAS GPS"""
     
@@ -58,8 +47,6 @@ class CRTEffects:
     
     def apply_all(self, screen):
         if not getattr(config, 'CRT_ENABLED', True):   # Settings > CRT EFFECTS
-            return
-        if _speech_quiet():          # speech-to-text busy: effects pause
             return
         self._apply_scanline(screen)
         self._apply_snow(screen)

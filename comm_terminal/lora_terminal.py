@@ -8,8 +8,7 @@ Features: Curved menu, centered contact directory, unified chat area,
           device identity editing, radio configuration, channel privacy
           management, pinned contacts, active time filter for node count
 
-Navigation cycle: TALK→KEY→MESH→CONV→CFG→[CONV_MENU]→CHAT→(wrap)
-(TALK = speech-to-text, back 2026-12-07: message ring opens listening)
+Navigation cycle: KEY→MESH→CONV→CFG→[CONV_MENU]→CHAT→(wrap)
 
 Persistence:
   - Chat history saved to SQLite
@@ -66,8 +65,8 @@ from .lora.constants import (
     MODE_MESH_ADD_ID, MODE_NODE_ID,
     MODE_CFG, MODE_CFG_EDIT, MODE_PSK, MODE_T9,
     MODE_CONV_BROWSE, MODE_CONV_ACTION, MODE_MSG_INFO, MODE_ROOMS,
-    MODE_INVITE, MODE_INVITE_RX, MODE_MEMBERS, MODE_TALK,
-    BTN_TALK, BTN_KEY, BTN_MESH, BTN_CONV, BTN_CFG,
+    MODE_INVITE, MODE_INVITE_RX, MODE_MEMBERS,
+    BTN_KEY, BTN_MESH, BTN_CONV, BTN_CFG,
     BTN_CONV_MENU, BTN_AREA_CHAT,
     NUM_SELECTIONS_BASE, NUM_SELECTIONS_CONV,
     SEND_IDLE, SEND_SENDING, SEND_RESULT,
@@ -202,7 +201,7 @@ class LoRaTerminal:
             config.NUM_CHAT_LINES, config.MENU_EDGE_BUFFER
         )
 
-        menu_buttons = ['TALK', 'KEY', 'MESH', 'CONV', 'CFG']
+        menu_buttons = ['KEY', 'MESH', 'CONV', 'CFG']
         self.menu = CurvedMenu(config.SCREEN_WIDTH, config.SCREEN_HEIGHT, menu_buttons)
         self.menu.selected_button = BTN_KEY
 
@@ -219,25 +218,15 @@ class LoRaTerminal:
         self.psk_screen = PskScreen(self)
         self.rooms_screen = RoomsScreen(self)
         self.invite_screen = InviteScreen(self)
-        self.talk_box = None            # TALK (voice message), made on first use
         self._invite_rx_cursor = 0
         # Message entry screen (attribute name kept from the T9 days)
         self.t9_keyboard = _make_text_entry(self)
         self.t9_ring = self.t9_keyboard if isinstance(self.t9_keyboard, T9Ring) else None
         self.kb_entry = KeyboardEntry(self) if self.t9_ring is not None else self.t9_keyboard
         if self.t9_ring is not None:
-            if hasattr(self.t9_ring, 'set_mic'):
-                self.t9_ring.set_mic(True)     # MIC sector (speech-to-text)
             # ring frames load in the background so KEY opens straight away
-            threading.Thread(target=lambda: _t9_ring.preload_frames(self.screen, mic=True),
+            threading.Thread(target=lambda: _t9_ring.preload_frames(self.screen),
                              daemon=True).start()
-        # speech-to-text: the recognizer loads in its own process only when
-        # MIC / TALK is pressed (~12 s) and unloads after use (common/speech.py)
-        try:
-            from atlas_mini.common import speech as _speech
-            _speech.acquire('comm')
-        except Exception as e:
-            log.warning(f"speech unavailable: {e}")
 
         # CRT screen transition (for MESH/CFG fullscreen mode changes)
         self._crt_transition = None
@@ -869,7 +858,6 @@ class LoRaTerminal:
             MODE_INVITE_RX: "ROOM INVITE",
             MODE_MEMBERS: "MEMBERS",
             MODE_T9: "KEYBOARD",
-            MODE_TALK: "TALK",
             MODE_CONV_BROWSE: "CONVERSATIONS",
             MODE_CONV_ACTION: "CONVERSATIONS",
             MODE_MSG_INFO: "MESSAGE INFO",
@@ -954,18 +942,16 @@ class LoRaTerminal:
         # Bottom curved menu
         self.menu.set_level(0)
         button_states = [
-            self.screen_mode == MODE_TALK,       # TALK box open
-            self.screen_mode == MODE_T9,         # KEY button active when T9 open
+            self.screen_mode == MODE_T9,        # KEY button active when T9 open
             False,
             self.conv_menu_visible or self._conv_unread_blink(),   # CONV
-            False,
+            False, False,
         ]
         button_disabled = [
-            False,                               # TALK always available
             False,                               # KEY always available
             not self.mesh.connected,
             False,
-            False,
+            False, False,
         ]
         self.menu.draw(self.screen, button_states, button_disabled)
 
@@ -979,10 +965,6 @@ class LoRaTerminal:
             if self.t9_keyboard is self.t9_ring and self.t9_ring.needs_background():
                 self.t9_ring.set_background(self.screen.copy())
             self.t9_keyboard.draw()
-
-        # TALK box overlay (voice message)
-        if self.screen_mode == MODE_TALK and self.talk_box is not None:
-            self.talk_box.draw(self.screen)
 
         # Conv action popup overlay
         if self.screen_mode == MODE_CONV_ACTION:
@@ -1259,10 +1241,6 @@ class LoRaTerminal:
             MODE_T9: self.t9_keyboard,
         }
 
-        if self.screen_mode == MODE_TALK and self.talk_box is not None:
-            self.talk_box.handle_key(event)
-            return None
-
         if (self.screen_mode == MODE_T9 and self.t9_ring is not None
                 and self.t9_keyboard is self.t9_ring):
             ch = getattr(event, 'unicode', '') or ''
@@ -1270,8 +1248,7 @@ class LoRaTerminal:
                 self.t9_ring.type_char(ch)   # rotary dial digit (Jase, 2026-11-30)
                 return None
             if (len(ch) == 1 and ch.isprintable() and ch != ' '
-                    and event.key not in (pygame.K_RETURN, pygame.K_KP_ENTER)
-                    and not getattr(self.t9_ring, '_speech_busy', lambda: False)()):
+                    and event.key not in (pygame.K_RETURN, pygame.K_KP_ENTER)):
                 # a USB keyboard is being used: carry on in the keyboard box
                 text = self.t9_ring.text_so_far()
                 self.kb_entry.enter()
@@ -1370,47 +1347,7 @@ class LoRaTerminal:
             self.conv_menu.focused = False
             self.conv_menu.highlighted = False
 
-    # ─── TALK: voice message without T9 (Jase, 2026-12-07) ──────────────────
-    def _open_talk(self):
-        if self.active_chat is None:
-            return  # Need active conversation
-        try:
-            if self.talk_box is None:
-                from atlas_mini.common.talk_box import TalkBox
-                self.talk_box = TalkBox(self.screen, config, 'SEND')
-            try:
-                dest = self.get_active_chat_label() or "BROADCAST"
-            except Exception:
-                dest = "BROADCAST"
-            self.talk_box.open(f"TALK TO: {dest}", self._talk_send, self._talk_edit,
-                               self._talk_cancel)
-            self.screen_mode = MODE_TALK
-        except Exception as e:
-            log.warning(f"TALK unavailable: {e}")
-
-    def _talk_send(self, text):
-        self.screen_mode = MODE_MAIN
-        if text:
-            self._send_message(text)
-
-    def _talk_edit(self, text):
-        """EDIT: the words go into the T9 ring (keyboard box with a keyboard)."""
-        entry = self.kb_entry if (_keyboard_connected() or self.t9_ring is None) else self.t9_ring
-        self.t9_keyboard = entry
-        if entry is self.t9_ring:
-            entry.enter(text + ' ' if text else '')
-        else:
-            entry.enter()
-            entry.composed_text = text
-        self.screen_mode = MODE_T9
-
-    def _talk_cancel(self):
-        self.screen_mode = MODE_MAIN
-
     def _activate_button(self, button):
-        if button == BTN_TALK:
-            self._open_talk()
-            return
         if button == BTN_KEY:
             # Open T9 keyboard overlay
             if self.active_chat is None:
@@ -1854,16 +1791,6 @@ class LoRaTerminal:
                 if n:
                     left[cid] = left.get(cid, 0) + n
             self.shared_state['lora_unread_convs'] = left
-        try:   # speech-to-text: stop recording, free the recognizer's memory
-            if self.talk_box is not None:
-                self.talk_box.close()
-            for entry in (self.t9_ring, self.kb_entry):
-                if entry is not None and hasattr(entry, 'cancel_speech'):
-                    entry.cancel_speech()
-            from atlas_mini.common import speech as _speech
-            _speech.release('comm')
-        except Exception:
-            pass
         self._save_lora_config()
         if self._db:
             try:

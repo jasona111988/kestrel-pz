@@ -59,13 +59,3 @@ Do these on the master Pi before taking the image, so all 10 units get them:
    `/boot/firmware/atlas_radio_modem.json` (boot-partition backup) (each unit keeps
    its own Pi address and sets up its own fob), and run Settings > BLUETOOTH > RADIO MODEM >
    REMOVE first if the master had one set up. PTT button: GPIO25 (pin 22) + GND (pin 20).
-6. SPEECH-TO-TEXT (MIC on the T9 ring, TALK in the LoRa chat, 2026-12-07): as `atlasmini` (no sudo)
-   run `sh ~/atlas_mini/pi_setup/install_speech.sh`. It pip-installs sherpa-onnx 2.0.3 with
-   `--no-deps` (keeps the apt numpy) and puts the model (int8 files + tokens.txt, ~43 MB) in
-   `~/atlas_models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/` (not in git, not touched by
-   updates). Offline: put `sherpa_onnx-2.0.3-*.whl`, `sherpa_onnx_core-2.0.3-*.whl` and the model
-   `.tar.bz2` in one folder and pass it as the first argument. Without the model Atlas still runs;
-   MIC / TALK just show NO SPEECH.
-   The script also installs **earlyoom** with `pi_setup/earlyoom.default` (last-resort memory
-   guard: kills the speech helper, never Atlas). The speech engine only loads when MIC / TALK is
-   pressed and unloads 60 s after use (2026-12-07 freeze fix).

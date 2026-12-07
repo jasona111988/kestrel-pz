@@ -175,17 +175,6 @@ def apply_settings(settings):
             _schedule_locked()
 
 
-def _speech_quiet():
-    """Speech-to-text listening / loading / decoding: faults pause to give the
-    recognizer the CPU (Jase, 2026-12-07). Never imports speech itself."""
-    import sys
-    m = sys.modules.get('atlas_mini.common.speech')
-    try:
-        return m is not None and m.active()
-    except Exception:
-        return False
-
-
 def busy():
     """SSTV / Teletype call this each frame while receiving or sending."""
     global _busy_until
@@ -290,7 +279,7 @@ def _tick(dt):
                 _schedule_locked()
     if not _enabled:
         return False
-    if _context == 'paused' or time.monotonic() < _busy_until or _speech_quiet():
+    if _context == 'paused' or time.monotonic() < _busy_until:
         _stop_sound()
         return False
     _clock += dt
