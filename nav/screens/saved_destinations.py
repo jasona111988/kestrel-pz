@@ -18,7 +18,7 @@ class SavedDestinationsScreen(BaseScreen):
         self.destinations = []
         self.selected_index = 0
         self.scroll_offset = 0
-        self.max_visible = 6  # How many fit on screen
+        self.max_visible = 5  # How many fit on screen (Atlas row size)
         
         # Popup state
         self.popup_active = False
@@ -363,12 +363,7 @@ class SavedDestinationsScreen(BaseScreen):
         self.screen.fill(config.COLOR_BG)
         
         # Title
-        self.draw_text_centered("SAVED DESTINATIONS", 50, self.font_large, config.COLOR_BRIGHT)
-        
-        # Decorative line
-        pygame.draw.line(self.screen, config.COLOR_DIM,
-                        (self.center_x - 100, 75),
-                        (self.center_x + 100, 75), 1)
+        self.draw_title("SAVED DESTINATIONS", 72)
         
         # Destination list
         if not self.destinations:
@@ -409,49 +404,45 @@ class SavedDestinationsScreen(BaseScreen):
         self.draw_round_mask()
     
     def draw_destination_list(self):
-        """Draw the scrollable destination list"""
-        y_start = 100
-        row_height = 45
-        
+        """Destination rows in the Atlas look: name, coordinates under it;
+        the selected one outlined with a box (restyle 2026-12-07)."""
+        y_start = 120
+        row_height = 46
         visible_dests = self.destinations[self.scroll_offset:self.scroll_offset + self.max_visible]
-        
         for i, dest in enumerate(visible_dests):
             actual_idx = self.scroll_offset + i
             y = y_start + i * row_height
-            
             is_selected = (self.button_selected < 0 and actual_idx == self.selected_index)
             is_editing = (self.edit_mode and actual_idx == self.editing_dest_index)
-            
-            if is_editing:
-                color = config.COLOR_ALERT
-            elif is_selected:
-                color = config.COLOR_HIGHLIGHT
-            else:
-                color = config.COLOR_TEXT
-            
-            # Selection indicator
-            prefix = "> " if is_selected else "  "
-            
-            # Name (truncated)
-            name = dest.get('name', 'Unknown')[:16]
-            name_surface = self.font_medium.render(prefix + name, True, color)
-            self.screen.blit(name_surface, (60, y))
-            
-            # Coordinates (smaller, below name)
+            name = dest.get('name', 'Unknown')[:26].upper()
             lat = dest.get('lat', 0)
             lon = dest.get('lon', 0)
-            coord_text = f"{lat:.4f}, {lon:.4f}"
-            coord_surface = self.font_small.render(coord_text, True, config.COLOR_DIM)
-            self.screen.blit(coord_surface, (80, y + 20))
-        
+            coords = f"{lat:.4f}, {lon:.4f}"
+            half = self.half_width(y)
+            if is_selected or is_editing:
+                size = 28
+                while size > 18 and self.spaced_width(name, self._font(size)) > 2 * half:
+                    size -= 2
+                self.draw_outlined(name, self.center_x, y, self._font(size),
+                                   pulse=self._pulse(actual_idx + 1))
+                cs = self.font_small.render(coords, True, config.COLOR_TEXT)
+                self.screen.blit(cs, cs.get_rect(center=(self.center_x, y + 19)))
+                box = pygame.Rect(self.center_x - half - self.box_pad_x, y - 15,
+                                  2 * half + 2 * self.box_pad_x, 44)
+                pygame.draw.rect(self.screen, self.outline_color, box, 1)
+            else:
+                ns = self.font_row.render(name, True, config.COLOR_DIM)
+                self.screen.blit(ns, ns.get_rect(center=(self.center_x, y)))
+                cs = self.font_small.render(coords, True, config.COLOR_FAINT)
+                self.screen.blit(cs, cs.get_rect(center=(self.center_x, y + 18)))
+
         # Scroll indicators
         if self.scroll_offset > 0:
-            self.draw_text_centered("▲", 90, self.font_small, config.COLOR_DIM)
-        
+            self.draw_text_centered("^", y_start - 22, self.font_small, config.COLOR_DIM)
         if self.scroll_offset + self.max_visible < len(self.destinations):
-            self.draw_text_centered("▼", y_start + self.max_visible * row_height - 10, 
-                                   self.font_small, config.COLOR_DIM)
-    
+            self.draw_text_centered("v", y_start + self.max_visible * row_height - 12,
+                                    self.font_small, config.COLOR_DIM)
+
     def draw_popup(self):
         """Draw action popup"""
         popup_w, popup_h = 140, 95
@@ -459,8 +450,7 @@ class SavedDestinationsScreen(BaseScreen):
         popup_y = self.height // 2 - popup_h // 2
         
         # Background
-        pygame.draw.rect(self.screen, config.COLOR_BG, (popup_x, popup_y, popup_w, popup_h))
-        pygame.draw.rect(self.screen, config.COLOR_BRIGHT, (popup_x, popup_y, popup_w, popup_h), 2)
+        self.draw_popup_box(popup_x, popup_y, popup_w, popup_h)
         
         # Title
         title = self.font_small.render("ACTION", True, config.COLOR_DIM)
@@ -482,8 +472,7 @@ class SavedDestinationsScreen(BaseScreen):
         popup_y = self.height // 2 - popup_h // 2
         
         # Background
-        pygame.draw.rect(self.screen, config.COLOR_BG, (popup_x, popup_y, popup_w, popup_h))
-        pygame.draw.rect(self.screen, config.COLOR_ALERT, (popup_x, popup_y, popup_w, popup_h), 2)
+        self.draw_popup_box(popup_x, popup_y, popup_w, popup_h)
         
         # Title
         if self.edit_field == 0:
@@ -493,7 +482,7 @@ class SavedDestinationsScreen(BaseScreen):
         else:
             title_text = "EDIT LONGITUDE"
         
-        title = self.font_small.render(title_text, True, config.COLOR_ALERT)
+        title = self.font_small.render(title_text, True, config.COLOR_HIGHLIGHT)
         title_rect = title.get_rect(center=(popup_x + popup_w // 2, popup_y + 15))
         self.screen.blit(title, title_rect)
         

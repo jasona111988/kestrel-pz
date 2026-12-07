@@ -345,7 +345,7 @@ class LatLonEntryScreen(BaseScreen):
         self.screen.fill(config.COLOR_BG)
         
         # Title
-        self.draw_text_centered("SEARCH BY LAT/LON", 60, self.font_large, config.COLOR_BRIGHT)
+        self.draw_title("SEARCH BY LAT/LON", 66)
         self.draw_text_centered("(GLOBAL)", 85, self.font_small, config.COLOR_DIM)
         
         # Latitude row
@@ -407,7 +407,7 @@ class LatLonEntryScreen(BaseScreen):
         
         # Error message
         if self.error_message:
-            self.draw_text_centered(self.error_message, 330, self.font_small, config.COLOR_ALERT)
+            self.draw_text_centered(self.error_message, 330, self.font_small, config.COLOR_HIGHLIGHT)
         
         # Buttons
         button_y = 380
@@ -457,8 +457,7 @@ class LatLonEntryScreen(BaseScreen):
         popup_x = self.center_x - popup_w // 2
         popup_y = self.center_y - popup_h // 2
         
-        pygame.draw.rect(self.screen, config.COLOR_BG, (popup_x, popup_y, popup_w, popup_h))
-        pygame.draw.rect(self.screen, config.COLOR_BRIGHT, (popup_x, popup_y, popup_w, popup_h), 2)
+        self.draw_popup_box(popup_x, popup_y, popup_w, popup_h)
         
         # Title
         title = self.font_medium.render("CONFIRM DESTINATION", True, config.COLOR_BRIGHT)
@@ -479,33 +478,11 @@ class LatLonEntryScreen(BaseScreen):
         
         # Three buttons: SAVE, CONFIRM, CANCEL
         btn_y = popup_y + 145
-        btn_spacing = 80
+        btn_spacing = 100
         btn_start_x = self.center_x - btn_spacing
         
-        # SAVE button (with checkmark if saved)
-        if self.saved_checkmark:
-            save_text = "SAVED [OK]"
-            save_color = config.COLOR_TEXT
-        elif self.confirm_selection == 0:
-            save_text = "> SAVE <"
-            save_color = config.COLOR_HIGHLIGHT
-        else:
-            save_text = "SAVE"
-            save_color = config.COLOR_DIM
-        save_surface = self.font_medium.render(save_text, True, save_color)
-        self.screen.blit(save_surface, save_surface.get_rect(center=(btn_start_x, btn_y)))
-        
-        # CONFIRM button
-        confirm_color = config.COLOR_HIGHLIGHT if self.confirm_selection == 1 else config.COLOR_DIM
-        confirm_text = "> CONFIRM <" if self.confirm_selection == 1 else "CONFIRM"
-        confirm_surface = self.font_medium.render(confirm_text, True, confirm_color)
-        self.screen.blit(confirm_surface, confirm_surface.get_rect(center=(self.center_x, btn_y)))
-        
-        # CANCEL button
-        cancel_color = config.COLOR_HIGHLIGHT if self.confirm_selection == 2 else config.COLOR_DIM
-        cancel_text = "> CANCEL <" if self.confirm_selection == 2 else "CANCEL"
-        cancel_surface = self.font_medium.render(cancel_text, True, cancel_color)
-        self.screen.blit(cancel_surface, cancel_surface.get_rect(center=(btn_start_x + btn_spacing * 2, btn_y)))
-        
-        inst = self.font_small.render("ROTATE: SELECT  PRESS: CONFIRM", True, config.COLOR_DIM)
-        self.screen.blit(inst, inst.get_rect(center=(self.center_x, popup_y + 175)))
+        # SAVE / CONFIRM / CANCEL as Atlas buttons (restyle 2026-12-07)
+        labels = ['SAVED' if self.saved_checkmark else 'SAVE', 'CONFIRM', 'CANCEL']
+        for i, lab in enumerate(labels):
+            self.draw_button(lab, btn_start_x + btn_spacing * i, btn_y, 92, 30,
+                             i == self.confirm_selection)

@@ -443,7 +443,7 @@ class MapOverlays:
                 if btn == 'PAN/NAV' and self.map.navigating:
                     base_color = config.COLOR_FAINT
                 elif btn == 'LOCATE NODE' and self.map.node_cycle.is_engaged():
-                    base_color = config.COLOR_ALERT
+                    base_color = config.COLOR_HIGHLIGHT
                 elif btn == 'VW' and self.map.node_cycle.is_locked():
                     base_color = config.COLOR_HIGHLIGHT if is_selected else config.COLOR_TEXT
                 elif btn == 'VW' and not self.map.node_cycle.is_locked():
@@ -451,7 +451,7 @@ class MapOverlays:
                 elif btn == 'CPO':
                     base_color = self._get_cpo_button_color(i)
                 elif btn == 'ZM' and self.map.active_button == 'ZM':
-                    base_color = config.COLOR_ALERT
+                    base_color = config.COLOR_HIGHLIGHT
                 elif is_selected:
                     base_color = config.COLOR_HIGHLIGHT
                 else:
@@ -919,8 +919,7 @@ class MapOverlays:
         popup_x = self.width // 2 - popup_w // 2
         popup_y = self.height // 2 - popup_h // 2
 
-        pygame.draw.rect(screen, config.COLOR_BG, (popup_x, popup_y, popup_w, popup_h))
-        pygame.draw.rect(screen, config.COLOR_BRIGHT, (popup_x, popup_y, popup_w, popup_h), 2)
+        self.map.draw_popup_box(popup_x, popup_y, popup_w, popup_h)   # Atlas look
 
         # Node name (header)
         name = (node.get('short_name') or node.get('long_name') or '').upper()
@@ -977,10 +976,7 @@ class MapOverlays:
             opt_surf = self.font_medium.render(prefix + label, True, color)
             screen.blit(opt_surf, (popup_x + 25, y))
 
-        # Footer hint
-        hint = self.font_small.render("BACK: CANCEL", True, config.COLOR_FAINT)
-        screen.blit(hint, hint.get_rect(
-            center=(popup_x + popup_w // 2, popup_y + popup_h - 10)))
+        # (how-to line not shown, as in the rest of Atlas)
 
     def draw_popup_menu(self, screen):
         """Draw PAN/NAV action popup menu"""
@@ -990,8 +986,7 @@ class MapOverlays:
         popup_x = self.width // 2 - popup_w // 2
         popup_y = self.height // 2 - popup_h // 2
         
-        pygame.draw.rect(screen, config.COLOR_BG, (popup_x, popup_y, popup_w, popup_h))
-        pygame.draw.rect(screen, config.COLOR_BRIGHT, (popup_x, popup_y, popup_w, popup_h), 2)
+        self.map.draw_popup_box(popup_x, popup_y, popup_w, popup_h)   # Atlas look
         
         if pan_nav.popup_menu == 'main':
             title = self.font_small.render("ACTION", True, config.COLOR_DIM)
@@ -1026,8 +1021,7 @@ class MapOverlays:
         popup_x = self.width // 2 - popup_w // 2
         popup_y = self.height // 2 - popup_h // 2
         
-        pygame.draw.rect(screen, config.COLOR_BG, (popup_x, popup_y, popup_w, popup_h))
-        pygame.draw.rect(screen, config.COLOR_BRIGHT, (popup_x, popup_y, popup_w, popup_h), 2)
+        self.map.draw_popup_box(popup_x, popup_y, popup_w, popup_h)   # Atlas look
         
         title = self.font_medium.render("COLLATE PATH ONLY", True, config.COLOR_BRIGHT)
         screen.blit(title, title.get_rect(center=(popup_x + popup_w // 2, popup_y + 18)))
@@ -1041,7 +1035,7 @@ class MapOverlays:
         slider_h = 12
         
         if cpo.popup_selection == 0 and cpo.slider_active:
-            slider_border_color = config.COLOR_ALERT
+            slider_border_color = config.COLOR_HIGHLIGHT
         elif cpo.popup_selection == 0:
             slider_border_color = config.COLOR_HIGHLIGHT
         else:
@@ -1108,8 +1102,7 @@ class MapOverlays:
         popup_x = self.width // 2 - popup_w // 2
         popup_y = self.height // 2 - popup_h // 2
         
-        pygame.draw.rect(screen, config.COLOR_BG, (popup_x, popup_y, popup_w, popup_h))
-        pygame.draw.rect(screen, config.COLOR_BRIGHT, (popup_x, popup_y, popup_w, popup_h), 2)
+        self.map.draw_popup_box(popup_x, popup_y, popup_w, popup_h)   # Atlas look
         
         title = self.font_medium.render("OPTIONS", True, config.COLOR_BRIGHT)
         screen.blit(title, title.get_rect(center=(popup_x + popup_w // 2, popup_y + 15)))
@@ -1159,7 +1152,7 @@ class MapOverlays:
             b = int(config.COLOR_DIM[2] + (config.COLOR_BRIGHT[2] - config.COLOR_DIM[2]) * pulse)
             return (r, g, b)
         elif cpo.is_in_setup():
-            return config.COLOR_ALERT
+            return config.COLOR_HIGHLIGHT
         elif btn_index == self.map.selected_button:
             return config.COLOR_HIGHLIGHT
         else:

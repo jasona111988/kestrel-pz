@@ -237,7 +237,7 @@ class FindScreen(BaseScreen):
         self.message = None if rows else "NOTHING SAVED YET"
 
     def _search(self, text):
-        self.title = 'FIND: ' + text[:18]
+        self.title = 'FIND'
         self.results = []
         self.message = "SEARCHING..."
         self.busy = True
@@ -446,7 +446,9 @@ class FindScreen(BaseScreen):
             return
 
         self.screen.fill(config.COLOR_BG)
-        self.draw_text_centered(self.title, 80, self.font_large, config.COLOR_BRIGHT)
+        self.draw_title(self.title, 78)
+        if self.title == 'FIND' and self.query:
+            self.draw_text_centered(self.query[:34], 104, self.font_small, config.COLOR_DIM)
         ulat, ulon = self._user_pos()
         rows = list(self.results) + [('NEW SEARCH', '', None, None)]
         # show a window of 6 rows around the selection
@@ -457,7 +459,7 @@ class FindScreen(BaseScreen):
             sel = (i == self.index and self.mode == self.MODE_LIST)
             col = config.COLOR_HIGHLIGHT if sel else config.COLOR_TEXT
             t = title if len(title) <= 26 else title[:25] + '.'
-            s = self.font_medium.render(t, True, col)
+            s = self.font_medium.render(t, True, col if sel else config.COLOR_TEXT)
             self.screen.blit(s, s.get_rect(center=(self.center_x, y + 8)))
             if lat is not None:
                 dist = ''
@@ -482,16 +484,12 @@ class FindScreen(BaseScreen):
         title, detail, lat, lon = self._picked()
         w, h = 320, 200
         x, y = self.center_x - w // 2, self.center_y - h // 2
-        pygame.draw.rect(self.screen, config.COLOR_BG, (x, y, w, h))
-        pygame.draw.rect(self.screen, config.COLOR_BRIGHT, (x, y, w, h), 2)
+        self.draw_popup_box(x, y, w, h)
         self.draw_text_centered("GO HERE?", y + 20, self.font_medium, config.COLOR_BRIGHT)
         self.draw_text_centered(title[:30], y + 55, self.font_medium, config.COLOR_TEXT)
         self.draw_text_centered(detail[:34], y + 80, self.font_small, config.COLOR_DIM)
         self.draw_text_centered(f"{lat:.5f}, {lon:.5f}", y + 105, self.font_small, config.COLOR_DIM)
-        labels = ['SAVED [OK]' if self.saved_checkmark else 'SAVE', 'CONFIRM', 'CANCEL']
+        labels = ['SAVED' if self.saved_checkmark else 'SAVE', 'CONFIRM', 'CANCEL']
         for i, lab in enumerate(labels):
-            sel = i == self.confirm_selection
-            col = config.COLOR_HIGHLIGHT if sel else config.COLOR_DIM
-            txt = f"> {lab} <" if sel else lab
-            s = self.font_medium.render(txt, True, col)
-            self.screen.blit(s, s.get_rect(center=(self.center_x + (i - 1) * 100, y + 160)))
+            self.draw_button(lab, self.center_x + (i - 1) * 100, y + 160, 92, 30,
+                             i == self.confirm_selection)

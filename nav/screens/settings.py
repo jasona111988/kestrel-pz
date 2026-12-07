@@ -179,90 +179,43 @@ class SettingsScreen(BaseScreen):
         return value.upper()
     
     def render(self):
-        """Draw settings screen"""
+        """Settings in the Atlas look (screens/settings.py): outlined title,
+        name left / value right rows, box round the selected row."""
         self.screen.fill(config.COLOR_BG)
-        
-        # Title
-        self.draw_text_centered("SETTINGS", 70, self.font_large, config.COLOR_BRIGHT)
-        
-        # Decorative line
-        pygame.draw.line(self.screen, config.COLOR_DIM,
-                        (self.center_x - 80, 95),
-                        (self.center_x + 80, 95), 1)
-        
-        # Settings items
-        start_y = 130
-        spacing = 50
-        
+        self.draw_title("SETTINGS")
+
+        start_y = 150
+        spacing = 46
+        y = start_y
         for i, (name, key, options) in enumerate(self.items):
-            y = start_y + (i * spacing)
             selected = (i == self.selected_index)
-            color = config.COLOR_HIGHLIGHT if selected else config.COLOR_TEXT
-            
             if key is None:
-                # It's a button (BACK)
-                self.draw_menu_item(name, y, selected)
-            elif key == 'user_location':
-                # Special rendering for user location
-                self._draw_location_setting(y, selected, color)
+                self.draw_row(name, '', y, selected, i)          # BACK
             else:
-                # Normal setting with value
                 value = self.settings.get(key, options[0] if options else '')
-                
-                # Format display value
                 if key == 'auto_recenter':
-                    display_value = self.format_recenter(value)
+                    shown = self.format_recenter(value)
                 elif key == 'transition_effect':
-                    display_value = self.format_transition(value)
+                    shown = self.format_transition(value)
+                elif key == 'user_location':
+                    shown = self.format_location(value)
                 else:
-                    display_value = str(value).upper()
-                
-                # Draw label
-                label = self.font_medium.render(name + ":", True, color)
-                self.screen.blit(label, (80, y - 10))
-                
-                # Draw value with arrows
-                value_text = f"< {display_value} >"
-                value_surface = self.font_medium.render(value_text, True, color)
-                self.screen.blit(value_surface, (250, y - 10))
-        
-        # Instructions
-        self.draw_text_centered("ROTATE: SELECT  PRESS: CHANGE", 410, self.font_small, config.COLOR_DIM)
-        
-        # Apply CRT effects
+                    shown = str(value).upper()
+                self.draw_row(name, shown, y, selected, i)
+                if key == 'user_location':
+                    y += self._draw_location_address(y)
+            y += spacing
+
         self.apply_crt_effects()
-        
-        # Round mask
         self.draw_round_mask()
-    
-    def _draw_location_setting(self, y, selected, color):
-        """Draw the user location setting with override address box"""
-        value = self.settings.get('user_location', 'automatic')
-        display_value = self.format_location(value)
-        
-        # Draw label
-        label = self.font_medium.render("USER LOCATION:", True, color)
-        self.screen.blit(label, (60, y - 10))
-        
-        # Draw value with arrows
-        value_text = f"< {display_value} >"
-        value_surface = self.font_medium.render(value_text, True, color)
-        self.screen.blit(value_surface, (220, y - 10))
-        
-        # If override is set with an address, show it in a box below
+
+    def _draw_location_address(self, y):
+        """HOME address under USER LOCATION when it is an override.
+        Returns the extra height used."""
         override_addr = self.settings.get('override_address')
-        if value == 'override' and override_addr:
-            box_y = y + 15
-            box_w = 280
-            box_h = 28
-            box_x = self.center_x - box_w // 2
-            
-            # Draw box
-            pygame.draw.rect(self.screen, config.COLOR_BG, (box_x, box_y, box_w, box_h))
-            pygame.draw.rect(self.screen, config.COLOR_DIM, (box_x, box_y, box_w, box_h), 1)
-            
-            # Truncate address if needed
-            addr_display = override_addr[:32] + "..." if len(override_addr) > 32 else override_addr
-            addr_surface = self.font_small.render(addr_display, True, config.COLOR_TEXT)
-            addr_rect = addr_surface.get_rect(center=(self.center_x, box_y + box_h // 2))
-            self.screen.blit(addr_surface, addr_rect)
+        if self.settings.get('user_location') != 'override' or not override_addr:
+            return 0
+        addr = override_addr[:32] + "..." if len(override_addr) > 32 else override_addr
+        s = self.font_small.render(addr, True, config.COLOR_DIM)
+        self.screen.blit(s, s.get_rect(center=(self.center_x, y + 26)))
+        return 24

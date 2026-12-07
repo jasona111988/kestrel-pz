@@ -2,10 +2,21 @@
 Base Screen class with shared CRT effects
 All screens inherit from this
 """
+import math
 import pygame
 import random
 import time
 from .. import config
+
+try:
+    from ...common.theme import c as _theme_c
+except ImportError:
+    def _theme_c(rgb):
+        return rgb
+
+# On-screen how-to lines ("ROTATE: ... PRESS: ...") are not drawn, as in the
+# rest of Atlas (Jase removed them there 2026-11-29). SAT/NAV restyle 2026-12-07.
+_HINT_PREFIXES = ('ROTATE:', 'PRESS:', 'ESC:', 'ROTATE ', 'TURN:')
 
 class BaseScreen:
     """Base class for all ATLAS screens"""
@@ -17,10 +28,18 @@ class BaseScreen:
         self.center_x = config.SCREEN_CENTER_X
         self.center_y = config.SCREEN_CENTER_Y
         
-        # Fonts
-        self.font_large = pygame.font.Font(None, 32)
-        self.font_medium = pygame.font.Font(None, 24)
-        self.font_small = pygame.font.Font(None, 18)
+        # Fonts (Atlas sizes: settings rows 25, values 28, titles 48 outlined)
+        self.font_large = pygame.font.Font(None, 30)
+        self.font_medium = pygame.font.Font(None, 25)
+        self.font_small = pygame.font.Font(None, 20)
+        self.font_row = self.font_medium
+        self._fonts = {}
+        # Atlas outlined text (main menu / settings look)
+        self.outline_color = _theme_c((150, 90, 0))
+        self.letter_spacing = 3
+        self.box_pad_x = 14
+        self.box_pad_y = 5
+        self.pulse_time = getattr(self, 'pulse_time', 0.0)
         
         # CRT effect state
         self.scan_line_pos = 0
@@ -131,6 +150,8 @@ class BaseScreen:
     
     def draw_text_centered(self, text, y, font=None, color=None):
         """Draw text centered horizontally"""
+        if isinstance(text, str) and text.lstrip().startswith(_HINT_PREFIXES):
+            return          # how-to lines: not shown in Atlas
         if font is None:
             font = self.font_medium
         if color is None:
@@ -141,31 +162,99 @@ class BaseScreen:
         self.screen.blit(surface, rect)
     
     def draw_menu_item(self, text, y, selected=False, font=None):
-        """Draw a menu item, highlighted if selected"""
-        if font is None:
-            font = self.font_medium
-        
-        color = config.COLOR_HIGHLIGHT if selected else config.COLOR_TEXT
-        prefix = "> " if selected else "  "
-        
-        surface = font.render(prefix + text, True, color)
-        rect = surface.get_rect(center=(self.center_x, y))
-        self.screen.blit(surface, rect)
+        """A one-word row (e.g. BACK) in the Atlas settings look."""
+        self.draw_row(text, '', y, selected)
     
     def draw_button(self, text, x, y, width, height, selected=False):
-        """Draw a button box"""
-        color = config.COLOR_HIGHLIGHT if selected else config.COLOR_DIM
+        """Button box in the Atlas look (COMM MESH buttons): theme outline,
+        brighter and thicker when selected."""
+        color = config.COLOR_HIGHLIGHT if selected else self.outline_color
         rect = pygame.Rect(x - width // 2, y - height // 2, width, height)
-        
-        # Border
-        pygame.draw.rect(self.screen, color, rect, 2)
-        
-        # Text
-        surface = self.font_small.render(text, True, color)
-        text_rect = surface.get_rect(center=(x, y))
-        self.screen.blit(surface, text_rect)
-        
+        if selected:
+            pygame.draw.rect(self.screen, _theme_c((20, 12, 0)), rect)
+        pygame.draw.rect(self.screen, color, rect, 2 if selected else 1)
+        surface = self.font_small.render(text, True,
+                                         config.COLOR_HIGHLIGHT if selected else config.COLOR_TEXT)
+        self.screen.blit(surface, surface.get_rect(center=(x, y)))
         return rect
+
+    # ------------------------------------------------------------------
+    # Atlas look helpers (screens/settings.py + screens/main_menu.py)
+    # ------------------------------------------------------------------
+    def _font(self, size):
+        f = self._fonts.get(size)
+        if f is None:
+            f = self._fonts[size] = pygame.font.Font(None, size)
+        return f
+
+    def _pulse(self, i):
+        t = time.time() * 6.8 + i * 0.7
+        return 1.0 + 0.10 * math.sin(t * math.pi * 2)
+
+    def half_width(self, y):
+        """Half the usable row width at height y on the round screen."""
+        return min(175, int(math.sqrt(max(0, 232 ** 2 - (y - self.center_y) ** 2))) - 28)
+
+    def spaced_width(self, text, font):
+        if not text:
+            return 0
+        return sum(font.size(ch)[0] for ch in text) + self.letter_spacing * (len(text) - 1)
+
+    def draw_outlined(self, text, cx, cy, font, pulse=1.0, left=None):
+        """Atlas outlined, letter-spaced text (outline + translucent fill)."""
+        fill = tuple(min(255, int(c * pulse)) for c in config.COLOR_TEXT)
+        x = (cx - self.spaced_width(text, font) // 2) if left is None else left
+        h = font.get_height()
+        for ch in text:
+            o = font.render(ch, True, self.outline_color)
+            for dx, dy in ((-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)):
+                self.screen.blit(o, (x + dx, cy - h // 2 + dy))
+            f = font.render(ch, True, fill).convert_alpha()
+            f.set_alpha(160)
+            self.screen.blit(f, (x, cy - h // 2))
+            x += font.size(ch)[0] + self.letter_spacing
+
+    def draw_title(self, text, y=78):
+        """Screen title like Atlas SETTINGS: outlined, spaced, pulsing,
+        shrunk to fit the circle."""
+        room = 2 * self.half_width(y) + 40
+        size = 48
+        while size > 26 and self.spaced_width(text, self._font(size)) > room:
+            size -= 2
+        self.draw_outlined(text, self.center_x, y, self._font(size), pulse=self._pulse(0))
+
+    def draw_row(self, name, value, y, selected=False, index=0):
+        """Settings row like Atlas: name left, value right; the selected
+        row has a big outlined name and a box."""
+        half = self.half_width(y)
+        if selected:
+            vs = self._font(28).render(value, True, config.COLOR_BRIGHT) if value else None
+            room = 2 * half - (vs.get_width() if vs else 0) - 24
+            size = 30
+            while size > 18 and self.spaced_width(name, self._font(size)) > room:
+                size -= 2
+            font = self._font(size)
+            self.draw_outlined(name, 0, y, font, pulse=self._pulse(index + 1),
+                               left=self.center_x - half)
+            if vs:
+                self.screen.blit(vs, vs.get_rect(midright=(self.center_x + half, y)))
+            h = font.get_height()
+            box = pygame.Rect(self.center_x - half - self.box_pad_x, y - h // 2 - self.box_pad_y,
+                              2 * half + 2 * self.box_pad_x, h + 2 * self.box_pad_y)
+            pygame.draw.rect(self.screen, self.outline_color, box, 1)
+            return box
+        ns = self.font_row.render(name, True, config.COLOR_DIM)
+        self.screen.blit(ns, ns.get_rect(midleft=(self.center_x - half, y)))
+        if value:
+            vs = self.font_row.render(value, True, config.COLOR_TEXT)
+            self.screen.blit(vs, vs.get_rect(midright=(self.center_x + half, y)))
+        return None
+
+    def draw_popup_box(self, x, y, w, h):
+        """Pop-up panel like Atlas: dark band fill, theme outline."""
+        pygame.draw.rect(self.screen, config.COLOR_BG, (x, y, w, h))
+        pygame.draw.rect(self.screen, _theme_c((20, 12, 0)), (x + 2, y + 2, w - 4, h - 4))
+        pygame.draw.rect(self.screen, self.outline_color, (x, y, w, h), 1)
     
     def draw_round_mask(self):
         """Apply circular mask for round display"""
