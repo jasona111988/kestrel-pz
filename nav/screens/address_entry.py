@@ -92,12 +92,76 @@ def _make_ring_class():
     pulls in the Comm Terminal ring code)."""
     from ...teletype.t9_draft import DraftRing
     from ...comm_terminal.lora.constants import CAPS_LOCK
+    from ...comm_terminal.lora.screens import t9_keyboard as _t9k
+    from ...comm_terminal.lora.screens.t9_ring import _CachedFont
+    import math as _m
+
+    TEXT_SIZE = 30          # typed address (Comm ring: 20) - Jase 2026-12-08 "tiny"
+    LINE_H = 34
+    GUESS_SIZE = 24         # word guesses (Comm ring: 15)
 
     class AddressRing(DraftRing):
         def __init__(self, screen, on_done, on_cancel):
             super().__init__(screen, on_done, on_cancel)
             self.predictor = None        # fn(text) -> [word, ...]
             self.digits_only = False
+            # bigger, easier-to-read text in address boxes only (the shared
+            # Comm / Teletype ring keeps its sizes)
+            self.font_text = _CachedFont(pygame.font.Font(None, TEXT_SIZE))
+            self.font_hint = _CachedFont(pygame.font.Font(None, GUESS_SIZE))
+            self.font_cycling = _CachedFont(pygame.font.Font(None, 28))
+
+        def _draw_center_text(self, screen):
+            """Typed text in big letters, wrapped inside the ring."""
+            r = _t9k.T9_INNER_RADIUS
+            top_y = self.cy - r + _t9k.T9_TEXT_EDGE_PAD + 18
+            display = self.composed_text
+            if self.pending_char:
+                display += self._apply_case(self.pending_char)
+            # wrap to the width of the circle at each line
+            lines, rest, i = [], display, 0
+            while rest and i < 6:
+                ly = top_y + i * LINE_H + LINE_H // 2
+                half = _m.sqrt(max(0, r * r - (ly - self.cy) ** 2)) - 22
+                maxw = max(40, 2 * half)
+                n = len(rest)
+                while n > 1 and self.font_text.size(rest[:n])[0] > maxw:
+                    n -= 1
+                if n < len(rest) and ' ' in rest[:n]:
+                    n = rest[:n].rfind(' ') + 1          # break between words
+                lines.append(rest[:n].rstrip())
+                rest = rest[n:]
+                i += 1
+            lines = lines[-3:]                         # newest 3 lines
+            pulse = 0.7 + 0.3 * _m.sin(self.pulse_time * 1.2)
+            line_c = tuple(int(c * 0.35 * pulse) for c in config.COLOR_FAINT)
+            for k in range(3):
+                ly = top_y + (k + 1) * LINE_H
+                half = _m.sqrt(max(0, r * r - (ly - self.cy) ** 2)) - 22
+                pygame.draw.line(screen, line_c, (self.cx - half, ly), (self.cx + half, ly), 1)
+            for k, ln in enumerate(lines):
+                surf = self.font_text.render(ln, True, config.COLOR_TEXT)
+                screen.blit(surf, surf.get_rect(midbottom=(self.cx, top_y + (k + 1) * LINE_H - 3)))
+            if int(self.pulse_time * 2.5) % 2 == 0:
+                k = max(0, len(lines) - 1)
+                w = self.font_text.size(lines[-1])[0] if lines else 0
+                x = self.cx + w // 2 + 3
+                yb = top_y + (k + 1) * LINE_H - 5
+                pygame.draw.line(screen, config.COLOR_BRIGHT, (x, yb - 22), (x, yb), 2)
+            self._draw_cycling_popup(screen)
+
+        def _draw_cycling_popup(self, screen):
+            """Guesses in bigger letters: as many as fit inside the ring."""
+            full = self.predictions
+            maxw = 2 * _t9k.T9_INNER_RADIUS - 60
+            n = min(4, len(full))
+            while n > 1 and self.font_hint.size('  '.join(full[:n]).upper())[0] > maxw:
+                n -= 1
+            self.predictions = full[:n]
+            try:
+                super()._draw_cycling_popup(screen)
+            finally:
+                self.predictions = full
 
         def open(self, text, predictor=None, digits_only=False):
             self.predictor = predictor
@@ -680,8 +744,8 @@ class AddressEntryScreen(BaseScreen):
         self.screen.fill(config.COLOR_BG)
         hint = {'STATE': 'STATE (CA OR CALIFORNIA)', 'CITY': 'CITY IN ' + self.selected_state,
                 'ZIP': 'ZIP CODE', 'NUMBER': 'HOUSE NUMBER', 'STREET': 'STREET NAME'}
-        self.draw_text_centered(hint.get(self.ring_row, ''), 205, self.font_small,
-                                config.COLOR_DIM)
+        self.draw_text_centered(hint.get(self.ring_row, ''), 262, self.font_small,
+                                config.COLOR_FAINT)
         self.draw_round_mask()
         return self.screen.copy()
 
@@ -696,21 +760,22 @@ class AddressEntryScreen(BaseScreen):
         for i, name in enumerate(TEXT_ROWS):
             y = y0 + i * row_h
             sel = self.mode == self.MODE_ENTRY and self.row == i
-            label = self.font_small.render(name + ":", True, config.COLOR_DIM)
-            self.screen.blit(label, (70, y + 4))
+            label = self.font_row.render(name, True, config.COLOR_DIM)
+            self.screen.blit(label, (58, y + 3))
             val = self.values[name]
             if name == 'STATE':
                 val = f"{val}  {STATE_NAMES.get(val, '')}"
             shown = val if val else hints[name]
-            if len(shown) > 20:
-                shown = shown[:19] + '.'
             col = (config.COLOR_HIGHLIGHT if sel else
                    (config.COLOR_TEXT if self.values[name] else config.COLOR_FAINT))
-            surf = self.font_medium.render(shown, True, col)
-            self.screen.blit(surf, (160, y + 2))
+            fnt = self._font(29)
+            while len(shown) > 4 and fnt.size(shown)[0] > 250:
+                shown = shown[:-2].rstrip() + '.'
+            surf = fnt.render(shown, True, col)
+            self.screen.blit(surf, (172, y))
             if sel:
-                box = pygame.Rect(150, y - 4, 270, row_h - 8)
-                pygame.draw.rect(self.screen, config.COLOR_DIM, box, 1)
+                box = pygame.Rect(164, y - 6, 266, row_h - 6)
+                pygame.draw.rect(self.screen, self.outline_color, box, 1)
 
         msg_y = y0 + len(TEXT_ROWS) * row_h + 4
         if self.search_error:

@@ -18,6 +18,7 @@ import math
 import os
 import re
 import threading
+import time
 
 import pygame
 
@@ -30,9 +31,28 @@ _DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEST_FILE = os.path.join(_DIR, 'destinations.json')
 RECENT_FILE = os.path.join(_DIR, 'recent.json')      # private, not in git
 RECENT_MAX = 10
-MAX_RESULTS = 6
+MAX_RESULTS = 10          # list scrolls (Jase 2026-12-08: show more, further out)
+_HOW = {'interpolated': 'ADDRESS', 'nearest_block': 'NEAREST BLOCK',
+        'street_center': 'STREET'}   # how close the match is, in plain words
+MAX_GEOCODES = 8          # house-number look-ups per search (~0.3 s each on the Pi)
 _LATLON_RE = re.compile(r'^\s*(-?\d{1,3}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*$')
 _NAME_TO_CODE = {v: k for k, v in STATE_NAMES.items()}
+
+# Short city names people type (Jase 2026-12-08: "LA" for Los Angeles when
+# followed by CA). Used when the state fits (or no state is typed).
+CITY_ALIASES = {
+    'LA': ('LOS ANGELES', 'CA'), 'SF': ('SAN FRANCISCO', 'CA'), 'SD': ('SAN DIEGO', 'CA'),
+    'SJ': ('SAN JOSE', 'CA'), 'SAC': ('SACRAMENTO', 'CA'), 'LB': ('LONG BEACH', 'CA'),
+    'SB': ('SAN BERNARDINO', 'CA'), 'NOHO': ('NORTH HOLLYWOOD', 'CA'),
+    'NYC': ('NEW YORK', 'NY'), 'NY': ('NEW YORK', 'NY'), 'DC': ('WASHINGTON', 'DC'),
+    'LV': ('LAS VEGAS', 'NV'), 'VEGAS': ('LAS VEGAS', 'NV'), 'PHX': ('PHOENIX', 'AZ'),
+    'CHI': ('CHICAGO', 'IL'), 'SLC': ('SALT LAKE CITY', 'UT'), 'ATL': ('ATLANTA', 'GA'),
+    'PHILLY': ('PHILADELPHIA', 'PA'), 'NOLA': ('NEW ORLEANS', 'LA'), 'KC': ('KANSAS CITY', 'MO'),
+    'STL': ('SAINT LOUIS', 'MO'), 'SA': ('SAN ANTONIO', 'TX'), 'OKC': ('OKLAHOMA CITY', 'OK'),
+    'ABQ': ('ALBUQUERQUE', 'NM'), 'DEN': ('DENVER', 'CO'), 'SEA': ('SEATTLE', 'WA'),
+    'PDX': ('PORTLAND', 'OR'), 'DFW': ('DALLAS', 'TX'), 'HTX': ('HOUSTON', 'TX'),
+}
+_CITY_PREFIX = {'ST': 'SAINT', 'FT': 'FORT', 'MT': 'MOUNT'}   # ST LOUIS -> SAINT LOUIS
 
 
 def _km(lat1, lon1, lat2, lon2):
@@ -72,19 +92,39 @@ def parse_query(text):
         if -90 <= lat <= 90 and -180 <= lon <= 180:
             return {'latlon': (lat, lon)}
     toks = [w for w in t.replace(',', ' ').split() if w]
-    q = {'latlon': None, 'number': None, 'zip': None, 'state': None, 'words': []}
-    # state: a 2-letter code or a full name (one or two words), anywhere
-    for n in (3, 2, 1):
-        for i in range(len(toks) - n + 1):
-            chunk = ' '.join(toks[i:i + n])
+    q = {'latlon': None, 'number': None, 'zip': None, 'state': None, 'words': [],
+         'alias_city': None}
+    # state: a 2-letter code or full name; the LAST one typed wins, so
+    # "LA CA" = Los Angeles, California (an earlier code is a city nickname)
+    found = None
+    for i in range(len(toks) - 1, -1, -1):
+        for n in (3, 2, 1):
+            if i - n + 1 < 0:
+                continue
+            chunk = ' '.join(toks[i - n + 1:i + 1])
             code = _NAME_TO_CODE.get(chunk) or (chunk if n == 1 and chunk in US_STATES else None)
-            if code and q['state'] is None:
-                # a 2-letter word right after a number is a street (e.g. 3900 CA ...)
-                q['state'] = code
-                del toks[i:i + n]
+            if code:
+                found = (i - n + 1, i + 1, code)
                 break
-        if q['state']:
+        if found:
             break
+    if found and len(toks) > 1 and found[1] - found[0] == 1:
+        # a lone 2-letter code right after a house number is a street word
+        # ("3900 E ..." no; "12 CA" unlikely): keep it as the state
+        pass
+    if found:
+        a, b, code = found
+        alias_only = (len(toks) == 1 and toks[0] in CITY_ALIASES)
+        q['state'] = code
+        del toks[a:b]
+        if alias_only:                       # "LA" alone: Louisiana, and LA the city
+            q['alias_city'] = CITY_ALIASES[code]
+    # a nickname as the last word -> the city, when it fits the state
+    if toks and toks[-1] in CITY_ALIASES and not re.fullmatch(r'\d+', toks[-1]):
+        city, st = CITY_ALIASES[toks[-1]]
+        if q['state'] in (None, st):
+            toks = toks[:-1] + city.split()
+            q['state'] = st
     rest = []
     for w in toks:
         if q['zip'] is None and re.fullmatch(r'\d{5}', w) and (rest or q['number'] or len(toks) == 1):
@@ -164,9 +204,15 @@ class FindScreen(BaseScreen):
     def _guess(self, text):
         """Word guesses: state names and cities near you."""
         names = self._city_list() + sorted(STATE_NAMES.values())
-        # guess for the last word typed on its own (cities are usually typed last)
-        last = text.upper().split(' ')[-1]
-        return _word_guesses(last, names)
+        # the last 3, 2, then 1 words as the start of a town / state name
+        # ("LOS ANG" -> ANGELES), cities are usually typed last
+        words = text.upper().split(' ')
+        for k in (3, 2, 1):
+            if len(words) >= k:
+                g = _word_guesses(' '.join(words[-k:]), names)
+                if g:
+                    return g
+        return []
 
     def _city_list(self):
         if self._cities is None:
@@ -267,6 +313,11 @@ class FindScreen(BaseScreen):
         """Longest run of words at the END that is a city -> (city, state, lat, lon)."""
         for k in range(min(4, len(words)), 0, -1):
             name = ' '.join(words[-k:])
+            if words[-k] in _CITY_PREFIX:
+                alt = ' '.join([_CITY_PREFIX[words[-k]]] + words[-k + 1:]) if k > 1 else None
+                if alt and g.conn.execute("SELECT 1 FROM city_centers WHERE city = ?",
+                                          (alt,)).fetchone():
+                    name = alt
             sql = "SELECT city, state, lat, lon FROM city_centers WHERE city = ?"
             args = [name]
             if state:
@@ -279,6 +330,7 @@ class FindScreen(BaseScreen):
 
     def find(self, text):
         """-> [(title, detail, lat, lon)] nearest first."""
+        t_start = time.time()
         q = parse_query(text)
         if q.get('latlon'):
             lat, lon = q['latlon']
@@ -288,6 +340,7 @@ class FindScreen(BaseScreen):
             return []
         ulat, ulon = self._user_pos()
         out = []
+        pinned = []         # a typed town itself: listed first, whatever the distance
         with self._lock:
             state = q['state']
             words = q['words']
@@ -308,6 +361,12 @@ class FindScreen(BaseScreen):
                 state = self._home_state(g)
             city = cities[0][0] if (k and cities) else None
 
+            if not street_words and q.get('alias_city'):
+                c, st = q['alias_city']
+                row = g.conn.execute("SELECT city, state, lat, lon FROM city_centers "
+                                     "WHERE city = ? AND state = ?", (c, st)).fetchone()
+                if row:
+                    pinned.append((row[0], f"{row[1]}  (TOWN CENTRE)", row[2], row[3]))
             if not street_words:
                 # a city or a ZIP on its own
                 if q['zip'] and not k:
@@ -318,8 +377,12 @@ class FindScreen(BaseScreen):
                             "AND state = ?", (c, state)).fetchone()
                         if row:
                             out.append((f"{q['zip']} {row[0]}", row[1], row[2], row[3]))
+                home_st = q['state'] or self._home_state(g)
                 for c in cities:
-                    out.append((c[0], f"{c[1]}  (TOWN CENTRE)", c[2], c[3]))
+                    # a town in the typed state (or yours) first; same-named
+                    # towns elsewhere just go by distance
+                    row = (c[0], f"{c[1]}  (TOWN CENTRE)", c[2], c[3])
+                    (pinned if c[1] == home_st else out).append(row)
                 if words and not q['zip']:
                     # 'MAGNOLIA' may be a street near you as well as a town
                     st = q['state'] or self._home_state(g)
@@ -337,24 +400,49 @@ class FindScreen(BaseScreen):
                     cands = g.search_streets(street, state, limit=40, near_lat=ulat, near_lon=ulon)
                 seen = set()
                 geocodes = 0
+                city_tries = 0
                 for name, zc, lat, lon in cands:
-                    if len(out) >= MAX_RESULTS or (q['number'] and geocodes >= 4):
+                    if len(out) >= MAX_RESULTS:
+                        break
+                    # house-number look-ups while time allows (~4 s on the Pi);
+                    # after that, the rest are listed as streets
+                    do_geo = (q['number'] and geocodes < MAX_GEOCODES
+                              and (geocodes < 2 or time.time() - t_start < 3.5))
+                    if q['number'] and not do_geo and len(out) >= 3:
                         break
                     if (name, zc) in seen:
                         continue
                     seen.add((name, zc))
-                    if q['number']:
+                    if do_geo:
                         geocodes += 1
-                        r = g.geocode(f"{q['number']} {name}", state, zip_code=zc or None,
-                                      max_names=1)
+                        # this ZIP first (fast); in a typed city, when the house
+                        # number isn't on that stretch, try the city's other
+                        # ZIPs too (slower, first 2 streets only, time-boxed)
+                        r = g.geocode(f"{q['number']} {name}", state,
+                                      zip_code=q['zip'] or zc or None, max_names=1)
+                        if (city and not q['zip'] and (not r or r[3] != 'interpolated')
+                                and city_tries < 1 and time.time() - t_start < 3.0):
+                            city_tries += 1
+                            r2 = g.geocode(f"{q['number']} {name}", state, city=city,
+                                           max_names=1)
+                            if r2 and (not r or r2[3] == 'interpolated'):
+                                r = r2
                         if r:
-                            out.append((r[2].upper(), r[3].replace('_', ' ').upper(), r[0], r[1]))
+                            out.append((r[2].upper(), _HOW.get(r[3], r[3].upper()), r[0], r[1]))
                             continue
                     city_name = (g.get_city_for_zip(zc) or '') if zc else ''
                     out.append((name.upper(), f"{city_name} {zc} {state}".strip(), lat, lon))
         if ulat is not None:
             out.sort(key=lambda r: _km(ulat, ulon, r[2], r[3]))
-        return out[:MAX_RESULTS]
+            pinned.sort(key=lambda r: _km(ulat, ulon, r[2], r[3]))
+        # same place twice (e.g. a nickname and its town): keep the first
+        seen, res = set(), []
+        for r in pinned + out:
+            k = (r[0], round(r[2], 4), round(r[3], 4))
+            if k not in seen:
+                seen.add(k)
+                res.append(r)
+        return res[:MAX_RESULTS]
 
     # ------------------------------------------------------------------ knob
     def update(self, dt):
@@ -434,11 +522,11 @@ class FindScreen(BaseScreen):
         if self.ring_open and self.ring is not None:
             if self.ring.needs_background():
                 self.screen.fill(config.COLOR_BG)
-                self.draw_text_centered("FIND", 190, self.font_medium, config.COLOR_BRIGHT)
-                self.draw_text_centered("ADDRESS, STREET, CITY, ZIP", 215, self.font_small,
-                                        config.COLOR_DIM)
-                self.draw_text_centered("OR LAT, LON", 233, self.font_small, config.COLOR_DIM)
-                self.draw_text_centered("DONE EMPTY: RECENT + SAVED", 258, self.font_small,
+                # below the typed lines, above the guesses
+                self.draw_text_centered("ADDRESS, STREET, CITY, ZIP", 254, self.font_small,
+                                        config.COLOR_FAINT)
+                self.draw_text_centered("OR LAT, LON", 274, self.font_small, config.COLOR_FAINT)
+                self.draw_text_centered("DONE EMPTY: RECENT + SAVED", 294, self.font_small,
                                         config.COLOR_FAINT)
                 self.draw_round_mask()
                 self.ring.set_background(self.screen.copy())
@@ -452,27 +540,31 @@ class FindScreen(BaseScreen):
         ulat, ulon = self._user_pos()
         rows = list(self.results) + [('NEW SEARCH', '', None, None)]
         # show a window of 6 rows around the selection
-        top = max(0, min(self.index - 2, len(rows) - 6))
-        y = 120
-        for i in range(top, min(len(rows), top + 6)):
+        top = max(0, min(self.index - 2, len(rows) - 5))
+        y = 128
+        for i in range(top, min(len(rows), top + 5)):
             title, detail, lat, lon = rows[i]
             sel = (i == self.index and self.mode == self.MODE_LIST)
             col = config.COLOR_HIGHLIGHT if sel else config.COLOR_TEXT
-            t = title if len(title) <= 26 else title[:25] + '.'
-            s = self.font_medium.render(t, True, col if sel else config.COLOR_TEXT)
+            t = title
+            fnt = self._font(29)
+            maxw = 2 * self.half_width(y + 8) + 20
+            while len(t) > 4 and fnt.size(t)[0] > maxw:
+                t = t[:-2].rstrip() + '.'
+            s = fnt.render(t, True, col if sel else config.COLOR_TEXT)
             self.screen.blit(s, s.get_rect(center=(self.center_x, y + 8)))
             if lat is not None:
                 dist = ''
                 if ulat is not None:
                     mi = _km(ulat, ulon, lat, lon) * 0.621371
                     dist = f"{mi:.1f} MI" if mi < 100 else f"{mi:.0f} MI"
-                d = f"{detail[:22]}   {dist}".strip()
-                s2 = self.font_small.render(d, True, config.COLOR_DIM)
-                self.screen.blit(s2, s2.get_rect(center=(self.center_x, y + 26)))
+                d = f"{detail[:24]}   {dist}".strip()
+                s2 = self._font(23).render(d, True, config.COLOR_DIM)
+                self.screen.blit(s2, s2.get_rect(center=(self.center_x, y + 30)))
             if sel:
-                box = pygame.Rect(self.center_x - 170, y - 6, 340, 44)
-                pygame.draw.rect(self.screen, config.COLOR_DIM, box, 1)
-            y += 46
+                box = pygame.Rect(self.center_x - 180, y - 8, 360, 52)
+                pygame.draw.rect(self.screen, self.outline_color, box, 1)
+            y += 54
         if self.message:
             self.draw_text_centered(self.message, 400, self.font_small, config.COLOR_DIM)
         if self.mode == self.MODE_CONFIRM:
