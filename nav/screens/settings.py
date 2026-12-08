@@ -30,6 +30,7 @@ class SettingsScreen(BaseScreen):
             ('UNITS', 'units', self.UNITS_OPTIONS),
             ('AUTO-RECENTER', 'auto_recenter', self.RECENTER_OPTIONS),
             ('TRANSITION', 'transition_effect', self.TRANSITION_OPTIONS),
+            ('PLOTTER ANIMATION', 'plotter_animation', ['on', 'off']),
             ('USER LOCATION', 'user_location', self.LOCATION_OPTIONS),
             ('BACK', None, None),
         ]

@@ -189,6 +189,7 @@ DEFAULT_SETTINGS = {
     'override_lon': None,       # Override longitude (when user_location='override')
     'override_address': None,   # Override address string for display
     'transition_effect': 'on',      # 'off', 'auto', or 'on'
+    'plotter_animation': 'on',      # roads spread out from the centre (2026-12-08)
 }
 
 # =============================================================================

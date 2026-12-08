@@ -30,6 +30,12 @@ except ImportError:
         return rgb
 
 UPDATE_EVERY_S = 0.05       # progressive refresh while drawing
+# Pen plotter (Jase 2026-12-08: "bring back the plotter animation drawing the
+# maps from the center"): roads drawn nearest the centre first, and paced
+# so the spread is visible even when the Pi draws fast. A slow draw is not
+# slowed down any further.
+PLOTTER_MIN_S = 1.0         # shortest time the roads take to spread out
+PLOTTER_STEP_S = 0.035      # screen refresh / pause step while plotting
 FLASH_KEEP = 80             # most recent roads that get the glow flash
 MAX_FEATURES = 9000         # per redraw, roads (safety cap for the Zero)
 STREETS_AT_Z12_MAX = 6000   # STREETS option at Z12-13: skip if denser
@@ -222,6 +228,7 @@ class MapDrawer:
             rows = rows[:MAX_FEATURES]
             P.notice = "SOME MINOR ROADS HIDDEN - ZOOM IN"
         P._set_progress("PARSING", 0.45)
+        plotter = bool(options.get('plotter', True)) and zoom >= 10
         roads = []
         ref_ids = []
         for kind, nid, blob in rows:
@@ -234,7 +241,11 @@ class MapDrawer:
                 pts = view.to_px(xs, ys)
                 if len(pts) < 2:
                     continue
-                if zoom >= 14:
+                if plotter:
+                    # centre-out spread, whatever the road type
+                    mx, my = pts[len(pts) // 2]
+                    order = (0, (mx - view.cx) ** 2 + (my - view.cy) ** 2)
+                elif zoom >= 14:
                     mx, my = pts[len(pts) // 2]
                     d = (mx - view.cx) ** 2 + (my - view.cy) ** 2
                     order = (ROAD_ORDER.get(kind, 0), d)
@@ -248,7 +259,8 @@ class MapDrawer:
         roads.sort(key=lambda r: r[0])
         P._set_progress("DRAWING", 0.6)
         names = data.names(ref_ids) if ref_ids else {}
-        flash = options.get('do_flash', zoom >= 12)
+        flash = options.get('do_flash', zoom >= 12 or plotter)
+        t_plot = time.time()
         styles = config.ROAD_STYLES
         total = len(roads) or 1
         P.rendered_freeways = {}
@@ -278,6 +290,16 @@ class MapDrawer:
                 P.street_label_candidates.append((nid, pts))
             if i % 25 == 0:
                 P._set_progress("ROADS", min(0.85, 0.6 + 0.25 * (i + 1) / total))
+            if plotter:
+                # keep pace with the plotter clock: show what is drawn, then
+                # wait if we are ahead (stops at once on a new zoom/pan)
+                ahead = t_plot + PLOTTER_MIN_S * (i + 1) / total - time.time()
+                if ahead > PLOTTER_STEP_S:
+                    self._refresh(ctx, temp, force=True)
+                    if ctx.is_stale() or ctx.is_stopped():
+                        return
+                    time.sleep(min(ahead, PLOTTER_STEP_S * 2))
+                    continue
             self._refresh(ctx, temp)
         self._refresh(ctx, temp, force=True)
 

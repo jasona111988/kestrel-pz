@@ -213,6 +213,7 @@ class GPSMapScreen(BaseScreen):
             self.units = settings.get('units', 'miles')
             self.auto_recenter = settings.get('auto_recenter', 0)
             
+            self.plotter_animation = str(settings.get('plotter_animation', 'on')).lower() != 'off'
             transition_setting = settings.get('transition_effect', 'on')
             self.transition_effect_enabled = transition_setting != 'off'
             
@@ -287,6 +288,7 @@ class GPSMapScreen(BaseScreen):
             'opt_streams': self.opt_streams,
             'opt_states': self.opt_states,
             'navigating': self.navigating,
+            'plotter': getattr(self, 'plotter_animation', True),
         }
         
         if self.cpo.is_active():
