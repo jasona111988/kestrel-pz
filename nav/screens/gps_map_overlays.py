@@ -76,14 +76,12 @@ class MapOverlays:
         buttons = self.map.buttons
         
         def _btn_weight(btn):
-            if btn == 'LOCATE NODE':
-                return 2
-            elif btn == 'PAN/NAV':
-                return 2
-            elif btn == 'NODE':
-                return 1.4      # 4 letters (2026-12-07)
-            else:
-                return 1
+            # segment width follows the label's length (Jase 2026-12-08:
+            # PAN/NAV didn't fit): 3-letter labels = 1, longer ones wider
+            font = self.menu_font_btn_long if len(btn) > 7 else self.menu_font
+            w = sum(font.size(ch)[0] for ch in btn) + font.size(' ')[0] * 0.8 * (len(btn) - 1)
+            ref = sum(font.size(ch)[0] for ch in 'MNU') + font.size(' ')[0] * 1.6
+            return max(1.0, w / ref)
         
         total_units = sum(_btn_weight(b) for b in buttons)
         unit_size = self.ARC_SPAN / total_units
@@ -286,57 +284,55 @@ class MapOverlays:
         polygon_points = points_outer + points_inner[::-1]
         pygame.draw.polygon(surface, color, polygon_points)
     
-    def _draw_curved_text(self, surface, text, center_angle_deg, radius, color, font=None):
-        """Render text with rotation and place on arc (single rotation, for short text)"""
+    def _draw_curved_text(self, surface, text, center_angle_deg, radius, color, font=None,
+                          max_span_deg=None):
+        """Letters along the arc, as in Atlas's other curved menus
+        (comm_terminal/ui/curved_menu.py), Jase 2026-12-08: every label
+        follows the curve, centred in its segment; spacing tightens first,
+        then the letters shrink, so a label always fits between its lines."""
         if not text:
             return
         if font is None:
             font = self.menu_font
-        
-        spaced_text = ' '.join(text)
-        x, y = self._get_arc_point(center_angle_deg, radius, self.SS)
-        rotation = center_angle_deg - 270
-        
-        text_surface = font.render(spaced_text, True, color)
-        rotated = pygame.transform.rotate(text_surface, rotation)
-        rect = rotated.get_rect(center=(x, y))
-        surface.blit(rotated, rect)
-    
-    def _draw_curved_text_letters(self, surface, text, start_angle_deg, end_angle_deg, radius, color, font=None):
-        """Render text letter-by-letter along arc for true curved appearance"""
-        if not text:
-            return
-        if font is None:
-            font = self.menu_font
-        
-        num_chars = len(text)
-        if num_chars == 0:
-            return
-        
-        # Add padding at edges
-        padding = 0.15
-        usable_span = (end_angle_deg - start_angle_deg) * (1 - padding * 2)
-        padded_start = start_angle_deg + (end_angle_deg - start_angle_deg) * padding
-        
-        if num_chars == 1:
-            char_angles = [padded_start + usable_span / 2]
-        else:
-            angle_step = usable_span / (num_chars - 1)
-            char_angles = [padded_start + i * angle_step for i in range(num_chars)]
-        
-        for i, char in enumerate(text):
-            if char == ' ':
+        widths = [font.size(ch)[0] for ch in text]
+        gap = font.size(' ')[0] * 0.8
+        n_gaps = max(0, len(text) - 1)
+        total = sum(widths) + gap * n_gaps
+        scale = 1.0
+        if max_span_deg:
+            max_len = math.radians(max_span_deg) * radius * 0.80   # even margins
+            if total > max_len:
+                gap = max(font.size(' ')[0] * 0.15,
+                          gap - (total - max_len) / max(1, n_gaps))
+                total = sum(widths) + gap * n_gaps
+                if total > max_len:
+                    scale = max_len / total
+                    total = max_len
+        # increasing angle runs left -> right along the bottom arc
+        pos = -total / 2.0
+        for ch, w in zip(text, widths):
+            w2 = w * scale
+            mid = pos + w2 / 2.0
+            pos += w2 + gap * scale
+            if ch == ' ':
                 continue
-            
-            angle = char_angles[i]
+            angle = center_angle_deg + math.degrees(mid / radius)
+            glyph = font.render(ch, True, color)
+            if scale < 1.0:
+                glyph = pygame.transform.smoothscale(
+                    glyph, (max(1, int(glyph.get_width() * scale)),
+                            max(1, int(glyph.get_height() * scale))))
+            rotated = pygame.transform.rotate(glyph, angle - 270)
             x, y = self._get_arc_point(angle, radius, self.SS)
-            rotation = angle - 270
-            
-            char_surface = font.render(char, True, color)
-            rotated = pygame.transform.rotate(char_surface, rotation)
-            rect = rotated.get_rect(center=(x, y))
-            surface.blit(rotated, rect)
-    
+            surface.blit(rotated, rotated.get_rect(center=(x, y)))
+
+    def _draw_curved_text_letters(self, surface, text, start_angle_deg, end_angle_deg, radius,
+                                  color, font=None):
+        """Text centred in the segment between two angles (fits inside it)."""
+        self._draw_curved_text(surface, text, (start_angle_deg + end_angle_deg) / 2,
+                               radius, color, font,
+                               max_span_deg=end_angle_deg - start_angle_deg)
+
     def _draw_maintenance_pen(self, surface):
         """Draw all lines with brightness based on distance from pen - rolling phosphor wave"""
         pen_dist = self.maintenance_pen_progress * self.total_path_length
@@ -477,15 +473,12 @@ class MapOverlays:
                     int(base_color[2] * text_alpha)
                 )
                 
-                # Long labels use letter-by-letter with smaller font
-                if len(btn) > 7:
-                    start_ang, end_ang = self.button_boundaries[i]
-                    self._draw_curved_text_letters(
-                        self.menu_surface, btn, start_ang, end_ang,
-                        button_radius, color, self.menu_font_btn_long
-                    )
-                else:
-                    self._draw_curved_text(self.menu_surface, btn, angle, button_radius, color)
+                # every label along the arc, centred between its lines
+                start_ang, end_ang = self.button_boundaries[i]
+                self._draw_curved_text_letters(
+                    self.menu_surface, btn, start_ang, end_ang,
+                    button_radius, color,
+                    self.menu_font_btn_long if len(btn) > 7 else self.menu_font)
             
             # Info row - 5 segments: Zoom(10%), Lat(24%), Lon(24%), Dist(28%), Dir(14%)
             info_radius = middle_radius - (self.BAND_INFO * self.SS) // 2
@@ -515,8 +508,8 @@ class MapOverlays:
                 zoom_text = f"Z{int(self.map.zoom)}"
             self._draw_curved_text(
                 self.menu_surface, zoom_text, zoom_angle,
-                info_radius, dim_color, self.menu_font_info
-            )
+                info_radius, dim_color, self.menu_font_info,
+                max_span_deg=self.ARC_SPAN * (seg_zoom[1] - seg_zoom[0]))
             
             # Segment 2: Latitude (letter-by-letter)
             lat_start = self.ARC_START + self.ARC_SPAN * seg_lat[0]
@@ -581,8 +574,8 @@ class MapOverlays:
                 dir_angle = self.ARC_START + self.ARC_SPAN * (seg_dir[0] + seg_dir[1]) / 2
                 self._draw_curved_text(
                     self.menu_surface, cardinal, dir_angle,
-                    info_radius, dim_color, self.menu_font_info
-                )
+                    info_radius, dim_color, self.menu_font_info,
+                    max_span_deg=self.ARC_SPAN * (seg_dir[1] - seg_dir[0]))
         
         # Draw maintenance pen (after initial draw complete)
         if not self.map.menu_plotter_active:
