@@ -177,6 +177,11 @@ RECONNECT_INTERVAL = 900  # 15 minutes
 # This guard prevents that for the first N seconds after connect.
 INITIAL_SYNC_GUARD = 15
 
+# Radio connection: give up on one attempt after CONNECT_TIMEOUT s (the
+# library default is 300 s), then try again every CONNECT_RETRY_S s.
+CONNECT_TIMEOUT = 90
+CONNECT_RETRY_S = 30
+
 
 def _position_of(d):
     """(lat, lon, alt) from a Meshtastic position dict; (None, None, None)
@@ -373,12 +378,41 @@ class MeshtasticInterface:
         # Lock for thread-safe node/message access
         self._lock = threading.Lock()
 
+        # Connection retries (radio not answering -> try again)
+        self._connect_callbacks = []
+        self._stopped = False
+        self._retry_timer = None
+
     # =========================================================================
     # CONNECTION
     # =========================================================================
+    def _open_interface(self):
+        """Open the radio and wait for its node list, max CONNECT_TIMEOUT s.
+        If that fails the port is closed again, so the next try isn't
+        refused with 'Could not exclusively lock port' (Jase saw NO DEVICE
+        after a garbled start-up left the port held, 2026-12-08)."""
+        iface = meshtastic.serial_interface.SerialInterface(
+            devPath=self.port, connectNow=False, timeout=CONNECT_TIMEOUT)
+        try:
+            iface.connect()
+        except Exception:
+            try:
+                iface.close()
+            except Exception:
+                pass
+            raise
+        return iface
+
     def connect(self, callback=None):
-        """Connect to Meshtastic device (runs in thread)"""
+        """Connect to Meshtastic device (runs in thread). If the radio
+        doesn't answer, Atlas shows NO DEVICE and keeps trying every
+        CONNECT_RETRY_S seconds in the background."""
+        if callback:
+            self._connect_callbacks.append(callback)
+        if self.is_connecting:          # one attempt at a time
+            return
         self.is_connecting = True
+        self._stopped = False
 
         def _connect():
             try:
@@ -388,9 +422,11 @@ class MeshtasticInterface:
                     return
 
                 log.info(f"Connecting to Meshtastic on {self.port}...")
-                self.interface = meshtastic.serial_interface.SerialInterface(
-                    devPath=self.port
-                )
+                self.interface = self._open_interface()
+                if self.stub_mode:        # was showing demo data: drop it
+                    with self._lock:
+                        self.nodes.clear()
+                    self.atlas_nodes.discard("!22222222")
 
                 # Get our node info
                 my_info = self.interface.myInfo
@@ -429,16 +465,39 @@ class MeshtasticInterface:
 
             except Exception as e:
                 log.error(f"Meshtastic connection failed: {e}")
-                log.info("Falling back to stub mode")
                 self.last_error = str(e)
-                self._start_stub_mode()
+                self.interface = None
+                if not self.stub_mode:
+                    log.info("Falling back to stub mode")
+                    self._start_stub_mode()
+                self._schedule_retry()
             finally:
                 self.is_connecting = False
-                if callback:
-                    callback(self.connected)
+                callbacks, self._connect_callbacks = self._connect_callbacks, []
+                for cb in callbacks:
+                    try:
+                        cb(self.connected and not self.stub_mode)
+                    except Exception:
+                        pass
 
         thread = threading.Thread(target=_connect, daemon=True)
         thread.start()
+
+    def _schedule_retry(self):
+        if self._stopped or not HAS_MESHTASTIC:
+            return
+        t = threading.Timer(CONNECT_RETRY_S, self._retry_connect)
+        t.daemon = True
+        self._retry_timer = t
+        t.start()
+
+    def _retry_connect(self):
+        if self._stopped or (self.connected and not self.stub_mode):
+            return
+        if self.port != config.lora_port():      # radio moved to USB / back
+            self.port = config.lora_port()
+        log.info("Retrying radio connection...")
+        self.connect()
 
     def _start_stub_mode(self):
         """Initialize stub mode for UI development"""
@@ -985,6 +1044,10 @@ class MeshtasticInterface:
     # =========================================================================
     def disconnect(self):
         """Disconnect from device"""
+        self._stopped = True
+        t = getattr(self, '_retry_timer', None)
+        if t is not None:
+            t.cancel()
         if self.interface:
             try:
                 pub.unsubscribe(self._on_receive, "meshtastic.receive")
@@ -1252,9 +1315,7 @@ class MeshtasticInterface:
             time.sleep(0.5)
 
             # Open fresh connection (blocks until nodeDB received)
-            new_interface = meshtastic.serial_interface.SerialInterface(
-                devPath=self.port
-            )
+            new_interface = self._open_interface()
             self.interface = new_interface
 
             # Verify our node identity (should be same device)
