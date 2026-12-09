@@ -37,7 +37,15 @@ _claim = None                 # (time, n_items, get_index)
 _sent = None                  # (time, index the posted keys lead to)
 _raw = 0
 _anchor = True                # line the knob up with the list before moving it
-LOG_STEPS = True              # measuring Jase's knob (2026-12-08); turn off when settled
+LOG_STEPS = True
+# How a list that opens meets the knob:
+#   'knob'   - the knob decides: the list starts on the item the knob points
+#              at; one fixed 90 degree window set by the logo-screen hold
+#              (Jase 2026-12-08, chosen)
+#   'anchor' - the window is moved to wherever the knob is, around the item
+#              already selected (tried 2026-12-08: offsets piled up)
+# A spring-return knob (Jase may prototype one) would be a third mode.
+SYNC = 'knob'              # measuring Jase's knob (2026-12-08); turn off when settled
 
 
 def recentre():
@@ -57,14 +65,48 @@ def claim(n_items, get_index, owner='', reverse=False, wrap=False):
     this list the other way; wrap = a circular list (the T9 ring, Jase
     2026-12-08): 90 degrees go once round it and it keeps going round, no
     fence, because its first and last keys sit next to each other."""
-    global _claim, _anchor
+    global _claim, _anchor, _sent
     if not n_items or n_items < 2:
         return
     now = time.time()
     old = _claim
-    if old is None or old[3] != owner or now - old[0] > 1.0:
-        _anchor = True
+    new = old is None or old[3] != owner or now - old[0] > 1.0
     _claim = (now, int(n_items), get_index, owner, reverse, wrap)
+    if not new:
+        return
+    if SYNC != 'knob':
+        _anchor = True
+        return
+    # KNOB DECIDES (Jase 2026-12-08): a list that opens starts on the item
+    # the knob points at, so the screen never disagrees with the knob and
+    # offsets can't pile up from screen to screen.
+    with _lock:
+        n = int(n_items)
+        try:
+            current = int(get_index()) % n
+        except Exception:
+            return
+        target, diff = _target(n, current, wrap)
+        if diff:
+            _sent = (now, target)
+    if diff:
+        _post(pygame.K_DOWN if diff > 0 else pygame.K_UP, abs(diff))
+
+
+def _target(n, current, wrap):
+    """(item the knob points at, presses from current) - call with _lock."""
+    global _pos
+    if wrap:                                   # circular list
+        _pos %= SPAN
+        target = int(_pos * n / SPAN) % n
+        diff = (target - current) % n
+        if diff > n // 2:
+            diff -= n                          # the short way round
+    else:                                      # fenced list
+        inside = max(0.0, min(float(SPAN), _pos))
+        target = min(n - 1, int(inside * n / SPAN))
+        diff = target - current
+    return target, diff
 
 
 def position():
@@ -101,7 +143,7 @@ def quarter(down):
         fresh = c is not None and now - c[0] <= CLAIM_FRESH_S
         if fresh and c[4]:
             down = -down                     # this list turns the other way
-        if fresh and _anchor:
+        if fresh and _anchor and SYNC != 'knob':
             # First turn in a newly opened list (Jase: "when I move it the
             # first time it jumps to the centre item"): put the knob's
             # window where the selected item already is, then move.
@@ -129,16 +171,7 @@ def quarter(down):
                 current = int(get_index()) % n
             except Exception:
                 return False
-        if c[5]:                                  # circular list: wrap
-            _pos %= SPAN
-            target = int(_pos * n / SPAN) % n
-            diff = (target - current) % n
-            if diff > n // 2:
-                diff -= n                         # the short way round
-        else:
-            inside = max(0.0, min(float(SPAN), _pos))
-            target = min(n - 1, int(inside * n / SPAN))
-            diff = target - current
+        target, diff = _target(n, current, c[5])
         if diff:
             _sent = (now, target)
     if diff:
