@@ -50,11 +50,13 @@ def recentre():
     print("[knob] 90 deg knob centred", flush=True)
 
 
-def claim(n_items, get_index, owner='', reverse=False):
+def claim(n_items, get_index, owner='', reverse=False, wrap=False):
     """Called by a screen every frame: this list follows the knob's angle.
     owner names the list (a new list, or one not claimed for a moment, is
     lined up with the knob instead of jumping); reverse = the knob turns
-    this list the other way (the T9 ring turns with the knob)."""
+    this list the other way; wrap = a circular list (the T9 ring, Jase
+    2026-12-08): 90 degrees go once round it and it keeps going round, no
+    fence, because its first and last keys sit next to each other."""
     global _claim, _anchor
     if not n_items or n_items < 2:
         return
@@ -62,7 +64,7 @@ def claim(n_items, get_index, owner='', reverse=False):
     old = _claim
     if old is None or old[3] != owner or now - old[0] > 1.0:
         _anchor = True
-    _claim = (now, int(n_items), get_index, owner, reverse)
+    _claim = (now, int(n_items), get_index, owner, reverse, wrap)
 
 
 def position():
@@ -127,9 +129,16 @@ def quarter(down):
                 current = int(get_index()) % n
             except Exception:
                 return False
-        inside = max(0.0, min(float(SPAN), _pos))
-        target = min(n - 1, int(inside * n / SPAN))
-        diff = target - current
+        if c[5]:                                  # circular list: wrap
+            _pos %= SPAN
+            target = int(_pos * n / SPAN) % n
+            diff = (target - current) % n
+            if diff > n // 2:
+                diff -= n                         # the short way round
+        else:
+            inside = max(0.0, min(float(SPAN), _pos))
+            target = min(n - 1, int(inside * n / SPAN))
+            diff = target - current
         if diff:
             _sent = (now, target)
     if diff:

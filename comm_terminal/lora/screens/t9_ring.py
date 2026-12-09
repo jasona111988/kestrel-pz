@@ -623,7 +623,7 @@ class T9Ring(T9Keyboard):
         if not getattr(self, '_phr_open', False) and not getattr(self, 'predict_mode', False):
             try:
                 from atlas_mini.common import knob_abs
-                knob_abs.claim(self.num_sectors, lambda: self.current_sector, 't9')
+                knob_abs.claim(self.num_sectors, lambda: self.current_sector, 't9', wrap=True)
                 # (reverse=True was tried 2026-12-08: Jase said wrong way)
             except Exception:
                 pass
