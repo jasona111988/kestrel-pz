@@ -4,7 +4,9 @@ window with hard limits: 45 degrees each side of its centre. Holding the
 knob button on the logo screen sets the centre (Atlas also assumes centre
 at start-up). Inside the window, the main menu and the T9 ring are covered
 once from end to end (left limit = first item, right limit = last); turning
-past a limit does nothing. Lists that are not claimed still move one item
+past a limit does nothing, like an invisible fence: the knob's true
+position keeps counting, so coming back the cursor only moves again once
+the knob is back inside the window. Lists that are not claimed still move one item
 per click and wrap round as before.
 
 Jase's KY-040: QS_PER_TURN quarter steps per full turn (60 assumed; being
@@ -55,7 +57,7 @@ def claim(n_items, get_index):
 
 def position():
     """0..1 along the 90 degrees (for drawing)."""
-    return _pos / SPAN
+    return max(0.0, min(1.0, _pos / SPAN))
 
 
 def _post(key, count):
@@ -83,7 +85,11 @@ def quarter(down):
     now = time.time()
     with _lock:
         _raw += down      # unlimited count, logged for measuring the knob
-        _pos = max(0.0, min(float(SPAN), _pos + down))
+        # Invisible fence (Jase): the true position keeps counting outside
+        # the window; the cursor stays on the end item while outside and
+        # only moves again once the knob is back inside, so the screen
+        # never gets out of step with the knob.
+        _pos = _pos + down
         c = _claim
         if LOG_STEPS:
             print(f"[knob] q {down:+d} raw {_raw} pos {_pos:g}", flush=True)
@@ -97,7 +103,8 @@ def quarter(down):
                 current = int(get_index()) % n
             except Exception:
                 return False
-        target = min(n - 1, int(_pos * n / SPAN))
+        inside = max(0.0, min(float(SPAN), _pos))
+        target = min(n - 1, int(inside * n / SPAN))
         diff = target - current
         if diff:
             _sent = (now, target)
