@@ -272,7 +272,8 @@ class MainMenuScreen(BaseScreen):
         # 90-degree knob: the knob's angle picks the item (common/knob_abs.py)
         try:
             from ..common import knob_abs
-            knob_abs.claim(len(self.menu_items), lambda: self.selected_index, 'main')
+            knob_abs.claim(len(self.menu_items), lambda: self.selected_index, 'main',
+                           set_index=lambda i: setattr(self, 'selected_index', i))
         except Exception:
             pass
         self.screen.fill(config.COLOR_BG)

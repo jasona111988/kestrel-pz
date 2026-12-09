@@ -4917,7 +4917,8 @@ class SSTVApp:
                         and not self.submenu.active):
                     try:   # 90-degree knob over the curved menu (common/knob_abs.py)
                         from atlas_mini.common import knob_abs
-                        knob_abs.claim(self._num_focus_items(), lambda: self.focus_index, 'sstv')
+                        knob_abs.claim(self._num_focus_items(), lambda: self.focus_index, 'sstv',
+                                       set_index=lambda i: setattr(self, 'focus_index', i))
                     except Exception:
                         pass
                 self.curved_menu.draw(self.screen,

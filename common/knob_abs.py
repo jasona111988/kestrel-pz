@@ -17,6 +17,7 @@ claim is fresh, each quarter step moves the selection to the item for the
 knob's position by posting the Up / Down presses needed, so every screen
 keeps its own key handling.
 """
+import math
 import threading
 import time
 
@@ -58,13 +59,15 @@ def recentre():
     print("[knob] 90 deg knob centred", flush=True)
 
 
-def claim(n_items, get_index, owner='', reverse=False, wrap=False):
+def claim(n_items, get_index, owner='', reverse=False, wrap=False, set_index=None):
     """Called by a screen every frame: this list follows the knob's angle.
-    owner names the list (a new list, or one not claimed for a moment, is
-    lined up with the knob instead of jumping); reverse = the knob turns
-    this list the other way; wrap = a circular list (the T9 ring, Jase
-    2026-12-08): 90 degrees go once round it and it keeps going round, no
-    fence, because its first and last keys sit next to each other."""
+    owner names the list (a newly opened list starts on the item the knob
+    points at); reverse = the knob turns this list the other way; wrap =
+    the T9 ring (Jase 2026-12-08): the same fenced 90 degrees, but the
+    knob's centre is key 0 ('1') and the keys either side of it run round
+    the ring, so the limits meet opposite '1'. set_index(i) = put the
+    selection straight there when the list opens (no visible jump), else
+    Up / Down presses are posted.""" 
     global _claim, _anchor, _sent
     if not n_items or n_items < 2:
         return
@@ -87,23 +90,27 @@ def claim(n_items, get_index, owner='', reverse=False, wrap=False):
         except Exception:
             return
         target, diff = _target(n, current, wrap)
-        if diff:
+        if diff and set_index is None:
             _sent = (now, target)
+    if diff and set_index is not None:
+        try:
+            set_index(target)          # open already on the knob's item
+            return
+        except Exception as e:
+            print(f"[knob] set_index: {e}", flush=True)
     if diff:
         _post(pygame.K_DOWN if diff > 0 else pygame.K_UP, abs(diff))
 
 
 def _target(n, current, wrap):
     """(item the knob points at, presses from current) - call with _lock."""
-    if wrap:                                   # circular list
-        # (wrapped copy only: the true count must never change, or every
-        # other screen is knocked off centre - Jase 2026-12-08)
-        target = int((_pos % SPAN) * n / SPAN) % n
+    inside = max(0.0, min(float(SPAN), _pos))   # the fence (true count untouched)
+    if wrap:                                   # T9 ring: centre = key 0
+        target = int(math.floor((inside / SPAN - 0.5) * n + 0.5)) % n
         diff = (target - current) % n
         if diff > n // 2:
             diff -= n                          # the short way round
     else:                                      # fenced list
-        inside = max(0.0, min(float(SPAN), _pos))
         target = min(n - 1, int(inside * n / SPAN))
         diff = target - current
     return target, diff
