@@ -95,10 +95,10 @@ def claim(n_items, get_index, owner='', reverse=False, wrap=False):
 
 def _target(n, current, wrap):
     """(item the knob points at, presses from current) - call with _lock."""
-    global _pos
     if wrap:                                   # circular list
-        _pos %= SPAN
-        target = int(_pos * n / SPAN) % n
+        # (wrapped copy only: the true count must never change, or every
+        # other screen is knocked off centre - Jase 2026-12-08)
+        target = int((_pos % SPAN) * n / SPAN) % n
         diff = (target - current) % n
         if diff > n // 2:
             diff -= n                          # the short way round
