@@ -371,10 +371,15 @@ def main():
         updater.mark_started()   # display is up: the start-up watchdog stands down
     boot_pad = lock_screen.LockPad() if lock_screen.enabled() else None
     malfunction.set_context('lock' if boot_pad else 'paused')
-    intro_ok = run_intro(screen, clock, input_handler,
-                         dict(master_settings, intro_on_boot=True) if boot_pad else master_settings,
-                         boot_static=boot_static, on_logo_start=_logo_start,
-                         lock_pad=boot_pad)
+    from .common import knob_abs     # hold the knob on the logo = centre it
+    knob_abs.on_logo = True
+    try:
+        intro_ok = run_intro(screen, clock, input_handler,
+                             dict(master_settings, intro_on_boot=True) if boot_pad else master_settings,
+                             boot_static=boot_static, on_logo_start=_logo_start,
+                             lock_pad=boot_pad)
+    finally:
+        knob_abs.on_logo = False
     if boot_pad:
         lock_screen.unlocked()
     malfunction.set_context('normal')
@@ -416,10 +421,13 @@ def main():
         pad = lock_screen.LockPad() if lock_screen.enabled() else None
         intro_settings = dict(state_mgr.master_settings, intro_on_boot=True)
         malfunction.set_context('lock' if pad else 'paused')
+        from .common import knob_abs     # hold the knob on the logo = centre it
+        knob_abs.on_logo = True
         try:
             if not run_intro(screen, clock, input_handler, intro_settings, lock_pad=pad):
                 return False
         finally:
+            knob_abs.on_logo = False
             malfunction.set_context('normal')
         if pad:
             lock_screen.unlocked()

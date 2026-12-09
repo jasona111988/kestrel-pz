@@ -269,6 +269,12 @@ class MainMenuScreen(BaseScreen):
         pygame.draw.circle(self.screen, color, (x, y - 1), 3)
 
     def render(self):
+        # 90-degree knob: the knob's angle picks the item (common/knob_abs.py)
+        try:
+            from ..common import knob_abs
+            knob_abs.claim(len(self.menu_items), lambda: self.selected_index)
+        except Exception:
+            pass
         self.screen.fill(config.COLOR_BG)
 
         elapsed = time.time() - self.reveal_start

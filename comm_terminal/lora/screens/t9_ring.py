@@ -617,6 +617,15 @@ class T9Ring(T9Keyboard):
             self._draw_phrases(screen)
 
     def draw(self):
+        # 90-degree knob (Jase 2026-12-08): the knob's angle picks the key,
+        # one end = '1', the other = DEL. Lists inside the ring (phrases,
+        # word choices) keep one click = one step.
+        if not getattr(self, '_phr_open', False) and not getattr(self, 'predict_mode', False):
+            try:
+                from atlas_mini.common import knob_abs
+                knob_abs.claim(self.num_sectors, lambda: self.current_sector)
+            except Exception:
+                pass
         if self.fast():
             self._draw_fast()
         else:

@@ -182,6 +182,19 @@ class InputHandler:
             new = self._read_ab()
             step = _QDEC.get((self._qstate << 2) | new, 0)   # 0 = no change / missed edge
             self._qstate = new
+        # 90-degree knob (common/knob_abs.py): a screen that follows the
+        # knob's angle (main menu, T9 ring) takes every quarter step itself
+        taken = False
+        if step and self.mode != 'swipe':
+            try:
+                from . import knob_abs
+                taken = knob_abs.quarter(-step if CW_KEY == pygame.K_UP else step)
+            except Exception as e:
+                print(f"[knob] 90 deg: {e}", flush=True)
+        with self._lock:
+            if taken:
+                self._qacc = 0
+                return
             self._qacc += step
             # a click is counted when the encoder settles in a rest state:
             # both lines high (and also both low for 2-per-cycle encoders)
@@ -305,6 +318,12 @@ class InputHandler:
         if press_id == self._sw_id and self._sw_down and not self._sw_fired:
             if GPIO.input(self.sw_pin) == 0:
                 self._sw_fired = True
+                try:   # hold on the logo screen = the knob is at dead centre (Jase 2026-12-08)
+                    from . import knob_abs
+                    if knob_abs.on_logo:
+                        knob_abs.recentre()
+                except Exception as e:
+                    print(f"[knob] centre: {e}", flush=True)
                 _post_key(pygame.K_ESCAPE)
 
     def _lock_check(self, press_id):
