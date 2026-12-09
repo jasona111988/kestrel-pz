@@ -1319,6 +1319,13 @@ class TeletypeApp:
             else:
                 self._draw_main()
                 self._update_menu()
+                if (self.view == View.MAIN and not self.sub.active and not self.confirm
+                        and self.picker is None and not self.ring_open):
+                    try:   # 90-degree knob over the curved menu (common/knob_abs.py)
+                        from atlas_mini.common import knob_abs
+                        knob_abs.claim(len(BUTTONS), lambda: self.focus, 'tty')
+                    except Exception:
+                        pass
                 self.menu.draw(self.screen, self._button_states(), self._button_disabled())
                 self.sub.draw(self.screen)
                 if self.confirm:

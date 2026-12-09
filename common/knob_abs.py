@@ -36,23 +36,33 @@ _pos = SPAN / 2.0             # quarter steps from the "first item" end
 _claim = None                 # (time, n_items, get_index)
 _sent = None                  # (time, index the posted keys lead to)
 _raw = 0
+_anchor = True                # line the knob up with the list before moving it
 LOG_STEPS = True              # measuring Jase's knob (2026-12-08); turn off when settled
 
 
 def recentre():
     """Knob is at its middle now (hold on the logo screen)."""
-    global _pos, _sent
+    global _pos, _sent, _anchor
     with _lock:
         _pos = SPAN / 2.0
         _sent = None
+        _anchor = False
     print("[knob] 90 deg knob centred", flush=True)
 
 
-def claim(n_items, get_index):
-    """Called by a screen every frame: this list follows the knob's angle."""
-    global _claim
-    if n_items and n_items > 1:
-        _claim = (time.time(), int(n_items), get_index)
+def claim(n_items, get_index, owner='', reverse=False):
+    """Called by a screen every frame: this list follows the knob's angle.
+    owner names the list (a new list, or one not claimed for a moment, is
+    lined up with the knob instead of jumping); reverse = the knob turns
+    this list the other way (the T9 ring turns with the knob)."""
+    global _claim, _anchor
+    if not n_items or n_items < 2:
+        return
+    now = time.time()
+    old = _claim
+    if old is None or old[3] != owner or now - old[0] > 1.0:
+        _anchor = True
+    _claim = (now, int(n_items), get_index, owner, reverse)
 
 
 def position():
@@ -81,21 +91,35 @@ def quarter(down):
     Past either limit nothing happens. Inside the window the claimed list
     is covered once, in equal slices: the left limit = the first item, the
     right limit = the last."""
-    global _pos, _sent, _raw
+    global _pos, _sent, _raw, _anchor
     now = time.time()
     with _lock:
         _raw += down      # unlimited count, logged for measuring the knob
+        c = _claim
+        fresh = c is not None and now - c[0] <= CLAIM_FRESH_S
+        if fresh and c[4]:
+            down = -down                     # this list turns the other way
+        if fresh and _anchor:
+            # First turn in a newly opened list (Jase: "when I move it the
+            # first time it jumps to the centre item"): put the knob's
+            # window where the selected item already is, then move.
+            _anchor = False
+            try:
+                cur = int(c[2]()) % c[1]
+                _pos = (cur + 0.5) * SPAN / c[1]
+                _sent = None
+            except Exception:
+                pass
         # Invisible fence (Jase): the true position keeps counting outside
         # the window; the cursor stays on the end item while outside and
         # only moves again once the knob is back inside, so the screen
         # never gets out of step with the knob.
         _pos = _pos + down
-        c = _claim
         if LOG_STEPS:
             print(f"[knob] q {down:+d} raw {_raw} pos {_pos:g}", flush=True)
-        if c is None or now - c[0] > CLAIM_FRESH_S:
+        if not fresh:
             return False
-        _, n, get_index = c
+        n, get_index = c[1], c[2]
         if _sent is not None and now - _sent[0] < PREDICT_S:
             current = _sent[1]
         else:

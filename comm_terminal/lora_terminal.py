@@ -953,6 +953,13 @@ class LoRaTerminal:
             False,
             False, False,
         ]
+        if (self.screen_mode == MODE_MAIN and not self.area_scroll_mode
+                and not getattr(self.conv_menu, 'focused', False)):
+            try:   # 90-degree knob over the curved menu (common/knob_abs.py)
+                from atlas_mini.common import knob_abs
+                knob_abs.claim(self._num_selections(), lambda: self.current_selection, 'comm')
+            except Exception:
+                pass
         self.menu.draw(self.screen, button_states, button_disabled)
 
         # Right-side conv menu

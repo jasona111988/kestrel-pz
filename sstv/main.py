@@ -4912,6 +4912,14 @@ class SSTVApp:
                     AppState.GALLERY, AppState.FOLDER_BROWSER, AppState.FOLDER_PICKER,
                     AppState.FOLDER_HDE, AppState.CLIP_BROWSER, AppState.CLIP_REC):
                 self._update_menu()
+                if (self.nav_mode == NavMode.MENU and not self._confirm_active
+                        and self.mode_pick is None and self.set_pick is None
+                        and not self.submenu.active):
+                    try:   # 90-degree knob over the curved menu (common/knob_abs.py)
+                        from atlas_mini.common import knob_abs
+                        knob_abs.claim(self._num_focus_items(), lambda: self.focus_index, 'sstv')
+                    except Exception:
+                        pass
                 self.curved_menu.draw(self.screen,
                                      self._get_button_states(),
                                      self._get_button_disabled())
