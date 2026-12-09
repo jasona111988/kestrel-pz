@@ -11,6 +11,8 @@ import time
 
 import pygame
 
+from . import knob_abs as _knob_abs     # 90-degree knob (Jase 2026-12-08)
+
 # Try to import GPIO for Raspberry Pi
 try:
     import RPi.GPIO as GPIO
@@ -181,14 +183,25 @@ class InputHandler:
         with self._lock:
             new = self._read_ab()
             step = _QDEC.get((self._qstate << 2) | new, 0)   # 0 = no change / missed edge
+            # Both lines changed since the last edge we saw = an edge was
+            # missed (the callback ran late). For the 90-degree knob that lost
+            # steps, so the 90 degrees stretched to ~120 (Jase 2026-12-08):
+            # count it as two steps the way the knob was already turning.
+            abs_step = step
+            if step:
+                self._last_dir = step
+            elif (self._qstate ^ new) == 0b11 and getattr(self, '_last_dir', 0):
+                abs_step = 2 * self._last_dir
+                self._missed = getattr(self, '_missed', 0) + 1
+                if self._missed % 20 == 1:
+                    print(f"[knob] missed edges recovered: {self._missed}", flush=True)
             self._qstate = new
         # 90-degree knob (common/knob_abs.py): a screen that follows the
         # knob's angle (main menu, T9 ring) takes every quarter step itself
         taken = False
-        if step and self.mode != 'swipe':
+        if abs_step and self.mode != 'swipe':
             try:
-                from . import knob_abs
-                taken = knob_abs.quarter(-step if CW_KEY == pygame.K_UP else step)
+                taken = _knob_abs.quarter(-abs_step if CW_KEY == pygame.K_UP else abs_step)
             except Exception as e:
                 print(f"[knob] 90 deg: {e}", flush=True)
         with self._lock:
