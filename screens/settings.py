@@ -1185,7 +1185,25 @@ class SettingsScreen(BaseScreen):
     def _footer(self, text):
         return   # (on-screen instructions removed, Jase 2026-11-29)
 
+    def _knob90(self):
+        """90-degree knob over the Settings lists (common/knob_abs.py,
+        Jase 2026-12-08): the list and each group follow the knob's angle
+        inside the fence; other Settings pages keep one click = one row."""
+        try:
+            from ..common import knob_abs
+        except Exception:
+            return
+        if self.view == VIEW_LIST:
+            n = len(self._defs())
+            knob_abs.claim(n, lambda: self.selected_index % n, 'settings',
+                           set_index=lambda i: self.handle_rotary(i - self.selected_index % n))
+        elif self.view == VIEW_PROC:
+            n = len(self._group_defs())
+            knob_abs.claim(n, lambda: self.proc_sel, f'settings:{self.group}',
+                           set_index=lambda i: self.handle_rotary(i - self.proc_sel))
+
     def render(self):
+        self._knob90()
         self.screen.fill(config.COLOR_BG)
         self.fill_color = config.COLOR_TEXT
         self.outline_color = _tc((150, 90, 0))
