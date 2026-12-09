@@ -1,21 +1,19 @@
 """
-90-degree knob (Jase, 2026-12-08). Every 90 degrees of knob turn takes a
-list all the way round once ("I want the 90 degrees of movement to account
-for a full 360 turn of the encoder"), and lists wrap: keep turning = keep
-cycling, no end stops. Jase's KY-040 gives 60 quarter steps a turn, so 90
-degrees = 15 quarter steps per loop: main menu (5) = 3 steps an item, T9
-ring (15 keys) = 1 step a key.
+90-degree knob (Jase, 2026-12-08). The knob works inside a 90 degree
+window with hard limits: 45 degrees each side of its centre. Holding the
+knob button on the logo screen sets the centre (Atlas also assumes centre
+at start-up). Inside the window, the main menu and the T9 ring are covered
+once from end to end (left limit = first item, right limit = last); turning
+past a limit does nothing. Lists that are not claimed still move one item
+per click and wrap round as before.
 
-When the knob starts turning, its position is lined up with the item
-already selected, so nothing jumps. (First version had end stops and a
-"hold the knob on the logo = dead centre"; the hold still works but only
-matters for the logged position now.)
+Jase's KY-040: QS_PER_TURN quarter steps per full turn (60 assumed; being
+measured from the logged steps).
 
 Screens that want this call claim(n_items, get_index) every frame. While a
 claim is fresh, each quarter step moves the selection to the item for the
-knob's position by posting the Up / Down presses needed (the short way
-round), so every screen keeps its own key handling. Screens that don't
-claim keep the normal one-click-one-step knob.
+knob's position by posting the Up / Down presses needed, so every screen
+keeps its own key handling.
 """
 import threading
 import time
@@ -75,17 +73,21 @@ def quarter(down):
     """One quarter step (+1 = the way that moves down a list). Returns True
     when a claiming screen took it (no ordinary click keys then).
 
-    Jase 2026-12-08 (2nd version): no end stops. Every SWEEP_DEG of turn is
-    one full loop of the list, and it wraps round: keep turning = keep
-    cycling. When a list is first claimed, the knob's position is lined up
-    with the item already selected, so nothing jumps."""
-    global _pos, _sent, _raw, _owner
+    v3 (Jase 2026-12-08: "I want hard limits at the 90 on either end"): the
+    knob lives in a 90 degree window, 45 each side of the centre set by
+    holding the knob on the logo screen (or where it was at start-up).
+    Past either limit nothing happens. Inside the window the claimed list
+    is covered once, in equal slices: the left limit = the first item, the
+    right limit = the last."""
+    global _pos, _sent, _raw
     now = time.time()
     with _lock:
-        _raw += down      # count, logged for measuring the knob
+        _raw += down      # unlimited count, logged for measuring the knob
+        _pos = max(0.0, min(float(SPAN), _pos + down))
         c = _claim
+        if LOG_STEPS:
+            print(f"[knob] q {down:+d} raw {_raw} pos {_pos:g}", flush=True)
         if c is None or now - c[0] > CLAIM_FRESH_S:
-            _owner = None
             return False
         _, n, get_index = c
         if _sent is not None and now - _sent[0] < PREDICT_S:
@@ -95,28 +97,10 @@ def quarter(down):
                 current = int(get_index()) % n
             except Exception:
                 return False
-        if _owner != (n, get_index.__code__) or _owner_t < now - CLAIM_FRESH_S:
-            _owner = (n, get_index.__code__)
-            _pos = (current + 0.5) * SPAN / n          # line up, no jump
-        _set_owner_t(now)
-        _pos = (_pos + down) % SPAN
-        target = int(_pos * n / SPAN) % n
-        diff = (target - current) % n
-        if diff > n // 2:
-            diff -= n                                   # the short way round
+        target = min(n - 1, int(_pos * n / SPAN))
+        diff = target - current
         if diff:
             _sent = (now, target)
-        if LOG_STEPS:
-            print(f"[knob] q {down:+d} raw {_raw} pos {_pos:g} item {target}/{n}", flush=True)
     if diff:
         _post(pygame.K_DOWN if diff > 0 else pygame.K_UP, abs(diff))
     return True
-
-
-_owner = None
-_owner_t = 0.0
-
-
-def _set_owner_t(t):
-    global _owner_t
-    _owner_t = t
