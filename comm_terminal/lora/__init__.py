@@ -718,6 +718,18 @@ class MeshtasticInterface:
                 log.info("Board LED heartbeat disabled")
         except Exception as e:
             log.error(f"Error setting LED config: {e}")
+        # Radio Bluetooth always off: Atlas talks to the radio over the
+        # serial wires, and a phone on its Bluetooth fights Atlas for it
+        # (Jase 2026-12-09). Every unit gets this when Atlas connects.
+        # To use the phone app again, turn it back on over USB.
+        try:
+            node = self.interface.getNode('^local')
+            if node.localConfig.bluetooth.enabled:
+                node.localConfig.bluetooth.enabled = False
+                node.writeConfig('bluetooth')
+                log.info("Radio Bluetooth turned off")
+        except Exception as e:
+            log.error(f"Error turning radio Bluetooth off: {e}")
 
     def _sync_nodes_from_device(self):
         """Pull current node database from device.
