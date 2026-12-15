@@ -23,6 +23,11 @@ import time
 
 import pygame
 
+# Jase 2026-12-15: 90-degree mode switched OFF, back to normal 360 degree
+# turning (one click = one item, every menu wraps round). The code is kept;
+# set True to bring the 90-degree window back.
+ENABLED = False
+
 SWEEP_DEG = 90
 QS_PER_TURN = 60              # Jase's KY-040 (15 pulses a turn), measured 2026-12-08
 SPAN = max(2, int(round(QS_PER_TURN * SWEEP_DEG / 360.0)))   # quarter steps end to end
@@ -38,7 +43,7 @@ _claim = None                 # (time, n_items, get_index)
 _sent = None                  # (time, index the posted keys lead to)
 _raw = 0
 _anchor = True                # line the knob up with the list before moving it
-LOG_STEPS = True
+LOG_STEPS = False
 # How a list that opens meets the knob:
 #   'knob'   - the knob decides: the list starts on the item the knob points
 #              at; one fixed 90 degree window set by the logo-screen hold
@@ -69,6 +74,8 @@ def claim(n_items, get_index, owner='', reverse=False, wrap=False, set_index=Non
     selection straight there when the list opens (no visible jump), else
     Up / Down presses are posted.""" 
     global _claim, _anchor, _sent
+    if not ENABLED:
+        return
     if not n_items or n_items < 2:
         return
     now = time.time()
@@ -143,6 +150,8 @@ def quarter(down):
     is covered once, in equal slices: the left limit = the first item, the
     right limit = the last."""
     global _pos, _sent, _raw, _anchor
+    if not ENABLED:
+        return False
     now = time.time()
     with _lock:
         _raw += down      # unlimited count, logged for measuring the knob
