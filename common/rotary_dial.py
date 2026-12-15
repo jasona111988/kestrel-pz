@@ -62,6 +62,11 @@ def _post(ev_type, **attrs):
 def post_digit(d):
     """Post a dialled digit as a key press (also used by the simulator)."""
     key = pygame.K_0 + d
+    try:
+        from . import haptic          # Settings > HAPTIC buzz per digit
+        haptic.tick()
+    except Exception:
+        pass
     _post(pygame.KEYDOWN, key=key, mod=0, unicode=str(d), scancode=0, dial=True)
     _post(pygame.KEYUP, key=key, mod=0, unicode=str(d), scancode=0, dial=True)
 

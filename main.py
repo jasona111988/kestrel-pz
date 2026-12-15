@@ -340,6 +340,14 @@ def main():
     # Rotary phone dial (GPIO 23 pulses, 24 off-normal): digits as key presses
     from .common import rotary_dial
     rotary_dial.start()
+    # Settings > HAPTIC: coin motor on GPIO12 buzzes per knob click / dialled
+    # digit (Jase, 2026-12-15). After the input handler, whose setup failure
+    # path runs GPIO.cleanup(). No motor fitted = no effect, no error.
+    try:
+        from .common import haptic
+        haptic.install(master_settings)
+    except Exception as e:
+        print(f"Haptic unavailable: {e}")
 
     # Run dot-matrix intro animation (from the boot static at power-on)
     def _logo_start():

@@ -66,6 +66,13 @@ _QDEC = {0b0001: 1, 0b0111: 1, 0b1110: 1, 0b1000: 1,
 
 def _post_key(key):
     """Post a key press as if typed (thread safe in pygame 2)."""
+    if key in (CW_KEY, CCW_KEY):
+        # knob click = cursor to the next item: Settings > HAPTIC buzz
+        try:
+            from . import haptic
+            haptic.tick()
+        except Exception:
+            pass
     try:
         pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0,
                                              unicode='', scancode=0))

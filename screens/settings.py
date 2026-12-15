@@ -53,6 +53,8 @@ class SettingsScreen(BaseScreen):
     # list (same rolling list). Every setting kept, just one click deeper.
     SETTING_DEFS = [
         ('volume', 'VOLUME', 'range', (0, 100, 10)),
+        # coin motor buzz per cursor move (common/haptic.py), Jase 2026-12-15
+        ('_g_haptic', 'HAPTIC', 'group', None),
         ('_g_display', 'DISPLAY', 'group', None),
         ('_g_spfx', 'SPFX', 'group', None),
         ('_g_bt', 'BLUETOOTH', 'group', None),
@@ -67,6 +69,11 @@ class SettingsScreen(BaseScreen):
 
     # Setting definitions: (key, display_name, type, options_or_range)
     GROUPS = {
+        # STRENGTH shown only when HAPTIC is ON (Jase, 2026-12-15)
+        '_g_haptic': ('HAPTIC', [
+            ('haptic', 'HAPTIC', 'cycle', ['on', 'off']),
+            ('haptic_strength', 'STRENGTH', 'cycle', ['low', 'medium', 'high', 'max']),
+        ]),
         '_g_display': ('DISPLAY', [
             ('color_scheme', 'THEME', 'cycle', ['amber', 'green', 'bw']),
             # HDMI off after this long with no input, any key wakes (battery), Jase 2026-11-29
@@ -162,6 +169,8 @@ class SettingsScreen(BaseScreen):
             hide.update(('_bt', '_kb', '_cas', '_radio'))
         if str(self.settings.get('lock_screen', 'off')).lower() != 'on':
             hide.update(('_lock_code', 'lock_after'))
+        if str(self.settings.get('haptic', 'on')).lower() != 'on':
+            hide.add('haptic_strength')
         if str(self.settings.get('malfunction', 'off')).lower() != 'on':
             hide.update(('malfunction_freq', 'malfunction_severity', '_g_faults'))
         if self.group == '_g_update' and not updater.has_backup():
@@ -818,6 +827,15 @@ class SettingsScreen(BaseScreen):
             if key == 'color_scheme':
                 from ..common import theme
                 theme.set_theme(self.settings[key])   # preview right away
+            if key in ('haptic', 'haptic_strength'):
+                # feel the new strength straight away
+                try:
+                    from ..common import haptic
+                    haptic.apply_settings(self.settings)
+                    if self.settings.get('haptic', 'on') == 'on':
+                        haptic.test()
+                except Exception:
+                    pass
 
         elif stype == 'range':
             lo, hi, step = options
@@ -953,6 +971,11 @@ class SettingsScreen(BaseScreen):
         try:
             from ..common import malfunction
             malfunction.apply_settings(self.settings)
+        except Exception:
+            pass
+        try:
+            from ..common import haptic
+            haptic.apply_settings(self.settings)
         except Exception:
             pass
         if hasattr(self, 'crt') and hasattr(self.crt, 'update_settings'):

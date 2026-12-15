@@ -110,6 +110,8 @@ DEFAULT_MASTER_SETTINGS = {
     'lock_code': '0000',             # 4-digit code asked on the title screen
     'lock_after': '5 min',           # no input this long -> locked title screen
     'bluetooth': 'off',             # Settings > BLUETOOTH radio on/off (common/bt_audio.py); BT DEVICE pairs
+    'haptic': 'on',                  # Settings > HAPTIC: coin motor buzz per cursor move (common/haptic.py)
+    'haptic_strength': 'medium',     # Settings > HAPTIC > STRENGTH: low, medium, high, max
     'rx_adv_proc': 'on',             # Settings > ADV PICTURE PROC master switch. off = receiver exactly as before
                                      # 2026-11-29 (soft/raw/old timing); the rx_* values above are kept
 }
