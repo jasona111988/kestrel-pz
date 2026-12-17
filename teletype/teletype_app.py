@@ -40,6 +40,8 @@ import config as sstv_config
 from audio_io import AudioInput, AudioOutput
 from curved_menu import CurvedMenu
 from arc_submenu import ArcSubmenu
+import arc_submenu as _asub
+import curved_menu as _cm
 from components import CRTEffects, draw_round_mask
 from crt_transition import CRTTransition
 
@@ -79,6 +81,8 @@ FOCUS_MSG = len(BUTTONS)        # the waiting message under the log (ENTER = COM
 CLR_MENU = ["SESSION", "MESSAGE"]
 MORE_MENU = ["SAVED", "SAVE", "PROTOCOL"]
 SAVE_MENU = ["SESSION", "MESSAGE"]
+SUB_CENTER = 270            # rings centred over the band (Jase, 2026-12-17)
+SUB_DEG_PER_CHAR = 4.8      # wider cells: PROTOCOL etc. at full size (was 3.2)
 
 # MORE > SAVED has its own band (album management lives here, Jase 2026-12-17)
 SAVED_BUTTONS = ["ALL", "ALBUM", "CREATE", "RENAME", "DELETE"]
@@ -366,32 +370,54 @@ class TeletypeApp:
         elif b in (B_COMPOSE, FOCUS_MSG):
             self._open_ring()
         elif b == B_CLR:
-            self._open_sub('clr', CLR_MENU, self.menu.button_angles[B_CLR],
+            self._open_sub('clr', CLR_MENU, SUB_CENTER,
                            disabled=[not self._log_has_text(), not self.draft.strip()])
         elif b == B_MORE:
-            self._open_sub('more', MORE_MENU, self.menu.button_angles[B_MORE],
+            self._open_sub('more', MORE_MENU, SUB_CENTER,
                            disabled=[False, not self._log_has_text() and not self.draft.strip(), False])
         elif b == B_SSTV:
             self._add_to_sstv()
 
-    def _open_sub(self, root, items, angle, disabled=None, lit=None):
-        self.sub_root = root
-        self.sub.open(items, angle, disabled=disabled)
-        if lit:
-            self.sub.levels[-1].lit = list(lit)
+    # Teletype rings sit centred over the band, cells wide enough for full
+    # size words, and a next step REPLACES the ring in place instead of
+    # unfolding a second ring above it (Jase, 2026-12-17). Back / CANCEL
+    # brings the ring before it back.
 
-    def _push(self, items, disabled=None, lit=None):
-        self.sub.push(items, disabled=disabled)
+    def _open_sub(self, root, items, angle=None, disabled=None, lit=None, selected=None):
+        self.sub_root = root
+        self._sub_hist = []
+        self._show_ring(items, disabled, lit, selected)
+
+    def _show_ring(self, items, disabled=None, lit=None, selected=None):
+        self.sub.open(items, SUB_CENTER, disabled=disabled)
+        lvl = self.sub.levels[-1]
+        lvl.widths = [max(_asub.CELL_DEG, len(it) * SUB_DEG_PER_CHAR * _cm.MENU_SCALE) for it in lvl.items]
         if lit:
-            self.sub.levels[-1].lit = list(lit)
+            lvl.lit = list(lit)
+        if selected is not None and not lvl.disabled[selected]:
+            lvl.selected = selected
+
+    def _push(self, items, disabled=None, lit=None, selected=None):
+        lvl = self.sub.levels[-1]
+        self._sub_hist.append((list(lvl.items), list(lvl.disabled), list(lvl.lit), lvl.selected))
+        self._show_ring(items, disabled, lit, selected)
+
+    def _sub_back(self):
+        """Back / CANCEL: the ring before this one, or close."""
+        if getattr(self, '_sub_hist', None):
+            items, dis, lit, sel = self._sub_hist.pop()
+            self._show_ring(items, dis, lit, sel)
+        else:
+            self._close_sub()
 
     def _close_sub(self):
         self.sub.close()
         self.sub_root = None
+        self._sub_hist = []
 
     def _sub_path(self):
-        """Labels picked on the levels below the top one."""
-        return [l.items[l.selected] for l in self.sub.levels[:-1]]
+        """Labels picked on the rings before this one."""
+        return [h[0][h[3]] for h in getattr(self, '_sub_hist', [])]
 
     def _sub_enter(self):
         item = self.sub.selected_item()
@@ -400,9 +426,7 @@ class TeletypeApp:
         path = self._sub_path()
         root = self.sub_root
         if item == "CANCEL":
-            self.sub.back()
-            if not self.sub.active:
-                self.sub_root = None
+            self._sub_back()
             return
 
         if root == 'clr':
@@ -425,8 +449,8 @@ class TeletypeApp:
                     self._push(SAVE_MENU, disabled=[not self._log_has_text(), not self.draft.strip()])
                 elif item == "PROTOCOL":
                     names = tty_modem.MODE_NAMES
-                    self._push(names, lit=[n == self.mode for n in names])
-                    self.sub.levels[-1].selected = names.index(self.mode) if self.mode in names else 0
+                    self._push(names, lit=[n == self.mode for n in names],
+                               selected=names.index(self.mode) if self.mode in names else 0)
             elif path[0] == "SAVE":
                 self._close_sub()
                 if item == "SESSION":
@@ -475,7 +499,7 @@ class TeletypeApp:
         self._refresh_proto_lit()
 
     def _refresh_proto_lit(self):
-        if self.sub_root == 'more' and self.sub.depth() == 2 and self._sub_path() == ["PROTOCOL"]:
+        if self.sub_root == 'more' and self.sub.active and self._sub_path() == ["PROTOCOL"]:
             self.sub.levels[-1].lit = [n == self.mode for n in self.sub.levels[-1].items]
 
     def _save_session(self):
@@ -703,8 +727,7 @@ class TeletypeApp:
         elif b == S_RENAME and self.saved_album:
             self._rename_album(self.saved_album)
         elif b == S_DELETE and self.saved_album:
-            self._open_sub('album_del', ["DELETE " + self.saved_album, "CANCEL"],
-                           self.saved_menu.button_angles[S_DELETE], lit=[True, False])
+            self._open_sub('album_del', ["DELETE " + self.saved_album, "CANCEL"], lit=[True, False])
 
     def _rename_album(self, old):
         A = store._albums
@@ -783,7 +806,7 @@ class TeletypeApp:
     def _open_item_ring(self):
         # opens by itself under the text, like the SSTV album item view;
         # back folds it so the knob scrolls the text
-        self._open_sub('item', self._item_acts, 270)
+        self._open_sub('item', self._item_acts)
 
     def _key_read(self, key):
         n = max(0, len(self.read_lines) - self.READ_ROWS)
@@ -906,8 +929,7 @@ class TeletypeApp:
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self._sub_enter()
         elif key in (pygame.K_ESCAPE, pygame.K_BACKSPACE, pygame.K_SPACE):
-            if not self.sub.back():
-                self.sub_root = None
+            self._sub_back()
 
     def _main_stops(self):
         stops = list(range(len(BUTTONS)))
