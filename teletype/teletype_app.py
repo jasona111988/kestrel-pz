@@ -322,7 +322,13 @@ class TeletypeApp:
         lead = store.load_settings().get('lead_seconds')
         if lead is not None and hasattr(m, 'LEAD_SECONDS'):
             m.LEAD_SECONDS = float(lead)
-        audio = tty_modem.loud(m.encode(text))   # as loud as possible (Jase, 2026-11-28)
+        # emoji go on the air as ASCII (:) <3 :PIZZA:), shown as glyphs (Jase, 2026-12-17)
+        try:
+            from atlas_mini.common.glyphs import to_air as _to_air
+            air = _to_air(text)
+        except Exception:
+            air = text
+        audio = tty_modem.loud(m.encode(air))   # as loud as possible (Jase, 2026-11-28)
         audio = tty_modem.resample(audio, tty_modem.FS, C.SAMPLE_RATE)
         samples = np.clip(audio * 32767.0, -32767, 32767).astype(np.int16)
         self.tx_dur = max(0.5, len(samples) / float(C.SAMPLE_RATE))

@@ -12,8 +12,15 @@ EMOJI picker on the T9 ring inserts). On the air:
     the same as the phone app sends and understands;
   * LoRa (Meshtastic) carries real emoji characters (to_unicode() just
     before sending), so phones on the mesh see normal emoji.
-Text to draw may hold either: code words or real emoji characters (e.g. a
-LoRa message from a phone). render() / size() / tokens() handle both.
+  * raw audio that anyone may hear - Teletype on the air, SSTV picture
+    text, cassette recordings - carries ASCII: a classic emoticon for the
+    emoji that have a clear one (:) <3 :D), else the emoji's name as a word
+    (:PIZZA:) (Jase, 2026-12-17). to_air() before encoding.
+Text to draw may hold code words, real emoji characters (a LoRa message from
+a phone) or those on-air forms: render() / size() / tokens() show them all as
+glyphs. Emoticons only count when they stand on their own (spaces round
+them), and :WORD: only when WORD is an emoji's name, so times like 10:30:00
+and words like I/O are never touched.
 """
 import os
 import re
@@ -38,6 +45,26 @@ TOP60 = ['1F602', '2764', '1F923', '1F44D', '1F62D', '1F64F', '1F618', '1F970', 
 GROUP_STARTS = [('SMILEYS', '1F600'), ('PEOPLE', '1F44B'), ('ANIMALS', '1F435'),
                 ('FOOD', '1F347'), ('TRAVEL', '1F30D'), ('ACTIVITIES', '1F383'),
                 ('OBJECTS', '1F453'), ('SYMBOLS', '1F3E7'), ('FLAGS', '1F3C1')]
+
+# on-air ASCII look-alikes (Emoji_for_Atlas.txt section 5), only those that
+# survive Contestia (no ^ _ \ [ ] | ~) and can't be mistaken for plain text;
+# every other emoji goes on the air as :NAME:
+AIR_ASCII = {
+    '1F602': 'XD', '2764': '<3', '1F923': 'XXD', '1F44D': '(Y)', '1F62D': ":'(((",
+    '1F618': ':-*', '1F970': '<3:)', '1F60A': '=)', '1F601': ':D', '1F495': '<3<3',
+    '1F606': '>W<', '1F609': ';)', '1F914': ':-/', '1F44F': '*CLAP*', '1F642': ':)',
+    '1F973': '<:D', '1F60E': 'B-)', '1F4AA': 'C(:', '2728': '*.*', '1F440': 'O.O',
+    '1F60B': ':P', '1F622': ":'(", '1F339': '@}->--', '1F603': ':-D', '1F621': '>:(',
+    '1F61C': ';P', '1F604': '=D', '1F480': '8-X', '1F494': '</3', '1F631': ':-O',
+    '1F610': ':|', '1F607': 'O:)', '1F608': '>:)', '1F61E': ':-(', '1F4A9': '(@)',
+    '1F44B': 'O/', '1F62E': ':O', '1F92C': '#@$%!',
+}
+_ASCII_CODE = {v: k for k, v in AIR_ASCII.items()}
+_EMOTICON_RE = re.compile(
+    r'(?<!\S)(' + '|'.join(re.escape(a) for a in sorted(_ASCII_CODE, key=len, reverse=True))
+    + r')(?=$|\s|[.,!?](?:\s|$))', re.IGNORECASE)
+_WORD_RE = re.compile(r':([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*):')
+_WORDS = None        # NAME-WORD -> code
 
 _G = None            # code -> 16 row ints
 _NAMES = {}
@@ -133,12 +160,72 @@ def to_unicode(text):
     return CODE_RE.sub(rep, text)
 
 
+def _word(code):
+    nm = re.sub(r'[^A-Z0-9]+', '-', name(code)).strip('-')
+    return nm or code
+
+
+def _words():
+    global _WORDS
+    if _WORDS is None:
+        _load()
+        _WORDS = {_word(c): c for c in _NAMES if c != 'UNKNOWN'}
+    return _WORDS
+
+
+def to_air(text):
+    """Code words / real emoji -> plain ASCII for raw audio (Teletype on the
+    air, SSTV picture text, cassette): an emoticon (:) <3) where there is a
+    clear one, else :NAME: (e.g. :PIZZA:). Spaces are added round them where
+    needed so the far end reads them back as emoji."""
+    if not has_emoji(text):
+        return text
+    toks = tokens(text)
+    s = ''
+    for k, t in enumerate(toks):
+        if not isinstance(t, tuple):
+            s += t
+            continue
+        code = t[2] if len(t) > 2 else 'UNKNOWN'
+        a = '?' if code == 'UNKNOWN' else (AIR_ASCII.get(code) or ':' + _word(code) + ':')
+        if s and not s[-1].isspace():
+            s += ' '
+        s += a
+        nxt = toks[k + 1] if k + 1 < len(toks) else None
+        if nxt is not None and not (isinstance(nxt, str) and (nxt[0].isspace() or nxt[0] in '.,!?')):
+            s += ' '
+    return s
+
+
+_air_cache = {}
+
+
+def from_air(text):
+    """Emoticons and :NAME: words heard on the air -> code words (drawn as glyphs)."""
+    hit = _air_cache.get(text)
+    if hit is not None:
+        return hit
+    out = text
+    if ':' in out:
+        w = _words()
+        out = _WORD_RE.sub(lambda m: (':' + w[m.group(1).upper()] + ':') if m.group(1).upper() in w
+                           and any(ch.isalpha() for ch in m.group(1)) else m.group(0), out)
+    out = _EMOTICON_RE.sub(lambda m: ':' + _ASCII_CODE.get(m.group(1).upper(), _ASCII_CODE.get(m.group(1), '')) + ':'
+                           if (_ASCII_CODE.get(m.group(1).upper()) or _ASCII_CODE.get(m.group(1))) else m.group(0), out)
+    if len(_air_cache) > 3000:
+        _air_cache.clear()
+    _air_cache[text] = out
+    return out
+
+
 def has_emoji(text):
     if not text:
         return False
     if ':' in text and CODE_RE.search(text):
         return True
-    return any(ord(c) >= 0x203C for c in text)
+    if any(ord(c) >= 0x203C for c in text):
+        return True
+    return from_air(text) != text
 
 
 def _emoji_at(text, i):
@@ -167,6 +254,8 @@ def tokens(text):
     hit = _tok_cache.get(text)
     if hit is not None:
         return hit
+    key = text
+    text = from_air(text)
     out = []
     run = ''
     i = 0
@@ -181,7 +270,7 @@ def tokens(text):
                     if run:
                         out.append(run)
                         run = ''
-                    out.append(('G', rows))
+                    out.append(('G', rows, _known(m.group(1))))
                     i = m.end()
                     continue
         elif ord(ch) >= 0x203C:
@@ -190,7 +279,7 @@ def tokens(text):
                 if run:
                     out.append(run)
                     run = ''
-                out.append(('G', e[1]))
+                out.append(('G', e[1], _known(code_of(text[i:i + e[0]]))))
                 i += e[0]
                 continue
         run += ch
@@ -199,8 +288,18 @@ def tokens(text):
         out.append(run)
     if len(_tok_cache) > 2000:
         _tok_cache.clear()
-    _tok_cache[text] = out
+    _tok_cache[key] = out
     return out
+
+
+def _known(code):
+    """The table code a glyph came from (skin tones dropped), or UNKNOWN."""
+    g = _load()
+    code = code.upper()
+    if code in g:
+        return code
+    plain = _SKIN.sub('', code).lstrip('-+')
+    return plain if plain in g else 'UNKNOWN'
 
 
 def safe_cut(text, n):

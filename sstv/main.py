@@ -1090,10 +1090,12 @@ class SSTVApp:
         letters = []
         for li, line in enumerate(line_list):
             r = radii[li]
-            widths = [mt.char_w(c) for c in line]
-            total = sum(widths) + sp * max(0, len(line) - 1)
+            # emoji are one unit each, drawn as retro glyphs (Jase, 2026-12-17)
+            units = mt._units(line) if hasattr(mt, '_units') else list(line)
+            widths = [mt._unit_w(c) if hasattr(mt, '_unit_w') else mt.char_w(c) for c in units]
+            total = sum(widths) + sp * max(0, len(units) - 1)
             pos = -total / 2.0
-            for ch, wch in zip(line, widths):
+            for ch, wch in zip(units, widths):
                 mid = pos + wch / 2.0
                 pos += wch + sp
                 if ch == ' ':
@@ -1102,10 +1104,12 @@ class SSTVApp:
                 a = math.radians(ang)
                 x = config.SCREEN_CENTER_X + math.cos(a) * r
                 y = config.SCREEN_CENTER_Y - math.sin(a) * r
+                if isinstance(ch, tuple):          # a glyph: draw it from its code word
+                    ch = ':' + ch[2] + ':'
                 o_surf, f_surf = mt.surfaces(ch, config.COLOR_HIGHLIGHT)
                 # shadow + outline baked into one surface (one blit), fill
                 # separate so it can pulse
-                sh = mt.font.render(ch, True, (0, 0, 0))
+                sh = mt.composite(ch, (0, 0, 0), (0, 0, 0)) if ch.startswith(':') else mt.font.render(ch, True, (0, 0, 0))
                 back = pygame.Surface((o_surf.get_width() + 3, o_surf.get_height() + 3), pygame.SRCALPHA)
                 for dx, dy in ((2, 2), (3, 3), (2, 3), (3, 2), (4, 4)):
                     back.blit(sh, (dx, dy))
@@ -1875,7 +1879,12 @@ class SSTVApp:
             return None
         try:
             m = tty_modem.make_modem(tty_store.get_mode())
-            a = tty_modem.loud(m.encode(self.tx_text))
+            try:   # emoji go on the air as ASCII (:) <3 :PIZZA:), Jase 2026-12-17
+                from atlas_mini.common.glyphs import to_air as _to_air
+                air = _to_air(self.tx_text)
+            except Exception:
+                air = self.tx_text
+            a = tty_modem.loud(m.encode(air))
             a = tty_modem.resample(a, tty_modem.FS, config.SAMPLE_RATE)
             gap = np.zeros(int(config.SAMPLE_RATE * config.TX_TEXT_GAP), dtype=np.float32)
             tail = np.zeros(int(config.SAMPLE_RATE * 0.3), dtype=np.float32)
