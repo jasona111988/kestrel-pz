@@ -375,12 +375,12 @@ class ComRadApp:
         def pw(s):
             return ('*' * len(s)) if lg.get('hide') else s
         if lg.get('mode') == 'change':
-            return [{'label': 'NEW PASSWORD', 'value': pw(lg['pw']), 'field': 'pw'},
-                    {'label': 'AGAIN', 'value': pw(lg['pw2']), 'field': 'pw2'}]
+            return [{'label': 'NEW PASSWORD', 'value': pw(lg.get('pw', '')), 'field': 'pw'},
+                    {'label': 'AGAIN', 'value': pw(lg.get('pw2', '')), 'field': 'pw2'}]
         rows = [{'label': 'CALLSIGN', 'value': lg.get('call', ''), 'field': 'call'},
-                {'label': 'PASSWORD', 'value': pw(lg['pw']), 'field': 'pw'}]
+                {'label': 'PASSWORD', 'value': pw(lg.get('pw', '')), 'field': 'pw'}]
         if lg.get('mode') == 'signup':
-            rows.append({'label': 'AGAIN', 'value': pw(lg['pw2']), 'field': 'pw2'})
+            rows.append({'label': 'AGAIN', 'value': pw(lg.get('pw2', '')), 'field': 'pw2'})
         return rows
 
     def _press_row_login(self, i, row):
@@ -446,7 +446,7 @@ class ComRadApp:
     def _logged_in(self, me):
         self.lg = {}
         self.note(f"LOGGED IN AS {me['callsign']}")
-        self.go('home', focus=len(self._rows()))
+        self.go('home')
 
     def _draw_login(self):
         mode = self.lg.get('mode')
