@@ -64,8 +64,8 @@ def ring_sectors(send_label='SEND'):
         out.append(s)
         if s['label'] == 'SPC':
             out.append({"label": "WORD", "sublabel": "", "chars": [], "type": "word"})
-            # EMOJI picker (Jase, 2026-12-17): retro glyphs, common/glyphs.py
-            out.append({"label": "EMOJI", "sublabel": "", "chars": [], "type": "emoji"})
+            # GLYPH key (Jase, 2026-12-17): SYMBOL / EMOTE pickers
+            out.append({"label": "GLYPH", "sublabel": "", "chars": [], "type": "emoji"})
     return out
 
 
@@ -74,6 +74,11 @@ try:
 except Exception:
     _glyphs = None
 _EMO_COLS, _EMO_ROWS = 6, 4
+# GLYPH > SYMBOL: what key 1 has, what moved off it, and the common symbols
+# the ring never had (Jase, 2026-12-17)
+SYMBOLS = list(".,!?@()") + list("-':;<>") + list('"#$%&*+/=_\\|~^[]{}`') + list('°£€¢©')
+_SYM_COLS, _SYM_ROWS = 8, 5
+_GMENU = ['SYMBOL', 'EMOTE']
 _EMO_DIAL_S = 1.5       # two dialled digits within this = a TOP 60 number
 
 
@@ -156,10 +161,12 @@ class T9Ring(T9Keyboard):
         self._phr_idx = 0
         self._creating = None         # text saved while a new phrase is typed
         # EMOJI picker: TOP 60 first, then every glyph by group
-        self._emo_open = False
+        self._emo_open = False        # a picker is open (self._pick = 'emote' / 'symbol')
+        self._pick = 'emote'
         self._emo_idx = 0
         self._emo_digits = ''
         self._emo_t = 0.0
+        self._gmenu = None            # GLYPH menu open: index of SYMBOL / EMOTE
 
     # ─── ready-made frames ──────────────────────────────────────────────────
     @staticmethod
@@ -245,6 +252,7 @@ class T9Ring(T9Keyboard):
         self._word = None
         self._phr_open = False
         self._emo_open = False
+        self._gmenu = None
         self._creating = None
         self._bg = None
         self._comps = {}
@@ -272,48 +280,120 @@ class T9Ring(T9Keyboard):
         self._commit_pending()
         return self.composed_text
 
-    # ─── EMOJI picker (Jase, 2026-12-17) ────────────────────────────────────
+    # ─── GLYPH key: SYMBOL / EMOTE pickers (Jase, 2026-12-17) ───────────────
+    # Each press in a picker inserts one and the picker stays open; Back
+    # closes it. Symbols a program can't send (symbol_ok) are greyed out and
+    # skipped (Teletype: teletype/t9_draft.py).
+    def symbol_ok(self, ch):
+        return True
+
     def _emo_items(self):
+        if self._pick == 'symbol':
+            return list(SYMBOLS)
         if _glyphs is None:
             return []
         return list(_glyphs.TOP60) + list(_glyphs.order())
 
-    def _open_emoji(self):
+    def _open_glyph_menu(self):
+        self._gmenu = 0
+
+    def _open_picker(self, kind):
+        self._gmenu = None
+        self._pick = kind
         if not self._emo_items():
             return
         self._emo_open = True
         self._emo_idx = 0
         self._emo_digits = ''
+        if kind == 'symbol':
+            self._emo_move(0)
+
+    def _open_emoji(self):
+        self._open_picker('emote')
+
+    def _emo_move(self, step):
+        items = self._emo_items()
+        n = len(items)
+        if not n:
+            return
+        i = (self._emo_idx + step) % n
+        if self._pick == 'symbol':
+            for _ in range(n):
+                if self.symbol_ok(items[i]):
+                    break
+                i = (i + (step or 1)) % n
+        self._emo_idx = i
 
     def _emo_insert(self, code):
-        self._emo_open = False
         self._finish_word()
         self._commit_pending()
-        self.composed_text += ':' + code + ':'
+        if self._pick == 'symbol':
+            if not self.symbol_ok(code):
+                return
+            self.composed_text += code
+        else:
+            self.composed_text += ':' + code + ':'
         self.predictions = []
 
     def _emo_section(self, i):
+        if self._pick == 'symbol':
+            return 'SYMBOL'
         if i < len(_glyphs.TOP60):
-            return 'TOP 60'
+            return 'EMOTE  TOP 60'
         name = ''
         k = i - len(_glyphs.TOP60)
         for n, start in _glyphs.groups():
             if k >= start:
                 name = n
-        return name or 'ALL'
+        return 'EMOTE  ' + (name or 'ALL')
+
+    def _glyph_key_point(self):
+        i = next(k for k, s in enumerate(self.sectors) if s['type'] == 'emoji')
+        step = 2 * math.pi / self.num_sectors
+        mid = -math.pi / 2 - step / 2 + (i + 0.5) * step
+        return mid
+
+    def _draw_glyph_menu(self, screen):
+        """Two boxes just inside the ring by the GLYPH key: SYMBOL, EMOTE."""
+        cfg = _t9.config
+        mid = self._glyph_key_point()
+        r = _t9.T9_INNER_RADIUS - 62
+        cx = self.cx + int(r * math.cos(mid))
+        cy = self.cy + int(r * math.sin(mid))
+        bw, bh = 104, 34
+        for k, label in enumerate(_GMENU):
+            box = pygame.Rect(cx - bw // 2, cy - bh + k * (bh + 6) - 3, bw, bh)
+            pygame.draw.rect(screen, (0, 0, 0), box)
+            sel = k == self._gmenu
+            if sel:
+                p = 0.85 + 0.15 * math.sin(self.pulse_time * 8)
+                col = tuple(int(v * p) for v in cfg.COLOR_HIGHLIGHT)
+                pygame.draw.rect(screen, _tc((50, 32, 0)), box.inflate(-2, -2))
+            else:
+                col = cfg.COLOR_DIM
+            pygame.draw.rect(screen, col, box, 1)
+            t = self.font_hint.render(label, True, col)
+            if label == 'EMOTE' and _glyphs is not None:
+                g = _glyphs.glyph_surface(_glyphs.glyph_for('1F642'), 1, col)
+                screen.blit(g, (box.x + 10, box.centery - 8))
+                screen.blit(t, t.get_rect(midleft=(box.x + 32, box.centery)))
+            else:
+                screen.blit(t, t.get_rect(center=box.center))
 
     def _draw_emoji(self, screen):
         items = self._emo_items()
         cfg = _t9.config
-        cell = 38
-        w, h = _EMO_COLS * cell + 24, _EMO_ROWS * cell + 64
+        sym = self._pick == 'symbol'
+        cols, rows_n = (_SYM_COLS, _SYM_ROWS) if sym else (_EMO_COLS, _EMO_ROWS)
+        cell = 30 if sym else 38
+        w, h = cols * cell + 24, rows_n * cell + 64
         box = pygame.Rect(self.cx - w // 2, self.cy - h // 2, w, h)
         bg = pygame.Surface(box.size, pygame.SRCALPHA)
         bg.fill((0, 0, 0, 235))
         screen.blit(bg, box.topleft)
         pygame.draw.rect(screen, cfg.COLOR_FAINT, box, 1)
         i = self._emo_idx
-        page = _EMO_COLS * _EMO_ROWS
+        page = cols * rows_n
         first = (i // page) * page
         t = self.font_hint.render(f"{self._emo_section(i)}   {i + 1}/{len(items)}", True, cfg.COLOR_BRIGHT)
         screen.blit(t, t.get_rect(center=(self.cx, box.y + 14)))
@@ -323,25 +403,34 @@ class T9Ring(T9Keyboard):
             j = first + k
             if j >= len(items):
                 break
-            r, c = divmod(k, _EMO_COLS)
+            r, c = divmod(k, cols)
             x, y = gx0 + c * cell, gy0 + r * cell
-            rows = _glyphs.glyph_for(items[j])
             sel = j == i
+            ok = not sym or self.symbol_ok(items[j])
             if sel:
                 p = 0.85 + 0.15 * math.sin(self.pulse_time * 8)
                 col = tuple(int(v * p) for v in cfg.COLOR_HIGHLIGHT)
                 pygame.draw.rect(screen, col, (x, y, cell - 2, cell - 2), 1)
             else:
-                col = cfg.COLOR_TEXT
-            if rows:
-                screen.blit(_glyphs.glyph_surface(rows, 2, col), (x + 2, y + 2))
-        nm = _glyphs.name(items[i])
-        if i < len(_glyphs.TOP60):
-            nm = f"{i + 1:02d} {nm}"
+                col = cfg.COLOR_TEXT if ok else cfg.COLOR_FAINT   # greyed: can't be sent here
+            if sym:
+                ch = self.font_sector_letter.render(items[j], True, col)
+                screen.blit(ch, ch.get_rect(center=(x + (cell - 2) // 2, y + (cell - 2) // 2)))
+                continue
+            g = _glyphs.glyph_for(items[j])
+            if g:
+                screen.blit(_glyphs.glyph_surface(g, 2, col), (x + 2, y + 2))
+        if sym:
+            nm = "GREY = CAN'T BE SENT HERE" if not all(self.symbol_ok(c) for c in items) else ''
+        else:
+            nm = _glyphs.name(items[i])
+            if i < len(_glyphs.TOP60):
+                nm = f"{i + 1:02d} {nm}"
         if len(nm) > 26:
             nm = nm[:25] + '.'
-        s2 = self.font_hint.render(nm, True, cfg.COLOR_DIM)
-        screen.blit(s2, s2.get_rect(center=(self.cx, box.bottom - 16)))
+        if nm:
+            s2 = self.font_hint.render(nm, True, cfg.COLOR_DIM)
+            screen.blit(s2, s2.get_rect(center=(self.cx, box.bottom - 16)))
         if self._emo_digits:
             s3 = self.font_hint.render(self._emo_digits + '_', True, cfg.COLOR_HIGHLIGHT)
             screen.blit(s3, (box.right - 30, box.y + 6))
@@ -353,7 +442,7 @@ class T9Ring(T9Keyboard):
         """Add a character straight to the text (rotary dial digits,
         Jase 2026-11-30). With the EMOJI picker open two dialled digits pick
         a TOP 60 glyph (07 = kiss)."""
-        if self._emo_open and ch.isdigit():
+        if self._emo_open and self._pick == 'emote' and ch.isdigit():
             now = time.time()
             if now - self._emo_t > _EMO_DIAL_S:
                 self._emo_digits = ''
@@ -521,10 +610,10 @@ class T9Ring(T9Keyboard):
 
     def _tap_sector(self, sector_idx):
         s_type = self.sectors[sector_idx]["type"]
-        if s_type == "emoji":
+        if s_type == "emoji":                   # GLYPH: SYMBOL / EMOTE
             self._finish_word()
             self._commit_pending()
-            self._open_emoji()
+            self._open_glyph_menu()
             return
         if (s_type == "delete" and _glyphs is not None and not self.pending_char
                 and self._word is None):
@@ -553,15 +642,19 @@ class T9Ring(T9Keyboard):
         super()._check_auto_commit()
 
     def handle_key(self, event):
-        if self._emo_open:
+        if self._gmenu is not None or self._emo_open:
             if event.type == pygame.KEYDOWN:
-                n = len(self._emo_items())
-                if event.key == pygame.K_UP and n:
-                    self._emo_idx = (self._emo_idx - 1) % n
-                elif event.key == pygame.K_DOWN and n:
-                    self._emo_idx = (self._emo_idx + 1) % n
-                elif event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                if event.key in (pygame.K_UP, pygame.K_DOWN):
+                    step = -1 if event.key == pygame.K_UP else 1
+                    if self._gmenu is not None:
+                        self._gmenu = (self._gmenu + step) % len(_GMENU)
+                    else:
+                        self._emo_move(step)
+                elif event.key == pygame.K_ESCAPE:
+                    self._gmenu = None                # Back closes the picker / menu
                     self._emo_open = False
+                elif event.key == pygame.K_BACKSPACE and self._emo_open:
+                    self.delete()                     # (keyboard) take the last one back
                 elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     self._enter_is_down = True    # act on release, like sectors
                     self._long_press_fired = False
@@ -606,7 +699,10 @@ class T9Ring(T9Keyboard):
         return      # hold = Back (knob); no long-press actions
 
     def _handle_short_press(self):
-        if self._emo_open:                     # press in the EMOJI picker
+        if self._gmenu is not None:            # GLYPH menu: open SYMBOL / EMOTE
+            self._open_picker('symbol' if self._gmenu == 0 else 'emote')
+            return None
+        if self._emo_open:                     # press in a picker: insert, stay open
             items = self._emo_items()
             if items:
                 self._emo_insert(items[self._emo_idx % len(items)])
@@ -638,7 +734,7 @@ class T9Ring(T9Keyboard):
             if rows:
                 g = _glyphs.glyph_surface(rows, 1, text_color)
                 screen.blit(g, g.get_rect(center=(tx, ty - 7)))
-            lbl = self.font_hint.render("EMOJI", True, text_color)
+            lbl = self.font_hint.render("GLYPH", True, text_color)
             screen.blit(lbl, lbl.get_rect(center=(tx, ty + 10)))
             return
         return super()._draw_letter_label(screen, idx, tx, ty, text_color)
@@ -765,13 +861,15 @@ class T9Ring(T9Keyboard):
             self._draw_phrases(screen)
         if self._emo_open:
             self._draw_emoji(screen)
+        if self._gmenu is not None:
+            self._draw_glyph_menu(screen)
 
     def draw(self):
         # 90-degree knob (Jase 2026-12-08): the knob's angle picks the key,
         # one end = '1', the other = DEL. Lists inside the ring (phrases,
         # word choices) keep one click = one step.
         if (not getattr(self, '_phr_open', False) and not getattr(self, 'predict_mode', False)
-                and not getattr(self, '_emo_open', False)):
+                and not getattr(self, '_emo_open', False) and getattr(self, '_gmenu', None) is None):
             try:
                 from atlas_mini.common import knob_abs
                 knob_abs.claim(self.num_sectors, lambda: self.current_sector, 't9', wrap=True,

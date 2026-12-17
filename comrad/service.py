@@ -22,6 +22,7 @@ POLL_S = 30
 HEARTBEAT_S = 45
 SENT_S = 15             # re-check SEEN while a chat line pulses
 REFRESH_TOKEN_S = 24 * 3600
+NOTICE_S = 30 * 60      # IMPORTANT UPDATES: checked at start, then every 30 min
 MIN_PASSWORD = 6
 
 
@@ -113,7 +114,60 @@ class Service:
         return self.me is not None and self.key is not None
 
     # ── accounts (blocking: call from a worker thread) ──
-    def sign_up(self, callsign, password):
+    # ── account (Jase 2026-12-17: callsign change, opt-in email recovery) ──
+    def change_callsign(self, new, password):
+        c = clean_callsign(new)
+        if not c:
+            raise ValueError('CALLSIGN: 3-10 LETTERS, NUMBERS, _ / -')
+        if c == self.me['callsign']:
+            raise ValueError('THAT IS YOUR CALLSIGN ALREADY')
+        old = crypto.login_secret(self.me['callsign'], password)
+        newsec = crypto.login_secret(c, password)
+        self.client.change_callsign(c, old, newsec, crypto.relock(self.key, password))
+        self.client.login(crypto.login_email(c), newsec)
+        with self.lock:
+            self.me['callsign'] = c
+        store.save_callsign(c, self.client.token)
+        self._changed()
+        return c
+
+    def recovery_email(self):
+        return self.client.recovery()
+
+    def set_recovery(self, email):
+        """Opt-in recovery: the server keeps a second copy of the same key,
+        locked with a random code (handoff 6e); '' turns it off."""
+        email = (email or '').strip()
+        if not email:
+            return self.client.set_recovery('')
+        import base64
+        import os as _os
+        secret = base64.b64encode(_os.urandom(32)).decode('ascii').rstrip('=')
+        return self.client.set_recovery(email, crypto.relock(self.key, secret), secret)
+
+    def forgot(self, callsign):
+        c = clean_callsign(callsign) or (callsign or '').upper()
+        return net.Client(self.client.base).forgot(c)
+
+    # ── IMPORTANT UPDATES ──
+    def notice(self):
+        """The notice to show now, or None (last one kept for no Wi-Fi)."""
+        n = store.load_notice()
+        if n.get('id') and n.get('id') != store.notice_seen() and n.get('pages'):
+            return n
+        return None
+
+    def fetch_notice(self):
+        n = net.Client(self.client.base).notice()
+        store.save_notice(n if isinstance(n, dict) else {})
+        self._changed()
+        return self.notice()
+
+    def dismiss_notice(self, nid):
+        store.set_notice_seen(nid)
+        self._changed()
+
+    def sign_up(self, callsign, password, email=''):
         c = clean_callsign(callsign)
         if not c:
             raise ValueError('CALLSIGN: 3-10 LETTERS, NUMBERS, _ / -')
@@ -122,6 +176,7 @@ class Service:
         if not self.client.callsign_free(c):
             raise ValueError(f'{c} IS TAKEN')
         pub, box, priv = crypto.make_keys(password)
+        self._signup_email = (email or '').strip()
         secret = crypto.login_secret(c, password)
         try:
             self.client.sign_up(crypto.login_email(c), secret, c, pub, box)
@@ -129,7 +184,14 @@ class Service:
             if any(w in e.message.lower() for w in ('unique', 'exists', 'email')):
                 raise ValueError(f'{c} IS TAKEN')
             raise
-        return self._become(c, secret, password, priv)
+        me = self._become(c, secret, password, priv)
+        if self._signup_email:
+            try:
+                self.set_recovery(self._signup_email)
+            except Exception as e:
+                print(f'[COMRAD] recovery email not set: {e}', flush=True)
+                self.last_error = 'RECOVERY EMAIL NOT SET: ADD IT IN SETTINGS > ACCOUNT'
+        return me
 
     def login(self, callsign, password):
         c = clean_callsign(callsign) or (callsign or '').upper()
@@ -232,7 +294,8 @@ class Service:
         muted = set(self.prefs.get('muted') or [])
         n = sum(1 for t in self.inbox if not t.get('heard') and t.get('file')
                 and t.get('sender') not in muted and not self._decoded(t['id']))
-        return n + len(self.incoming())
+        # an unseen IMPORTANT UPDATE lights the dot like a new message (Jase)
+        return n + len(self.incoming()) + (1 if self.notice() else 0)
 
     def _decoded(self, tx_id):
         return tx_id in store.decoded()
@@ -405,9 +468,15 @@ class Service:
             self._wake.clear()
             if self._stop:
                 break
+            now = time.time()
+            if now - getattr(self, '_t_notice', 0) > NOTICE_S:
+                self._t_notice = now
+                try:
+                    self.fetch_notice()
+                except Exception:
+                    self._t_notice = now - NOTICE_S + 60     # no signal: try in a minute
             if not self.logged_in:
                 continue
-            now = time.time()
             try:
                 if now - self._t_token > REFRESH_TOKEN_S:
                     self._session_check()

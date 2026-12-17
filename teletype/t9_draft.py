@@ -35,6 +35,22 @@ class DraftRing(T9Ring):
     def open(self, text):
         self.enter(text)
 
+    def symbol_ok(self, ch):
+        """GLYPH > SYMBOL: grey out what the Teletype mode can't send
+        (Jase, 2026-12-17). Contestia: capitals, digits and the punctuation
+        below 'Z' only; Olivia / MFSK16: plain ASCII."""
+        c = ord(ch)
+        if c > 126:
+            return False
+        try:
+            from . import store
+            mode = store.get_mode()
+        except Exception:
+            mode = 'CONTESTIA'
+        if mode == 'CONTESTIA':
+            return c == 32 or 33 <= c <= 90
+        return True
+
     # DONE keeps the text as the draft; CNCL leaves the draft unchanged
     def _send_composed(self):
         self._finish_word()

@@ -114,8 +114,9 @@ def _count(text):
 
 
 SECTORS = [
-    {"label": ".!?:;",  "sublabel": "1",
-     "chars": list(".,!?-':;()<>1 "),                               "type": "symbols"},   # 0  ~12 o'clock
+    {"label": ".!?@",  "sublabel": "1",
+     # 1 first, then . , ! ? @ ( ) (Jase 2026-12-17); the rest are in GLYPH > SYMBOL
+     "chars": list("1.,!?@() "),                                    "type": "symbols"},   # 0  ~12 o'clock
     {"label": "ABC",    "sublabel": "2", "chars": list("ABC2 "),   "type": "letters"},   # 1
     {"label": "DEF",    "sublabel": "3", "chars": list("DEF3 "),   "type": "letters"},   # 2
     {"label": "GHI",    "sublabel": "4", "chars": list("GHI4 "),   "type": "letters"},   # 3
@@ -528,8 +529,8 @@ class T9Keyboard:
     def _draw_letter_label(self, screen, idx, tx, ty, text_color):
         sector = self.sectors[idx]
         if sector["type"] == "symbols":
-            s1 = self.font_sector_sym.render(".,!?-':;", True, text_color)
-            s2 = self.font_sector_sym.render("()<>", True, text_color)
+            s1 = self.font_sector_sym.render(".,!?@", True, text_color)
+            s2 = self.font_sector_sym.render("()", True, text_color)
             screen.blit(s1, s1.get_rect(center=(tx, ty - 8)))
             screen.blit(s2, s2.get_rect(center=(tx, ty + 6)))
             n = self.font_sector_num.render("1", True, config.COLOR_TEXT)

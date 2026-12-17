@@ -115,6 +115,25 @@ class Client:
     def change_password(self, secret, key_box):
         return self.post('/api/atlas/password', {'password': secret, 'key_box': key_box})
 
+    def change_callsign(self, new, old_secret, new_secret, key_box):
+        return self.post('/api/atlas/callsign', {'callsign': new, 'old': old_secret,
+                                                 'password': new_secret, 'key_box': key_box})
+
+    def recovery(self):
+        return (self.get('/api/atlas/recovery') or {}).get('email', '')
+
+    def set_recovery(self, email, box=None, secret=None):
+        body = {'email': email}
+        if email:
+            body.update({'box': box, 'secret': secret})
+        return (self.post('/api/atlas/recovery', body) or {}).get('email', '')
+
+    def forgot(self, callsign):
+        return self.post('/api/atlas/forgot', {'callsign': callsign})
+
+    def notice(self):
+        return self.get('/api/atlas/notice') or {}
+
     def heartbeat(self):
         return self.post('/api/atlas/heartbeat')
 

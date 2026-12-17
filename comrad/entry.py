@@ -28,6 +28,9 @@ if _DraftRing is not None:
     class ComRadRing(_DraftRing):
         def learn_sent(self):
             pass                  # never learn ComRad words / passwords
+
+        def symbol_ok(self, ch):
+            return True           # ComRad carries every symbol (not Teletype's limits)
 else:
     ComRadRing = None
 

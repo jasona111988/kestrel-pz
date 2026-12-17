@@ -28,6 +28,8 @@ KEY = os.path.join(DATA, 'key.der')
 CHAINS = os.path.join(DATA, 'chains.json')
 DECODED = os.path.join(DATA, 'decoded.json')
 SETTINGS = os.path.join(DATA, 'settings.json')
+NOTICE = os.path.join(DATA, 'notice.json')            # last IMPORTANT UPDATES answer
+NOTICE_SEEN = os.path.join(DATA, 'notice_seen.txt')   # id DISMISSed
 
 _lock = threading.RLock()
 
@@ -263,6 +265,38 @@ def outbox_done(json_path, meta):
 
 def outbox_count():
     return sum(1 for n in _listdir(OUTBOX) if n.endswith('.json'))
+
+
+# ─── IMPORTANT UPDATES (notices from the server) ───────────────────────────
+
+def load_notice():
+    n = read_json(NOTICE, {})
+    return n if isinstance(n, dict) else {}
+
+
+def save_notice(n):
+    write_json(NOTICE, n or {})
+
+
+def notice_seen():
+    try:
+        with open(NOTICE_SEEN, 'r', encoding='utf-8') as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
+def set_notice_seen(nid):
+    write_bytes(NOTICE_SEEN, str(nid).encode('utf-8'))
+
+
+def save_callsign(callsign, token):
+    with _lock:
+        a = read_json(ACCOUNT, None)
+        if a:
+            a['callsign'] = callsign
+            a['token'] = token
+            write_json(ACCOUNT, a, 0o600)
 
 
 # ─── drafts (COMPOSE > MORE > SAVE DRAFT) ──────────────────────────────────

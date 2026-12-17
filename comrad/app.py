@@ -165,6 +165,10 @@ class ComRadApp:
         self.inline = None             # chat line decoding in place: dict(rx, key, tx)
         self.nothing = set()           # chat lines that decoded to nothing
         self.view_idx = 0              # VIEW: index into the chain's viewable entries
+        self.view_t = time.time()      # when the current view appeared
+        self.rec_email = None          # ACCOUNT: recovery email ('' = off, None = not known)
+        self.nt = None                 # IMPORTANT UPDATES being shown
+        self.nt_shown = None           # notice id already shown this time ComRad is open
         self.inbox_col = None          # INBOX column the knob is inside ('texts' / 'photos')
         self.col_pos = {}              # cursor row per column (kept while INBOX is open)
         self.col_scroll = {}
@@ -181,6 +185,16 @@ class ComRadApp:
         self.settings = store.settings()
         if not self.svc.logged_in:
             self._open_login('login', back='home')
+        # IMPORTANT UPDATES: the kept one now, the server's newest shortly
+        self._maybe_updates()
+
+        def fetch():
+            try:
+                self.svc.fetch_notice()
+            except Exception:
+                return
+            self._jobs.put(self._maybe_updates)
+        threading.Thread(target=fetch, daemon=True).start()
 
     # ─── helpers ───────────────────────────────────────────────────────────
 
@@ -233,9 +247,11 @@ class ComRadApp:
                 self._menus.pop(next(iter(self._menus)))
         return m
 
-    def _ask(self, question, cb):
-        self.confirm = (question, cb)
-        self.confirm_yes = False
+    def _ask(self, question, cb, line=None):
+        """YES / NO window. With line (SIGN OUT): an extra line and neither
+        answer lit until the knob turns (Jase 2026-12-17)."""
+        self.confirm = (question, cb, line)
+        self.confirm_yes = None if line else False
 
     def go(self, view, focus=None):
         if view != self.view:
@@ -247,6 +263,8 @@ class ComRadApp:
             self.inbox_col = None
             self.col_pos, self.col_scroll = {}, {}
         prev = self.view
+        if view != prev:
+            self.view_t = time.time()
         self.view = view
         rows = self._rows()
         if focus is None and view == 'inbox' and self._split():
@@ -266,9 +284,18 @@ class ComRadApp:
         if v == 'home':
             return ['INBOX', 'COMPOSE', 'COMRADES', 'SETTINGS', 'MENU']
         if v == 'login':
-            if self.lg.get('mode') == 'change':
+            m = self.lg.get('mode')
+            if m in ('change', 'callsign'):
                 return ['CHANGE', 'HIDE', 'CANCEL']
-            return ['LOGIN', 'SIGN UP', 'HIDE', 'CANCEL']
+            if m == 'forgot':
+                return ['SEND LINK', '< LOGIN']
+            return ['LOGIN', 'SIGN UP', 'FORGOT?', 'HIDE', 'CANCEL']
+        if v == 'account':
+            return ['SETTINGS', 'MENU']
+        if v == 'recovery':
+            return ['CHANGE' if self.rec_email else 'ADD', 'REMOVE', 'CANCEL']
+        if v == 'updates':
+            return ['< PREV', 'DISMISS', 'SHOW ME LATER', 'NEXT >']
         if v == 'comrades':
             return ['INVITE', f'REQUESTS {len(self.svc.incoming())}', 'ALERTS', 'MENU']
         if v == 'comrade':
@@ -331,6 +358,11 @@ class ComRadApp:
                 d = not self.chat_draft.strip()
             elif self.view == 'compose' and b == 'TRANSMIT':
                 d = not self._compose_ready()
+            elif self.view == 'recovery' and b == 'REMOVE':
+                d = not self.rec_email
+            elif self.view == 'updates' and b in ('< PREV', 'NEXT >'):
+                pages = (self.nt or {}).get('n', {}).get('pages') or []
+                d = (self.nt['page'] <= 0) if b == '< PREV' else (self.nt['page'] >= len(pages) - 1)
             out.append(d)
         return out
 
@@ -341,7 +373,7 @@ class ComRadApp:
             if self.view == 'login':
                 s = (b == 'LOGIN' and self.lg.get('mode') == 'login'
                      or b == 'SIGN UP' and self.lg.get('mode') == 'signup'
-                     or b == 'CHANGE' or b == 'HIDE' and self.lg.get('hide'))
+                     or b in ('CHANGE', 'SEND LINK') or b == 'HIDE' and self.lg.get('hide'))
             elif self.view == 'chain' and b == 'DECODE':
                 e = self._picked()
                 s = bool(e and e.get('fresh'))
@@ -402,7 +434,7 @@ class ComRadApp:
             if self.svc.online is False:
                 lines.append(('NO SIGNAL', C.COLOR_DIM))
         else:
-            lines.append(('LOGGED OUT', C.COLOR_DIM))
+            lines.append(('SIGNED OUT', C.COLOR_DIM))
         y = 160
         for i, (t, col) in enumerate(lines):
             self.mt_row.draw(self.screen, t, CX, y, col, center=True, line_index=i,
@@ -420,6 +452,11 @@ class ComRadApp:
         lg = self.lg
         def pw(s):
             return ('*' * len(s)) if lg.get('hide') else s
+        if lg.get('mode') == 'forgot':
+            return [{'label': 'CALLSIGN', 'value': lg.get('call', ''), 'field': 'call'}]
+        if lg.get('mode') == 'callsign':
+            return [{'label': 'NEW CALLSIGN', 'value': lg.get('call', ''), 'field': 'call'},
+                    {'label': 'PASSWORD', 'value': pw(lg.get('pw', '')), 'field': 'pw'}]
         if lg.get('mode') == 'change':
             return [{'label': 'NEW PASSWORD', 'value': pw(lg.get('pw', '')), 'field': 'pw'},
                     {'label': 'AGAIN', 'value': pw(lg.get('pw2', '')), 'field': 'pw2'}]
@@ -427,22 +464,29 @@ class ComRadApp:
                 {'label': 'PASSWORD', 'value': pw(lg.get('pw', '')), 'field': 'pw'}]
         if lg.get('mode') == 'signup':
             rows.append({'label': 'AGAIN', 'value': pw(lg.get('pw2', '')), 'field': 'pw2'})
+            # opt-in password recovery by email (Jase 2026-12-17), OFF by default
+            rows.append({'label': 'EMAIL PASSWORD RECOVERY', 'value': 'ON' if lg.get('rec') else 'OFF',
+                         'toggle': 'rec'})
+            if lg.get('rec'):
+                rows.append({'label': 'EMAIL', 'value': lg.get('email', ''), 'field': 'email'})
         return rows
 
     def _press_row_login(self, i, row):
+        if row.get('toggle'):
+            self.lg[row['toggle']] = not self.lg.get(row['toggle'])
+            return
         f = row['field']
-        titles = {'call': 'CALLSIGN', 'pw': 'PASSWORD', 'pw2': 'PASSWORD AGAIN'}
+        titles = {'call': 'CALLSIGN', 'pw': 'PASSWORD', 'pw2': 'PASSWORD AGAIN', 'email': 'RECOVERY EMAIL'}
 
         def done(text, f=f, i=i):
-            self.lg[f] = text if f != 'call' else (text or '').upper().strip()
+            self.lg[f] = text.strip() if f != 'call' else (text or '').upper().strip()
             rows = self._rows_login()
-            if i + 1 < len(rows):
+            if i + 1 < len(rows) and not rows[i + 1].get('toggle'):
                 self.focus = i + 1
             else:
-                bt = self._buttons()
-                self.focus = len(rows) + (0 if self.lg['mode'] in ('login', 'change') else 1)
-                del bt
-        self.entry.open(titles[f], self.lg.get(f, ''), done, max_len=10 if f == 'call' else 64,
+                self.focus = len(rows) + (1 if self.lg['mode'] == 'signup' else 0)
+        self.entry.open(titles[f], self.lg.get(f, ''), done,
+                        max_len=10 if f == 'call' else 80 if f == 'email' else 64,
                         upper=f == 'call', predictive=False)
 
     def _press_login(self, b):
@@ -459,6 +503,14 @@ class ComRadApp:
         if b == 'SIGN UP' and lg['mode'] != 'signup':
             lg['mode'] = 'signup'
             return
+        if b == 'FORGOT?':
+            lg['mode'] = 'forgot'
+            self.focus = 0
+            return
+        if b == '< LOGIN':
+            lg['mode'] = 'login'
+            self.focus = 0
+            return
         self._submit_login()
 
     def _submit_login(self):
@@ -470,23 +522,41 @@ class ComRadApp:
                 self.note('CALLSIGN: 3-10 LETTERS, NUMBERS, _ / -')
                 return
             lg['call'] = c
+        if mode == 'forgot':
+            def sent(_):
+                self.note('IF THAT CALLSIGN HAS A RECOVERY EMAIL, A LINK IS ON ITS WAY.')
+                lg['mode'] = 'login'
+                self.focus = 1
+            self._bg('SENDING', lambda: self.svc.forgot(lg['call']), sent)
+            return
         if len(lg['pw']) < 6:
             self.note('PASSWORD: AT LEAST 6 CHARACTERS')
             return
         if mode in ('signup', 'change') and lg['pw'] != lg['pw2']:
             self.note('PASSWORDS DIFFER')
             return
+        if mode == 'signup' and lg.get('rec') and '@' not in lg.get('email', ''):
+            self.note('THAT EMAIL DOES NOT LOOK RIGHT')
+            return
         if self.busy:
             return
         if mode == 'login':
             self._bg('LOGGING IN', lambda: self.svc.login(lg['call'], lg['pw']), self._logged_in)
         elif mode == 'signup':
-            self._bg('SIGNING UP', lambda: self.svc.sign_up(lg['call'], lg['pw']), self._logged_in)
+            self._bg('SIGNING UP', lambda: self.svc.sign_up(lg['call'], lg['pw'],
+                                                            lg.get('email', '') if lg.get('rec') else ''),
+                     self._logged_in)
+        elif mode == 'callsign':
+            def renamed(c):
+                self.lg = {}
+                self.note(f'YOUR CALLSIGN IS NOW {c}')
+                self.go('account', focus=0)
+            self._bg('CHANGING', lambda: self.svc.change_callsign(lg['call'], lg['pw']), renamed)
         else:
             def changed(_):
                 self.lg = {}
                 self.note('PASSWORD CHANGED')
-                self.go('settings', focus=0)
+                self.go('account', focus=1)
             self._bg('CHANGING', lambda: self.svc.change_password(lg['pw']), changed)
 
     def _logged_in(self, me):
@@ -496,9 +566,13 @@ class ComRadApp:
 
     def _draw_login(self):
         mode = self.lg.get('mode')
-        title = {'login': 'LOGIN', 'signup': 'SIGN UP', 'change': 'CHANGE PASSWORD'}.get(mode, '')
+        title = {'login': 'LOGIN', 'signup': 'SIGN UP', 'change': 'CHANGE PASSWORD',
+                 'callsign': 'CHANGE CALLSIGN', 'forgot': 'FORGOT PASSWORD'}.get(mode, '')
         self._title(title)
-        self._draw_rows(self._rows_login(), top=120, row_h=44)
+        rows = self._rows_login()
+        self._draw_rows(rows, top=100 if len(rows) > 3 else 120, row_h=40 if len(rows) > 3 else 44)
+        if mode == 'callsign':
+            self._empty('ONCE PER 30 DAYS', y=230)
         if self.busy:
             self.mt_small.draw(self.screen, self.busy + '...', CX, 290, C.COLOR_HIGHLIGHT, center=True)
 
@@ -508,7 +582,9 @@ class ComRadApp:
         rows = []
         for c in sorted(self.svc.comrades, key=lambda c: c.get('callsign', '')):
             if c.get('state') == 'friend':
-                rows.append({'label': c['callsign'], 'value': seen_label(c.get('seen_ms')),
+                # a renamed comrade: "NEW (WAS OLD)" for 14 days, only here (Jase)
+                lab = c['callsign'] + (f" (WAS {c['was']})" if c.get('was') else '')
+                rows.append({'label': lab, 'value': seen_label(c.get('seen_ms')),
                              'lit': seen_label(c.get('seen_ms')) == 'ON AIR', 'id': c['id'], 'c': c})
             elif c.get('state') == 'outgoing':
                 rows.append({'label': c['callsign'], 'value': 'INVITED', 'dim': True, 'id': c['id'], 'c': c})
@@ -1769,11 +1845,11 @@ class ComRadApp:
     def _rows_settings(self):
         s = self.settings
         li = self.svc.logged_in
-        rows = [{'label': 'ACCOUNT', 'value': self.me['callsign'] if li else 'LOGGED OUT', 'dim': True, 'act': None}]
         if li:
-            rows.append({'label': 'CHANGE PASSWORD', 'value': '', 'act': 'password'})
-            rows.append({'label': 'LOG OUT', 'value': '', 'act': 'logout'})
+            rows = [{'label': 'ACCOUNT', 'value': self.me['callsign'], 'act': 'account'},
+                    {'label': 'SIGN OUT', 'value': '', 'act': 'logout'}]
         else:
+            rows = [{'label': 'ACCOUNT', 'value': 'SIGNED OUT', 'dim': True, 'act': None}]
             rows.append({'label': 'LOGIN / SIGN UP', 'value': '', 'act': 'login'})
 
         def val(k):
@@ -1812,7 +1888,12 @@ class ComRadApp:
         elif act == 'login':
             self._open_login('login', back='settings')
         elif act == 'logout':
-            self._ask('LOG OUT?', self._logout)
+            if time.time() - self.view_t < 1.2:
+                return          # a press meant for the screen before (Jase 2026-12-17)
+            self._ask('SIGN OUT?', self._logout,
+                      line='YOU CAN LOGIN AGAIN ANY TIME WITH YOUR CALLSIGN AND PASSWORD.')
+        elif act == 'account':
+            self._open_account()
         elif act == 'marks':
             on = not self.svc.prefs.get('readMarks', True)
             self._bg('SAVING', lambda: self.svc.set_read_marks(on))
@@ -1824,8 +1905,132 @@ class ComRadApp:
         self._close_decode()
         self.svc.logout()
         self.cp = self._blank_compose()
-        self.note('LOGGED OUT')
+        self.note('SIGNED OUT')
         self.go('settings', focus=0)
+
+    # ─── SETTINGS › ACCOUNT (Jase 2026-12-17) ──────────────────────────────
+
+    def _open_account(self):
+        self.rec_email = None          # loading
+        self.go('account', focus=0)
+
+        def got(e):
+            self.rec_email = e or ''
+        self._bg('LOADING', self.svc.recovery_email, got, lambda m: setattr(self, 'rec_email', None))
+
+    def _rows_account(self):
+        rec = self.rec_email
+        return [{'label': 'CHANGE CALLSIGN', 'value': self.me['callsign'] if self.me else '', 'act': 'callsign'},
+                {'label': 'CHANGE PASSWORD', 'value': '', 'act': 'password'},
+                {'label': 'PASSWORD RECOVERY', 'value': '...' if rec is None else ('ON' if rec else 'OFF'),
+                 'act': 'recovery'}]
+
+    def _press_row_account(self, i, row):
+        act = row['act']
+        if act == 'callsign':
+            self._open_login('callsign', back='account')
+        elif act == 'password':
+            self._open_login('change', back='account')
+        elif act == 'recovery' and self.rec_email is not None:
+            self.go('recovery')
+
+    def _press_account(self, b):
+        self.go('settings' if b == 'SETTINGS' else 'home', focus=0 if b == 'SETTINGS' else None)
+
+    def _draw_account(self):
+        self._title('ACCOUNT')
+        self._draw_rows(self._rows_account(), top=110, row_h=44)
+
+    def _press_recovery(self, b):
+        if b == 'CANCEL':
+            self.go('account', focus=2)
+        elif b == 'REMOVE':
+            def off(e):
+                self.rec_email = e or ''
+                self.note('PASSWORD RECOVERY OFF')
+            self._ask('REMOVE RECOVERY EMAIL?', lambda: self._bg('SAVING', lambda: self.svc.set_recovery(''), off))
+        else:
+            def typed(text):
+                text = text.strip()
+                if '@' not in text or '.' not in text.split('@')[-1]:
+                    self.note('THAT EMAIL DOES NOT LOOK RIGHT')
+                    return
+
+                def saved(e):
+                    self.rec_email = e or text
+                    self.note('PASSWORD RECOVERY ON')
+                self._bg('SAVING', lambda: self.svc.set_recovery(text), saved)
+            self.entry.open('RECOVERY EMAIL', self.rec_email or '', typed, max_len=80, predictive=False)
+
+    def _draw_recovery(self):
+        self._title('PASSWORD RECOVERY')
+        self.mt_row.draw(self.screen, self.rec_email or 'OFF', CX, 140,
+                         C.COLOR_HIGHLIGHT if self.rec_email else C.COLOR_DIM, center=True)
+        self._text_block("OPTIONAL. WITHOUT IT, A LOST PASSWORD CAN'T BE RESET.", 190, 3)
+        self.mt_small.draw(self.screen, 'NEVER SHOWN TO ANYONE ELSE', CX, 260, C.COLOR_FAINT, center=True)
+
+    # ─── IMPORTANT UPDATES (notices from the server, Jase 2026-12-17) ──────
+
+    def _maybe_updates(self):
+        n = self.svc.notice()
+        if not n or self.nt_shown == n.get('id') or self.view in ('updates', 'decode') or self.entry.active:
+            return
+        self.nt_shown = n.get('id')
+        pages = n.get('pages') or []
+        self.nt = {'n': n, 'page': 0, 'back': self.view, 'focus': self.focus}
+        self.go('updates')
+        # start on NEXT (or PREV when there is one page): never on DISMISS /
+        # SHOW ME LATER, so a stray press does nothing final
+        self.focus = 3 if len(pages) > 1 else 0
+
+    def _press_updates(self, b):
+        nt = self.nt
+        pages = nt['n'].get('pages') or []
+        if b == '< PREV':
+            nt['page'] = max(0, nt['page'] - 1)
+        elif b == 'NEXT >':
+            nt['page'] = min(len(pages) - 1, nt['page'] + 1)
+        else:
+            if b == 'DISMISS':
+                self.svc.dismiss_notice(nt['n'].get('id'))
+            self._close_updates()
+
+    def _close_updates(self):
+        nt, self.nt = self.nt, None
+        self.go(nt['back'] if nt and nt['back'] != 'updates' else 'home')
+        if nt:
+            self.focus = nt['focus']
+
+    def _draw_updates(self):
+        nt = self.nt
+        n = nt['n']
+        pages = n.get('pages') or ['']
+        page = str(pages[min(nt['page'], len(pages) - 1)])
+        for k, v in (('\u203a', '>'), ('\u2039', '<'), ('\u2019', "'"), ('\u2018', "'"),
+                     ('\u201c', '"'), ('\u201d', '"'), ('\u2014', '-'), ('\u2013', '-'), ('\u2026', '...')):
+            page = page.replace(k, v)          # the menu font has none of these
+        box = pygame.Rect(CX - 150, 72, 300, 248)
+        pygame.draw.rect(self.screen, (0, 0, 0), box)
+        pygame.draw.rect(self.screen, C.COLOR_DIM, box, 1)
+        now = time.time()
+        self.mt_row.draw(self.screen, str(n.get('title', '')).upper(), CX, box.y + 20, C.COLOR_BRIGHT,
+                         center=True, t0=self.seen.t0(('nt', n.get('id')), now), now=now)
+        mt = self.mt_small
+        y = box.y + 44
+        lines = []
+        for para in page.split('\n'):
+            lines.extend(mt.wrap(para.upper(), box.width - 30) or [''])
+        for i, ln in enumerate(lines[:11]):
+            mt.draw(self.screen, ln, box.x + 15, y, C.COLOR_TEXT, line_index=i,
+                    t0=self.seen.t0(('ntl', n.get('id'), nt['page'], i), now), now=now)
+            y += mt.linesize()
+        frm = str(n.get('from', ''))
+        if frm:
+            w = mt.width(frm)
+            mt.draw(self.screen, frm, box.right - 15 - w, box.bottom - 24, C.COLOR_DIM)
+        if len(pages) > 1:
+            s2 = self.f_small.render(f"{nt['page'] + 1} OF {len(pages)}", True, C.COLOR_DIM)
+            self.screen.blit(s2, s2.get_rect(center=(CX, box.bottom + 12)))
 
     def _settings_knob(self, step):
         k = self.mode_edit
@@ -1914,7 +2119,17 @@ class ComRadApp:
         if v == 'home':
             self.running = False
         elif v == 'login':
+            if self.lg.get('mode') == 'forgot':
+                self.lg['mode'] = 'login'
+                self.focus = 0
+                return
             self.go(self.lg.get('back') or 'home')
+        elif v == 'updates':
+            self._close_updates()          # Back = SHOW ME LATER
+        elif v == 'account':
+            self.go('settings', focus=0)
+        elif v == 'recovery':
+            self.go('account', focus=2)
         elif v == 'compose':
             if self.cp['to_open']:
                 self.cp['to_open'] = False
@@ -2010,8 +2225,13 @@ class ComRadApp:
 
     def _key_confirm(self, key):
         if key in (pygame.K_LEFT, pygame.K_RIGHT):
-            self.confirm_yes = not self.confirm_yes
+            if self.confirm_yes is None:
+                self.confirm_yes = key == pygame.K_RIGHT
+            else:
+                self.confirm_yes = not self.confirm_yes
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            if self.confirm_yes is None:
+                return                    # nothing picked yet
             cb = self.confirm[1]
             yes = self.confirm_yes
             self.confirm = None
@@ -2024,8 +2244,9 @@ class ComRadApp:
 
     def _title(self, text):
         now = time.time()
-        self.mt_big.draw(self.screen, text, CX, TITLE_Y, C.COLOR_BRIGHT, center=True,
-                         t0=self.seen.t0(('title', self.view, text), now), now=now)
+        mt = self.mt_big if self.mt_big.width(text) <= 2 * chord(TITLE_Y, 24) else self.mt_row
+        mt.draw(self.screen, text, CX, TITLE_Y, C.COLOR_BRIGHT, center=True,
+                t0=self.seen.t0(('title', self.view, text), now), now=now)
 
     def _empty(self, text, y=190):
         self.mt_small.draw(self.screen, text, CX, y, C.COLOR_DIM, center=True)
@@ -2167,15 +2388,28 @@ class ComRadApp:
         self.screen.blit(ov, (0, 0))
         f = pygame.font.Font(None, 22)
         q = self.confirm[0]
+        line = self.confirm[2] if len(self.confirm) > 2 else None
         wbox = max(280, f.size(q)[0] + 40)
-        r = pygame.Rect(CX - wbox // 2, CY - 40, wbox, 80)
+        extra = []
+        if line:
+            fs = self.f_tiny
+            extra = self.mt_small.wrap(line, 300)
+            wbox = max(wbox, 330)
+        hbox = 80 + 16 * len(extra)
+        r = pygame.Rect(CX - wbox // 2, CY - hbox // 2, wbox, hbox)
         pygame.draw.rect(self.screen, _tc((10, 6, 0)), r)
         pygame.draw.rect(self.screen, C.COLOR_DIM, r, 1)
-        for t, x, col in ((q, CX, C.COLOR_BRIGHT),
-                          ('NO', CX - 40, C.COLOR_DIM if self.confirm_yes else C.COLOR_HIGHLIGHT),
-                          ('YES', CX + 40, C.COLOR_HIGHLIGHT if self.confirm_yes else C.COLOR_DIM)):
+        s = f.render(q, True, C.COLOR_BRIGHT)
+        self.screen.blit(s, s.get_rect(center=(CX, r.y + 22)))
+        for k, ln in enumerate(extra):
+            s = self.f_tiny.render(ln, True, C.COLOR_DIM)
+            self.screen.blit(s, s.get_rect(center=(CX, r.y + 42 + 16 * k)))
+        yy = r.bottom - 24
+        no_col = C.COLOR_HIGHLIGHT if self.confirm_yes is False else C.COLOR_DIM
+        yes_col = C.COLOR_HIGHLIGHT if self.confirm_yes else C.COLOR_DIM
+        for t, x, col in (('NO', CX - 40, no_col), ('YES', CX + 40, yes_col)):
             s = f.render(t, True, col)
-            self.screen.blit(s, s.get_rect(center=(x, r.y + (22 if t == q else 56))))
+            self.screen.blit(s, s.get_rect(center=(x, yy)))
 
     def _draw_notice(self):
         if self.notice and time.time() - self.notice_t < NOTICE_S:
@@ -2185,7 +2419,7 @@ class ComRadApp:
             self.screen.blit(s, s.get_rect(center=(CX, 342)))
 
     def _update_menu(self, menu, buttons):
-        info0 = self.me['callsign'] if self.svc.logged_in else 'LOGGED OUT'
+        info0 = self.me['callsign'] if self.svc.logged_in else 'SIGNED OUT'
         if self.busy:
             info1 = self.busy
         elif self.svc.logged_in and self.svc.online is False:
