@@ -1,0 +1,237 @@
+EMOJI FOR ATLAS (ComRad) - retro glyph protocol
+================================================
+From the phone app thread, 2026-12-17. Goes with ComRad_for_Atlas.txt.
+Jase's decision: ALL emoji become theme-coloured one-bit pixel glyphs ("retro
+glyphs"). People type emoji as usual; the typing box and the chat show the
+glyph. Teletype (Contestia/Olivia/MFSK) only carries plain characters, so on
+the air each emoji travels as a CODE WORD. Atlas must send and understand the
+same code words, so phone and Atlas talk to each other.
+
+Files (in atlas_phone, next to this one):
+  atlas_emoji_glyphs.tsv  every glyph: CODE<TAB>ROWS<TAB>NAME (1,942 emoji + UNKNOWN)
+  AtlasGlyphs.ttf         the same glyphs as a font (the phone uses it as
+                          atlas-glyphs.woff2). Joins are GSUB ligatures, which
+                          pygame/SDL_ttf do NOT shape, so on Atlas use the TSV.
+  AtlasGlyphs_OFL.txt     licence: glyphs drawn from Noto Emoji, SIL OFL 1.1.
+                          Keep this file with the glyphs.
+  demo/emoji/top60_glyph_ascii.png   the top 60 next to their ASCII look-alikes
+
+
+1. CODE WORD FORMAT
+-------------------
+  :<hex>[<sep><hex>...]:
+  - hex = Unicode code point in UPPERCASE hex, no leading zeros (1F602, 2764).
+  - FE0F (variation selector 16) is always LEFT OUT.
+  - "+" stands for U+200D ZERO WIDTH JOINER.
+  - "-" joins any other code points of one emoji (skin tones, flags, keycaps).
+  Examples:
+    :1F602:                face with tears of joy
+    :2764:                 red heart (U+2764 U+FE0F, FE0F dropped)
+    :1F44D-1F3FD:          thumbs up, medium skin tone
+    :1F468+1F469+1F467:    family man woman girl (ZWJ sequence)
+    :1F3F3+1F308:          rainbow flag (1F3F3 FE0F 200D 1F308)
+    :1F1FA-1F1F8:          flag US (two regional indicators)
+    :31-20E3:              keycap 1
+  Every character of a code word is in the Contestia set (: + - 0-9 A-F), so it
+  survives every teletype mode. Contestia uppercases text; the hex is uppercase
+  already. Accept lowercase hex when reading anyway.
+
+  SENDING: replace each emoji in the text with its code word, then transmit.
+  RECEIVING: find  :([0-9A-F]{2,6}(?:[-+][0-9A-F]{2,6})*):  (case-insensitive).
+  Only treat it as an emoji if its code points are all emoji parts and at least
+  one is a real emoji (the phone checks Extended_Pictographic / regional
+  indicator / keycap). Simplest on Atlas: treat it as an emoji only if the code
+  (or its skin-tone-free form, below) is in the TSV, or it looks like a newer
+  emoji (first part 1Fxxx) -> UNKNOWN glyph. Anything else stays plain text, so
+  "10:30:00" is never touched.
+  Text can arrive in pieces while decoding live: show ":1F6" as plain text
+  until the closing colon comes, then swap in the glyph.
+
+2. GLYPHS
+---------
+  16x16 pixels, 1 bit each. ROWS in the TSV = 64 hex digits = 16 rows of 4 hex
+  digits, top row first; in a row the leftmost pixel is bit 0x8000.
+  Draw lit pixels in the theme text colour, nothing for unlit (transparent).
+  On the phone a glyph is 1 em wide at the text size (about 1.15 em with the
+  little gap). On Atlas draw at an integer scale (1x at 16 px text, 2x for big
+  text) so the pixels stay crisp.
+  Lookup order for a code:
+    1. exact CODE in the TSV
+    2. drop skin tones 1F3FB..1F3FF (and hair parts 1F9B0..1F9B3 if still not
+       found) and look again: the glyphs have no colour, so the plain one is right
+    3. UNKNOWN (a "?" box) if it is clearly an emoji, else plain text
+
+3. PYTHON (tested against the TSV)
+----------------------------------
+  import re
+
+  def load_glyphs(path='atlas_emoji_glyphs.tsv'):
+      g = {}
+      for line in open(path, encoding='utf-8'):
+          if line.startswith('#') or not line.strip():
+              continue
+          code, rows, _name = line.rstrip('\n').split('\t', 2)
+          g[code] = [int(rows[i:i + 4], 16) for i in range(0, 64, 4)]
+      return g
+
+  GLYPHS = load_glyphs()
+  CODE_RE = re.compile(r':([0-9A-Fa-f]{2,6}(?:[-+][0-9A-Fa-f]{2,6})*):')
+  SKIN = re.compile(r'[-+]?(?:1F3F[B-F]|1F9B[0-3])(?=[-+]|$)')
+
+  def code_of(emoji):
+      """emoji string -> code word (with colons)"""
+      out = ''
+      for ch in emoji:
+          cp = ord(ch)
+          if cp == 0xFE0F:
+              continue
+          if cp == 0x200D:
+              out += '+'
+              continue
+          if out and not out.endswith('+'):
+              out += '-'
+          out += '%X' % cp
+      return ':' + out + ':'
+
+  def glyph_for(code):
+      code = code.upper()
+      if code in GLYPHS:
+          return GLYPHS[code]
+      plain = SKIN.sub('', code).lstrip('-+')
+      if plain in GLYPHS:
+          return GLYPHS[plain]
+      if re.match(r'1F[0-9A-F]{3}', code):
+          return GLYPHS['UNKNOWN']
+      return None
+
+  def split_text(text):
+      """received text -> list of str and glyph rows (list of 16 ints)"""
+      out, last = [], 0
+      for m in CODE_RE.finditer(text):
+          rows = glyph_for(m.group(1))
+          if rows is None:
+              continue
+          if m.start() > last:
+              out.append(text[last:m.start()])
+          out.append(rows)
+          last = m.end()
+      if last < len(text):
+          out.append(text[last:])
+      return out
+
+  def draw_glyph(surface, rows, x, y, scale, colour):   # pygame
+      for gy, r in enumerate(rows):
+          gx = 0
+          while gx < 16:
+              if r & (0x8000 >> gx):
+                  w = 1
+                  while gx + w < 16 and r & (0x8000 >> (gx + w)):
+                      w += 1
+                  surface.fill(colour, (x + gx * scale, y + gy * scale, w * scale, scale))
+                  gx += w
+              else:
+                  gx += 1
+
+  Encoding typed emoji on Atlas is easy because Atlas never receives real emoji
+  characters from its own keyboard: the T9 picker (below) inserts the code word
+  directly. Keep the text as code words internally and render with split_text().
+  If Atlas ever gets real emoji (pasted, from a file), turn each one into
+  code_of(emoji): match the longest TSV key first (the TSV keys are exactly
+  code_of() of each emoji with skin tones removed).
+
+4. ENTERING EMOJI WITH T9 (suggestion for Atlas)
+------------------------------------------------
+  Atlas types with a T9 keypad, so a picker is the practical way in:
+  - One key opens the picker (suggest the key that already holds symbols, e.g.
+    long-press 1 or the * key, whichever T9 on Atlas uses for punctuation).
+  - Page 1 = the TOP 60 below, as a grid of glyphs (6 x 10 or 5 x 12 fits the
+    round screen), the most used in the first row. Further pages follow the
+    TSV order, which is the Unicode group order: smileys, people, animals,
+    food, travel, activities, objects, symbols, flags.
+  - Move with the keypad arrows (2/4/6/8) or the knob; 5 / OK inserts; # or
+    BACK closes. Digit shortcut: in the picker, two digits jump straight to a
+    TOP 60 entry (01-60), so regulars learn "07 = kiss".
+  - What is inserted is the code word; the text box shows the glyph.
+  - Optional: a RECENT row (last 10 used) at the top of page 1.
+  - Optional: ASCII auto-glyph. While typing, ":)" "<3" ":D" ";)" etc. could
+    turn into the matching glyph (table below). Only if Jase wants it: the phone
+    app does NOT do this; it only sends emoji the user picked from the keyboard.
+
+5. TOP 60 (picker page 1) WITH ASCII LOOK-ALIKES
+------------------------------------------------
+  Order = most used first. ASCII is the nearest classic emoticon, for anything
+  that cannot draw glyphs. Contestia cannot send ^ _ \ [ ] | ~ (codes 91-126):
+  those ASCII forms are marked in the PNG, prefer the code word on the air.
+
+  #   CODE WORD       NAME               ASCII
+   1. :1F602:     TEARS OF JOY       XD
+   2. :2764:      RED HEART          <3
+   3. :1F923:     ROLLING LAUGHING   XXD
+   4. :1F44D:     THUMBS UP          (Y)
+   5. :1F62D:     LOUD CRYING        :'(((
+   6. :1F64F:     PRAY / THANKS      -/\-
+   7. :1F618:     BLOW A KISS        :-*
+   8. :1F970:     HEARTS FACE        <3:)
+   9. :1F60D:     HEART EYES         *_*
+  10. :1F60A:     SMILING            =)
+  11. :1F389:     PARTY              \O/
+  12. :1F601:     BIG GRIN           :D
+  13. :1F495:     TWO HEARTS         <3<3
+  14. :1F97A:     PLEADING           (._.)
+  15. :1F605:     SWEAT SMILE        ^_^;
+  16. :1F525:     FIRE               )))
+  17. :1F926:     FACEPALM           (-_-)/
+  18. :1F937:     SHRUG              -\(O_O)/-
+  19. :1F644:     EYE ROLL           9_9
+  20. :1F606:     LAUGHING           >W<
+  21. :1F917:     HUG                (>^_^)>
+  22. :1F609:     WINK               ;)
+  23. :1F382:     BIRTHDAY CAKE      IIII
+  24. :1F914:     THINKING           :-/ ?
+  25. :1F44F:     CLAP               *CLAP*
+  26. :1F642:     SLIGHT SMILE       :)
+  27. :1F633:     FLUSHED            O_O
+  28. :1F973:     PARTY FACE         <:D
+  29. :1F60E:     COOL               B-)
+  30. :1F44C:     OK                 OK!
+  31. :1F4AA:     STRONG             C(:
+  32. :2728:      SPARKLES           *.*
+  33. :1F440:     EYES               O.O
+  34. :1F60B:     YUM                :P
+  35. :1F60F:     SMIRK              ;-]
+  36. :1F622:     CRYING             :'(
+  37. :1F4AF:     ONE HUNDRED        100!
+  38. :1F339:     ROSE               @}->--
+  39. :1F603:     SMILE              :-D
+  40. :1F621:     ANGRY              >:(
+  41. :1F61C:     WINK TONGUE        ;P
+  42. :1F648:     SEE NO EVIL        (X_X)
+  43. :1F91E:     FINGERS CROSSED    X
+  44. :1F604:     GRIN               =D
+  45. :1F64C:     HANDS UP           \O/
+  46. :1F480:     SKULL              8-X
+  47. :1F494:     BROKEN HEART       </3
+  48. :1F631:     SCREAM             :-O
+  49. :1F634:     SLEEPING           -_- ZZZ
+  50. :1F610:     NEUTRAL            :|
+  51. :1F607:     ANGEL              O:)
+  52. :1F608:     DEVIL              >:)
+  53. :1F3B6:     MUSIC              #
+  54. :270C:      PEACE              V
+  55. :1F61E:     DISAPPOINTED       :-(
+  56. :1F4A9:     POO                (@)
+  57. :2705:      CHECK              [V]
+  58. :1F44B:     WAVE               O/
+  59. :1F62E:     WOW                :O
+  60. :1F92C:     SWEARING           #@$%!
+
+6. WHAT THE PHONE APP DOES (for matching behaviour)
+---------------------------------------------------
+  - Typing box (COMPOSE text, chat box): the keyboard's emoji show as glyphs
+    as you type; FE0F is stripped from the box.
+  - Sent and received texts are kept with real emoji characters inside the
+    app; only the air carries code words (encode just before the modem,
+    decode as text comes out of the decoder, also live while decoding).
+  - Everything the user sees (chat, INBOX lines, folders, picture text, the
+    TELETYPE screen) draws glyphs in the theme colour, never colour emoji.
+  - Newer emoji not in the table show the "?" box (UNKNOWN).

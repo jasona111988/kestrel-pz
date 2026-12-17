@@ -93,6 +93,26 @@ T9_TEXT_EDGE_PAD = 12
 # ============================================================================
 # SECTOR DEFINITIONS
 # ============================================================================
+try:  # retro emoji glyphs in the typed text (Jase, 2026-12-17)
+    from atlas_mini.common import glyphs as _glyphs
+    _gsize, _grender = _glyphs.size, _glyphs.render
+except Exception:
+    _glyphs = None
+
+    def _gsize(font, text):
+        return font.size(text)
+
+    def _grender(font, text, aa, color):
+        return font.render(text, aa, color)
+
+
+def _count(text):
+    """Characters typed, an emoji counted once."""
+    if _glyphs and _glyphs.has_emoji(text):
+        return sum(1 if isinstance(t, tuple) else len(t) for t in _glyphs.tokens(text))
+    return len(text)
+
+
 SECTORS = [
     {"label": ".!?:;",  "sublabel": "1",
      "chars": list(".,!?-':;()<>1 "),                               "type": "symbols"},   # 0  ~12 o'clock
@@ -644,7 +664,7 @@ class T9Keyboard:
             x_start, _ = self._get_text_line_x_extent(ly + T9_TEXT_LINE_HEIGHT // 2)
             if x_start is None:
                 continue
-            surf = self.font_text.render(text_line, True, config.COLOR_TEXT)
+            surf = _grender(self.font_text, text_line, True, config.COLOR_TEXT)
             screen.blit(surf, (x_start + 4, ly))
 
         # Cursor blink
@@ -654,12 +674,12 @@ class T9Keyboard:
             cly = int(top_y + last_idx * T9_TEXT_LINE_HEIGHT + 2)
             cx_s, _ = self._get_text_line_x_extent(cly + T9_TEXT_LINE_HEIGHT // 2)
             if cx_s is not None:
-                cx_pos = cx_s + 4 + self.font_text.size(last_line)[0] + 2
+                cx_pos = cx_s + 4 + _gsize(self.font_text, last_line)[0] + 2
                 pygame.draw.line(screen, config.COLOR_BRIGHT,
                                  (cx_pos, cly + 1), (cx_pos, cly + T9_TEXT_LINE_HEIGHT - 3), 2)
 
         # Char count
-        cs = self.font_charcount.render(str(len(self.composed_text)), True, config.COLOR_FAINT)
+        cs = self.font_charcount.render(str(_count(self.composed_text)), True, config.COLOR_FAINT)
         screen.blit(cs, cs.get_rect(center=(self.cx, bottom_y + 8)))
 
         self._draw_cycling_popup(screen)
@@ -751,10 +771,12 @@ class T9Keyboard:
                 continue
             fit_len = 0
             for j in range(1, len(remaining) + 1):
-                w = self.font_text.size(remaining[:j])[0]
+                w = _gsize(self.font_text, remaining[:j])[0]
                 if w > max_width:
                     break
                 fit_len = j
+            if _glyphs and 0 < fit_len < len(remaining):
+                fit_len = _glyphs.safe_cut(remaining, fit_len) or fit_len   # never split an emoji
             if fit_len == 0:
                 fit_len = 1
             if fit_len < len(remaining):

@@ -28,6 +28,18 @@ try:
 except ImportError:
     import config
 
+try:  # retro emoji glyphs in chat lines (Jase, 2026-12-17)
+    from atlas_mini.common import glyphs as _glyphs
+    _gsize, _grender = _glyphs.size, _glyphs.render
+except Exception:
+    _glyphs = None
+
+    def _gsize(font, text):
+        return font.size(text)
+
+    def _grender(font, text, aa, color):
+        return font.render(text, aa, color)
+
 
 try:  # SCAN EFFECT: scan line or hum bar (common/scan_bar.py)
     from atlas_mini.common import scan_bar as _scan_bar
@@ -271,16 +283,18 @@ class LinedTextArea:
         current_line = ""
         for word in words:
             test_line = current_line + (" " if current_line else "") + word
-            test_width = font.size(test_line)[0]
+            test_width = _gsize(font, test_line)[0]
             if test_width <= max_width:
                 current_line = test_line
             else:
                 if current_line:
                     lines.append(current_line)
-                if font.size(word)[0] > max_width:
+                if _gsize(font, word)[0] > max_width:
                     while word:
                         for i in range(len(word), 0, -1):
-                            if font.size(word[:i])[0] <= max_width:
+                            if _glyphs and _glyphs.safe_cut(word, i) != i:
+                                continue           # never split an emoji
+                            if _gsize(font, word[:i])[0] <= max_width:
                                 lines.append(word[:i])
                                 word = word[i:]
                                 break
@@ -402,7 +416,7 @@ class LinedTextArea:
                         int(c * flash) for c in config.COLOR_BRIGHT
                     )
                 
-                text_surf = font_text.render(text, True, line_text_color)
+                text_surf = _grender(font_text, text, True, line_text_color)
                 screen.blit(text_surf, (x_start + 5, line_y + 2))
         
         total_lines = len(self._cached_lines)

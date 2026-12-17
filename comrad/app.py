@@ -41,6 +41,7 @@ from crt_transition import CRTTransition
 from atlas_mini.common.input_handler import remap_arrows
 from atlas_mini.common.menu_text import MenuText, AppearTracker
 from atlas_mini.common import albums_store as A
+from atlas_mini.common import glyphs as _glyphs
 
 try:
     from atlas_mini.common.theme import c as _tc
@@ -1964,7 +1965,7 @@ class ComRadApp:
                 s = sub.replace('\n', ' ')
                 while self.f_tiny.size(s)[0] > rect.width - 24 and len(s) > 4:
                     s = s[:-4] + '...'
-                ss = self.f_tiny.render(s, True, C.COLOR_FAINT)
+                ss = _glyphs.render(self.f_tiny, s, True, C.COLOR_FAINT)
                 sx = rect.x + 10 if r.get('align') != 'right' else rect.right - 10 - ss.get_width()
                 self.screen.blit(ss, (sx, rect.y + 24))
             if vs:

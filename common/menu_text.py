@@ -34,6 +34,11 @@ except ImportError:
     def _tc(rgb):
         return rgb
 
+try:  # retro emoji glyphs (Jase, 2026-12-17)
+    from atlas_mini.common import glyphs as _glyphs
+except Exception:
+    _glyphs = None
+
 # Same numbers as screens/main_menu.py
 OUTLINE_RGB = (150, 90, 0)
 FILL_ALPHA = 160
@@ -80,9 +85,29 @@ class MenuText:
             self._cw[ch] = w
         return w
 
+    def _units(self, text):
+        """Characters, with each emoji as one glyph unit (common/glyphs.py)."""
+        if not _glyphs or not _glyphs.has_emoji(text):
+            return list(text)
+        out = []
+        for t in _glyphs.tokens(text):
+            if isinstance(t, tuple):
+                out.append(t)
+            else:
+                out.extend(t)
+        return out
+
+    def _unit_w(self, u):
+        if isinstance(u, tuple):
+            return 16 * _glyphs.scale_for(self.font.get_height())
+        return self.char_w(u)
+
     def width(self, text):
         if not text:
             return 0
+        if _glyphs and _glyphs.has_emoji(text):
+            us = self._units(text)
+            return sum(self._unit_w(u) for u in us) + self.spacing * (len(us) - 1)
         return sum(self.char_w(ch) for ch in text) + self.spacing * (len(text) - 1)
 
     def height(self):
@@ -108,6 +133,8 @@ class MenuText:
                     cut = len(word) - 1
                     while cut > 1 and self.width(word[:cut]) > width:
                         cut -= 1
+                    if _glyphs:
+                        cut = _glyphs.safe_cut(word, cut) or cut   # never split an emoji
                     out.append(word[:cut])
                     word = word[cut:]
                 cur = word
@@ -128,7 +155,17 @@ class MenuText:
         o_surf = pygame.Surface((max(1, w), h), pygame.SRCALPHA)
         f_surf = pygame.Surface((max(1, w), h), pygame.SRCALPHA)
         x = 1
-        for ch in text:
+        fh = self.font.get_height()
+        for ch in self._units(text):
+            if isinstance(ch, tuple):        # emoji: theme-coloured pixel glyph
+                sc = _glyphs.scale_for(fh)
+                gy = 1 + (fh - 16 * sc) // 2
+                go = _glyphs.glyph_surface(ch[1], sc, oc)
+                for dx, dy in _OFFS:
+                    o_surf.blit(go, (x + dx, gy + dy))
+                f_surf.blit(_glyphs.glyph_surface(ch[1], sc, color), (x, gy))
+                x += 16 * sc + self.spacing
+                continue
             if ch != ' ':
                 os_ = self.font.render(ch, True, oc)
                 for dx, dy in _OFFS:

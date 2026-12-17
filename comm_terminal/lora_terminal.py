@@ -1722,6 +1722,15 @@ class LoRaTerminal:
         if self.send_state != SEND_IDLE:
             return
 
+        # emoji picked on the ring are code words (:1F602:); LoRa carries real
+        # emoji so phones on the mesh see them (Jase, 2026-12-17). Atlas
+        # draws them as retro glyphs either way.
+        try:
+            from atlas_mini.common.glyphs import to_unicode as _to_uni
+            text = _to_uni(text)
+        except Exception:
+            pass
+
         self.composed_text = text
         self.last_sent_text = text
         self.send_state = SEND_SENDING

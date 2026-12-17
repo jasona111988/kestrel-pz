@@ -49,8 +49,9 @@ _PLOT_STEPS = 16        # ready-made plotter intro frames
 _WORD_CHOICES = 6       # predictions offered by WORD (then your own letters)
 _CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                           'ring_cache')
-_CACHE_VERSION = 3      # bump when the ring's look changes (3: back to 15 keys
-                        # after the speech-to-text MIC key was removed, 2026-12-07)
+_CACHE_VERSION = 4      # bump when the ring's look changes (3: back to 15 keys
+                        # after the speech-to-text MIC key was removed, 2026-12-07;
+                        # 4: EMOJI key, 16 keys, 2026-12-17)
 FAST_FPS = 45           # frame rate programs use while the ring is open
 
 
@@ -63,7 +64,17 @@ def ring_sectors(send_label='SEND'):
         out.append(s)
         if s['label'] == 'SPC':
             out.append({"label": "WORD", "sublabel": "", "chars": [], "type": "word"})
+            # EMOJI picker (Jase, 2026-12-17): retro glyphs, common/glyphs.py
+            out.append({"label": "EMOJI", "sublabel": "", "chars": [], "type": "emoji"})
     return out
+
+
+try:
+    from atlas_mini.common import glyphs as _glyphs
+except Exception:
+    _glyphs = None
+_EMO_COLS, _EMO_ROWS = 6, 4
+_EMO_DIAL_S = 1.5       # two dialled digits within this = a TOP 60 number
 
 
 class _CachedFont:
@@ -144,6 +155,11 @@ class T9Ring(T9Keyboard):
         self._phr_items = []
         self._phr_idx = 0
         self._creating = None         # text saved while a new phrase is typed
+        # EMOJI picker: TOP 60 first, then every glyph by group
+        self._emo_open = False
+        self._emo_idx = 0
+        self._emo_digits = ''
+        self._emo_t = 0.0
 
     # ─── ready-made frames ──────────────────────────────────────────────────
     @staticmethod
@@ -228,6 +244,7 @@ class T9Ring(T9Keyboard):
         self.composed_text = text or ''
         self._word = None
         self._phr_open = False
+        self._emo_open = False
         self._creating = None
         self._bg = None
         self._comps = {}
@@ -255,12 +272,99 @@ class T9Ring(T9Keyboard):
         self._commit_pending()
         return self.composed_text
 
+    # ─── EMOJI picker (Jase, 2026-12-17) ────────────────────────────────────
+    def _emo_items(self):
+        if _glyphs is None:
+            return []
+        return list(_glyphs.TOP60) + list(_glyphs.order())
+
+    def _open_emoji(self):
+        if not self._emo_items():
+            return
+        self._emo_open = True
+        self._emo_idx = 0
+        self._emo_digits = ''
+
+    def _emo_insert(self, code):
+        self._emo_open = False
+        self._finish_word()
+        self._commit_pending()
+        self.composed_text += ':' + code + ':'
+        self.predictions = []
+
+    def _emo_section(self, i):
+        if i < len(_glyphs.TOP60):
+            return 'TOP 60'
+        name = ''
+        k = i - len(_glyphs.TOP60)
+        for n, start in _glyphs.groups():
+            if k >= start:
+                name = n
+        return name or 'ALL'
+
+    def _draw_emoji(self, screen):
+        items = self._emo_items()
+        cfg = _t9.config
+        cell = 38
+        w, h = _EMO_COLS * cell + 24, _EMO_ROWS * cell + 64
+        box = pygame.Rect(self.cx - w // 2, self.cy - h // 2, w, h)
+        bg = pygame.Surface(box.size, pygame.SRCALPHA)
+        bg.fill((0, 0, 0, 235))
+        screen.blit(bg, box.topleft)
+        pygame.draw.rect(screen, cfg.COLOR_FAINT, box, 1)
+        i = self._emo_idx
+        page = _EMO_COLS * _EMO_ROWS
+        first = (i // page) * page
+        t = self.font_hint.render(f"{self._emo_section(i)}   {i + 1}/{len(items)}", True, cfg.COLOR_BRIGHT)
+        screen.blit(t, t.get_rect(center=(self.cx, box.y + 14)))
+        gx0 = box.x + 12
+        gy0 = box.y + 28
+        for k in range(page):
+            j = first + k
+            if j >= len(items):
+                break
+            r, c = divmod(k, _EMO_COLS)
+            x, y = gx0 + c * cell, gy0 + r * cell
+            rows = _glyphs.glyph_for(items[j])
+            sel = j == i
+            if sel:
+                p = 0.85 + 0.15 * math.sin(self.pulse_time * 8)
+                col = tuple(int(v * p) for v in cfg.COLOR_HIGHLIGHT)
+                pygame.draw.rect(screen, col, (x, y, cell - 2, cell - 2), 1)
+            else:
+                col = cfg.COLOR_TEXT
+            if rows:
+                screen.blit(_glyphs.glyph_surface(rows, 2, col), (x + 2, y + 2))
+        nm = _glyphs.name(items[i])
+        if i < len(_glyphs.TOP60):
+            nm = f"{i + 1:02d} {nm}"
+        if len(nm) > 26:
+            nm = nm[:25] + '.'
+        s2 = self.font_hint.render(nm, True, cfg.COLOR_DIM)
+        screen.blit(s2, s2.get_rect(center=(self.cx, box.bottom - 16)))
+        if self._emo_digits:
+            s3 = self.font_hint.render(self._emo_digits + '_', True, cfg.COLOR_HIGHLIGHT)
+            screen.blit(s3, (box.right - 30, box.y + 6))
+
     def delete(self):
         self._tap_sector(self._del_idx)
 
     def type_char(self, ch):
         """Add a character straight to the text (rotary dial digits,
-        Jase 2026-11-30)."""
+        Jase 2026-11-30). With the EMOJI picker open two dialled digits pick
+        a TOP 60 glyph (07 = kiss)."""
+        if self._emo_open and ch.isdigit():
+            now = time.time()
+            if now - self._emo_t > _EMO_DIAL_S:
+                self._emo_digits = ''
+            self._emo_t = now
+            self._emo_digits += ch
+            if len(self._emo_digits) >= 2:
+                n = int(self._emo_digits)
+                self._emo_digits = ''
+                if 1 <= n <= len(_glyphs.TOP60):
+                    self._emo_insert(_glyphs.TOP60[n - 1])
+            return
         self._finish_word()
         self._commit_pending()
         self.composed_text += ch
@@ -417,6 +521,18 @@ class T9Ring(T9Keyboard):
 
     def _tap_sector(self, sector_idx):
         s_type = self.sectors[sector_idx]["type"]
+        if s_type == "emoji":
+            self._finish_word()
+            self._commit_pending()
+            self._open_emoji()
+            return
+        if (s_type == "delete" and _glyphs is not None and not self.pending_char
+                and self._word is None):
+            n = _glyphs.last_token_len(self.composed_text)
+            if n:                               # DEL takes a whole emoji
+                self.composed_text = self.composed_text[:-n]
+                self._update_predictions()
+                return
         if s_type == "word":
             if self._at_word_start():
                 self._open_phrases()           # PHRASE
@@ -437,6 +553,22 @@ class T9Ring(T9Keyboard):
         super()._check_auto_commit()
 
     def handle_key(self, event):
+        if self._emo_open:
+            if event.type == pygame.KEYDOWN:
+                n = len(self._emo_items())
+                if event.key == pygame.K_UP and n:
+                    self._emo_idx = (self._emo_idx - 1) % n
+                elif event.key == pygame.K_DOWN and n:
+                    self._emo_idx = (self._emo_idx + 1) % n
+                elif event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                    self._emo_open = False
+                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    self._enter_is_down = True    # act on release, like sectors
+                    self._long_press_fired = False
+                    self._enter_down_time = time.time()
+            elif event.type == pygame.KEYUP and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                return self.handle_keyup(event)
+            return None
         if self._phr_open:
             if event.type == pygame.KEYDOWN:
                 rows = self._phr_rows()
@@ -474,6 +606,11 @@ class T9Ring(T9Keyboard):
         return      # hold = Back (knob); no long-press actions
 
     def _handle_short_press(self):
+        if self._emo_open:                     # press in the EMOJI picker
+            items = self._emo_items()
+            if items:
+                self._emo_insert(items[self._emo_idx % len(items)])
+            return None
         if self._phr_open:                     # press in the PHRASE list
             self._phr_press()
             return None
@@ -494,6 +631,17 @@ class T9Ring(T9Keyboard):
         pygame.draw.rect(screen, (0, 0, 0), box)
         pygame.draw.rect(screen, _t9.config.COLOR_FAINT, box, 1)
         screen.blit(surf, surf.get_rect(center=box.center))
+
+    def _draw_letter_label(self, screen, idx, tx, ty, text_color):
+        if self.sectors[idx]['type'] == 'emoji' and _glyphs is not None:
+            rows = _glyphs.glyph_for('1F642')
+            if rows:
+                g = _glyphs.glyph_surface(rows, 1, text_color)
+                screen.blit(g, g.get_rect(center=(tx, ty - 7)))
+            lbl = self.font_hint.render("EMOJI", True, text_color)
+            screen.blit(lbl, lbl.get_rect(center=(tx, ty + 10)))
+            return
+        return super()._draw_letter_label(screen, idx, tx, ty, text_color)
 
     def _draw_action_label(self, screen, idx, tx, ty, text_color, is_sel):
         if not (self._label_word and idx == self._word_idx_sector):
@@ -615,12 +763,15 @@ class T9Ring(T9Keyboard):
             self._draw_creating_hint(screen)
         if self._phr_open:
             self._draw_phrases(screen)
+        if self._emo_open:
+            self._draw_emoji(screen)
 
     def draw(self):
         # 90-degree knob (Jase 2026-12-08): the knob's angle picks the key,
         # one end = '1', the other = DEL. Lists inside the ring (phrases,
         # word choices) keep one click = one step.
-        if not getattr(self, '_phr_open', False) and not getattr(self, 'predict_mode', False):
+        if (not getattr(self, '_phr_open', False) and not getattr(self, 'predict_mode', False)
+                and not getattr(self, '_emo_open', False)):
             try:
                 from atlas_mini.common import knob_abs
                 knob_abs.claim(self.num_sectors, lambda: self.current_sector, 't9', wrap=True,
