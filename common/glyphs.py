@@ -138,7 +138,10 @@ def glyph_for(code):
     plain = _SKIN.sub('', code).lstrip('-+')
     if plain in g:
         return g[plain]
-    if re.match(r'1F[0-9A-F]{3}', code):
+    # an emoji not in the table: '?' glyph; a code word that can't be a
+    # character at all (e.g. :1F999F:) stays as text (Teletype spec 2026-12-17)
+    if re.match(r'1F[0-9A-F]{3}', code) and all(
+            p and int(p, 16) <= 0x10FFFF for p in re.split(r'[-+]', code)):
         return g.get('UNKNOWN')
     return None
 

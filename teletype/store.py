@@ -145,3 +145,46 @@ def delete_session(index):
     if 0 <= index < len(items):
         _albums.delete_item(items[index]['path'])
     return load_sessions()
+
+
+# ─── MORE > SAVED: messages and sessions together (Jase, 2026-12-17) ───────
+
+def saved_items(album=None):
+    """Saved messages and sessions, newest first: every text album, or just
+    one. Each: {'path', 'rec', 'kind' (DRAFT = a message / SESSION), 'album'}."""
+    pairs = _albums.album_texts(album) if album else _albums.all_texts(None)
+    out = []
+    for path, rec in pairs:
+        kind = rec.get('kind')
+        if kind not in ('DRAFT', 'SESSION'):
+            continue
+        out.append({'path': path, 'rec': rec, 'kind': kind,
+                    'album': os.path.basename(os.path.dirname(path))})
+    return out
+
+
+def move_text(path, album):
+    """Move one saved message / session (and any side file with the same
+    name) to another text album. The SSTV gallery is not touched.
+    Returns the new path."""
+    import shutil
+    A = _albums
+    path = str(path)
+    src = os.path.dirname(path)
+    if os.path.basename(src) == album:
+        return path
+    A.ensure_album(album, A.TEXTS)
+    dest_dir = A.album_dir(album, A.TEXTS)
+    name = os.path.basename(path)
+    stem, ext = os.path.splitext(name)
+    new_stem, n = stem, 2
+    while os.path.exists(os.path.join(dest_dir, new_stem + ext)):
+        new_stem = f"{stem}_{n}"
+        n += 1
+    sides = [f for f in os.listdir(src) if f != name and os.path.splitext(f)[0] == stem]
+    dest = os.path.join(dest_dir, new_stem + ext)
+    shutil.move(path, dest)
+    for f in sides:
+        shutil.move(os.path.join(src, f), os.path.join(dest_dir, new_stem + os.path.splitext(f)[1]))
+    A._fsync_dir(dest_dir)
+    return dest

@@ -1,23 +1,30 @@
 """
 TELETYPE - text over audio for Atlas Mini (third program in the main menu).
 
-Drafts, saves, sends and receives text through the sound card in one of three
+Writes, saves, sends and receives text through the sound card in one of three
 modes: CONTESTIA, OLIVIA or MFSK16. Same look and controls as SSTV: curved
 arc menu at the bottom, amber CRT style.
 
-Menu:  DRFT  SAV  +SSTV  TX  RX  MEM  MODE   (Jase, 2026-11-28)
-  RX     listen on / off. Stays on like a chat room: it pauses by itself while
-         sending and carries on afterwards (an SSTV header heard while
-         listening jumps to SSTV)
-  DRFT   write the draft with the keyboard (ESC = done, ENTER = new line);
-         SAV, TX and +SSTV sit right next to it
-  SAV    unfolds SAVE SESSION (the whole chat, date/time stamped) and
-         SAVE DRAFT
-  TX     send the draft
-  +SSTV  attach the draft to SSTV's TX picture (saved automatically) and go there
-  MEM    unfolds MESSAGES (saved drafts: LOAD, DEL) and SESSIONS (saved chats:
-         OPEN to read, DEL)
-  MODE   CONTESTIA -> OLIVIA -> MFSK16
+Band:  RX  TX  COMPOSE  +SSTV  CLR  MORE   (Jase, 2026-12-17, same as the
+phone app; the physical back key leaves Teletype, no MENU button)
+  RX       listen on / off. Stays on like a chat room: it pauses by itself
+           while sending and carries on afterwards (an SSTV header heard
+           while listening jumps to SSTV)
+  TX       send the message (flashes while sending, press = stop)
+  COMPOSE  write the message: the T9 ring, or with a keyboard connected a
+           black typing box over the log. Reads DONE (lit) while writing.
+           The message waiting to go shows dim under the log ("» ").
+  +SSTV    attach the message to SSTV's TX picture (saved automatically)
+  CLR      ring SESSION / MESSAGE, each with a CLEAR ... / CANCEL ring
+  MORE     ring SAVED / SAVE / PROTOCOL
+           SAVED     saved messages and sessions together, newest first,
+                     with its own band ALL / ALBUM / CREATE / RENAME / DELETE
+                     (album management lives here); open one = LOAD / MOVE /
+                     DELETE ring
+           SAVE      SESSION / MESSAGE, then SAVE TO (album)
+           PROTOCOL  CONTESTIA / OLIVIA / MFSK16, the one in use lit
+
+The "draft" is called the MESSAGE everywhere the user sees it.
 
 Runs with the SSTV folder on sys.path (see modules/teletype_wrapper.py) so it
 shares SSTV's curved menu, CRT effects and audio I/O.
@@ -52,8 +59,8 @@ except ImportError:
     def _tc(rgb):
         return rgb
 
-# Main-menu style text + curved-menu style plotter box (Jase, 2026-11-30)
-from atlas_mini.common.menu_text import MenuText, AppearTracker, PlotterBox
+# Main-menu style text (Jase, 2026-11-30)
+from atlas_mini.common.menu_text import MenuText, AppearTracker
 from atlas_mini.common.rotary_dial import event_digit as _event_digit, DIAL_PULSE as _DIAL_PULSE
 from atlas_mini.common.number_box import NumberBox
 from atlas_mini.common import lock_screen as _lock
@@ -65,14 +72,17 @@ C = sstv_config
 W, H = C.SCREEN_WIDTH, C.SCREEN_HEIGHT
 CX, CY = W // 2, H // 2
 
-# RX and TX at the far left, RX nearest the left edge (Jase, 2026-11-29)
-BUTTONS = ["RX", "TX", "DRFT", "SAV", "+SSTV", "MEM", "MODE"]
-B_RX, B_TX, B_DRAFT, B_SAVE, B_SSTV, B_MEM, B_MODE = range(7)
-SAV_MENU = ["SAVE SESSION", "SAVE DRAFT"]
-MEM_MENU = ["MESSAGES", "SESSIONS", "ALBUMS"]   # ALBUMS: Teletype's own text albums (Jase, 2026-12-02)
-# MODE unfolds PROTOCOL / CLEAR DRAFT / CLEAR SESSION; pressing PROTOCOL
-# again and again cycles the mode shown in the menu, like SSTV (Jase, 2026-11-30)
-MODE_MENU = ["PROTOCOL", "CLEAR DRAFT", "CLEAR SESSION"]
+# New band (Jase, 2026-12-17): RX and TX still at the far left
+BUTTONS = ["RX", "TX", "COMPOSE", "+SSTV", "CLR", "MORE"]
+B_RX, B_TX, B_COMPOSE, B_SSTV, B_CLR, B_MORE = range(6)
+FOCUS_MSG = len(BUTTONS)        # the waiting message under the log (ENTER = COMPOSE)
+CLR_MENU = ["SESSION", "MESSAGE"]
+MORE_MENU = ["SAVED", "SAVE", "PROTOCOL"]
+SAVE_MENU = ["SESSION", "MESSAGE"]
+
+# MORE > SAVED has its own band (album management lives here, Jase 2026-12-17)
+SAVED_BUTTONS = ["ALL", "ALBUM", "CREATE", "RENAME", "DELETE"]
+S_ALL, S_ALBUM, S_CREATE, S_RENAME, S_DELETE = range(5)
 
 MAX_DRAFT = 500
 LOG_LINES_KEPT = 200
@@ -80,16 +90,24 @@ TEXT_TOP = 58
 TEXT_BOTTOM = 300
 TEXT_X0 = 70
 TEXT_W = 340
+MSG_PREFIX = "» "         # "» " in front of the waiting message
 PREBUFFER_S = 4.0          # audio kept for SSTV when an image starts
 IMAGE_FLASH_S = 1.0
+SAVED_ROWS = 5             # rows visible in MORE > SAVED
+PREVIEW_CHARS = 60
 
 
 class View:
     MAIN = 0
-    DRAFT = 1
-    SAVED = 2        # list of saved messages or saved sessions (self.list_kind)
-    READ = 3         # reading one saved session
-    ALBUMS = 4       # Teletype's own text albums (never in the SSTV gallery)
+    DRAFT = 1        # keyboard typing box over the log
+    SAVED = 2        # MORE > SAVED: messages and sessions
+    READ = 3         # one saved message / session opened
+
+
+def _short_time(t):
+    """'2026-12-17 08:59:12' -> '12-17 08:59'."""
+    t = t or ''
+    return t[5:16] if len(t) >= 16 else t
 
 
 class TeletypeApp:
@@ -106,18 +124,15 @@ class TeletypeApp:
         self.clock = pygame.time.Clock()
         self.crt = CRTEffects(W, H)
         self.crt_transition = CRTTransition(screen)
-        self.menu = CurvedMenu(W, H, BUTTONS, info_segments=2)
+        self.menu = CurvedMenu(W, H, list(BUTTONS), info_segments=2)
+        self.saved_menu = CurvedMenu(W, H, list(SAVED_BUTTONS), info_segments=2)
         self.sub = ArcSubmenu(W, H)
-        self.list_kind = 'messages'
-        self.read_lines = []
-        self.read_title = ''
-        self.read_scroll = 0
+        self.sub_root = None          # which ring is open: clr / more / album_del / item
 
         self.font_log = pygame.font.Font(None, 21)
         self.font_small = pygame.font.Font(None, 16)
         self.font_tiny = pygame.font.Font(None, 14)
         self.font_big = pygame.font.Font(None, 34)
-        self.font_action = pygame.font.Font(None, C.ACTION_BAR_FONT_SIZE)
         # message text drawn like the main menu (outline, fill, pulse, render-in)
         self.mt_log = MenuText(21)
         self.mt_small = MenuText(17)
@@ -125,21 +140,19 @@ class TeletypeApp:
         self.log_seen = AppearTracker()
         self.draft_seen = AppearTracker()
         self.read_seen = AppearTracker()
-        self.draft_plot = PlotterBox()
-        # T9 ring from the Comm Terminal for writing the draft with the knob
+        # T9 ring from the Comm Terminal for writing with the knob
         # (Jase, 2026-11-30); loaded the first time it opens
         self.ring = None
         self.ring_open = False
         self.name_box = None          # album name typed on a keyboard (no ring)
         # the ring's modules take ~2 s to import on the Pi: load them in the
-        # background now so DRFT opens straight away
+        # background now so COMPOSE opens straight away
         threading.Thread(target=self._preload_ring, daemon=True).start()
 
         self.view = View.MAIN
         self.focus = B_RX
         self.pulse = 0.0
         self.mode = store.get_mode()
-        self.proto_pick = None      # mode before the PROTOCOL knob picker opened
         self.number_box = NumberBox()     # dialled protocol number (Jase, 2026-11-30)
         self.session = store.SESSION
         self.log = self.session['log']
@@ -162,37 +175,32 @@ class TeletypeApp:
         self.tx_t0 = 0.0
         self.tx_dur = 1.0
 
-        # saved list
-        self.saved = []
-        self.saved_focus = 0
-        self.saved_sel = 0
-        self.saved_scroll = 0
-        self.confirm = None          # (text, callback) while a YES/NO is up
-        self.confirm_yes = False
+        # MORE > SAVED
+        self.saved_album = None       # None = ALL, else one text album
+        self.saved_items = []
+        self.sv_focus = 0             # row index, or len(rows) + band button
+        self.sv_scroll = 0
+        self.item = None              # the opened saved item (View.READ)
+        self.read_lines = []
+        self.read_title = ''
+        self.read_sub = ''
+        self.read_scroll = 0
 
         self.notice = ''
         self.notice_t = 0.0
         self.cursor_t = 0.0
-        self._bg = None
         self._prev_view = self.view
         self._pre_surface = None
 
-        self.picker = None            # SAVE TO album list while open
+        self.picker = None            # SAVE TO / ALBUM / MOVE TO list while open
         self.naming = None            # T9 ring renaming an album: callback(text)
-        self.albums = []              # MEM > ALBUMS
-        self.alb_focus = 'delete'
-        self.alb_scroll = 0
-        self.alb_select = None        # set of ticked albums (DELETE)
-        self.alb_rename = False
-        self.cur_album = None
-        self.album_recs = []
         view = opts.get('view')
         if view == 'saved':
             self._open_saved()
         elif view == 'draft':
             self._open_ring()
         if self.for_sstv:
-            self._note("+SSTV ATTACHES THE DRAFT")
+            self._note("+SSTV ATTACHES THE MESSAGE")
 
     # ─── helpers ───────────────────────────────────────────────────────────
 
@@ -203,6 +211,13 @@ class TeletypeApp:
     @draft.setter
     def draft(self, v):
         self.session['draft'] = v[:MAX_DRAFT]
+
+    @property
+    def writing(self):
+        return self.view == View.DRAFT or (self.ring_open and not self.naming)
+
+    def _log_has_text(self):
+        return any(t.strip() for _, t in self.log)
 
     def _note(self, text):
         self.notice = text
@@ -221,27 +236,6 @@ class TeletypeApp:
     def _pulse(self, color, speed=3.0, amount=0.3):
         p = 1.0 - amount + amount * math.sin(self.pulse * speed)
         return tuple(max(0, min(255, int(c * p))) for c in color)
-
-    def _wrap(self, text, font, width):
-        out = []
-        for para in text.split('\n'):
-            line = ''
-            for word in para.split(' '):
-                trial = word if not line else line + ' ' + word
-                if font.size(trial)[0] <= width:
-                    line = trial
-                    continue
-                if line:
-                    out.append(line)
-                while font.size(word)[0] > width and len(word) > 1:
-                    cut = len(word)
-                    while cut > 1 and font.size(word[:cut])[0] > width:
-                        cut -= 1
-                    out.append(word[:cut])
-                    word = word[cut:]
-                line = word
-            out.append(line)
-        return out
 
     # ─── audio ─────────────────────────────────────────────────────────────
 
@@ -290,6 +284,8 @@ class TeletypeApp:
             return
         self.decoder.feed(x)
         for _, text in self.decoder.poll():
+            # the whole RX line is redrawn as it grows, so emoji code words
+            # (:1F602:) turn into glyphs once complete (common/glyphs.py)
             self._add_log('rx', text)
             store.log_received(text, self.mode)
 
@@ -310,7 +306,7 @@ class TeletypeApp:
     def _send(self):
         text = self.draft.strip('\n')
         if not text.strip():
-            self._note("DRAFT IS EMPTY")
+            self._note("MESSAGE IS EMPTY")
             return
         if self.sending:
             return
@@ -335,7 +331,9 @@ class TeletypeApp:
         self.tx_t0 = time.time()
         self.sending = True
         self._add_log('tx', m.charset_filter(text))
-        self.draft = ''          # sent: clear the draft box (Jase, 2026-11-30)
+        self.draft = ''          # sent: clear the message (Jase, 2026-11-30)
+        if self.focus == FOCUS_MSG:
+            self.focus = B_TX
 
         def run():
             try:
@@ -349,7 +347,7 @@ class TeletypeApp:
 
         threading.Thread(target=run, daemon=True).start()
 
-    # ─── actions ───────────────────────────────────────────────────────────
+    # ─── band actions ──────────────────────────────────────────────────────
 
     def _activate(self, b):
         if b == B_RX:
@@ -365,24 +363,186 @@ class TeletypeApp:
                 self._note("TX STOPPED")
             else:
                 self._send()
-        elif b == B_DRAFT:
+        elif b in (B_COMPOSE, FOCUS_MSG):
             self._open_ring()
-        elif b == B_SAVE:
-            self.sub.open(SAV_MENU, self.menu.button_angles[B_SAVE],
-                          disabled=[not any(t.strip() for _, t in self.log), not self.draft.strip()])
-        elif b == B_MEM:
-            self.sub.open(MEM_MENU, self.menu.button_angles[B_MEM])
-        elif b == B_MODE:
-            dis = [False, not self.draft, not any(t.strip() for _, t in self.log)]
-            self.sub.open(MODE_MENU, self.menu.button_angles[B_MODE], disabled=dis)
+        elif b == B_CLR:
+            self._open_sub('clr', CLR_MENU, self.menu.button_angles[B_CLR],
+                           disabled=[not self._log_has_text(), not self.draft.strip()])
+        elif b == B_MORE:
+            self._open_sub('more', MORE_MENU, self.menu.button_angles[B_MORE],
+                           disabled=[False, not self._log_has_text() and not self.draft.strip(), False])
         elif b == B_SSTV:
             self._add_to_sstv()
 
-    # ─── T9 ring draft ──────────────────────────────────────────────────────
+    def _open_sub(self, root, items, angle, disabled=None, lit=None):
+        self.sub_root = root
+        self.sub.open(items, angle, disabled=disabled)
+        if lit:
+            self.sub.levels[-1].lit = list(lit)
+
+    def _push(self, items, disabled=None, lit=None):
+        self.sub.push(items, disabled=disabled)
+        if lit:
+            self.sub.levels[-1].lit = list(lit)
+
+    def _close_sub(self):
+        self.sub.close()
+        self.sub_root = None
+
+    def _sub_path(self):
+        """Labels picked on the levels below the top one."""
+        return [l.items[l.selected] for l in self.sub.levels[:-1]]
+
+    def _sub_enter(self):
+        item = self.sub.selected_item()
+        if item is None:
+            return
+        path = self._sub_path()
+        root = self.sub_root
+        if item == "CANCEL":
+            self.sub.back()
+            if not self.sub.active:
+                self.sub_root = None
+            return
+
+        if root == 'clr':
+            if not path:
+                # every clear asks first (Jase, 2026-12-17)
+                self._push(["CLEAR " + item, "CANCEL"], lit=[True, False])
+            elif item == "CLEAR SESSION":
+                self._close_sub()
+                self._clear_session()
+            elif item == "CLEAR MESSAGE":
+                self._close_sub()
+                self._clear_draft()
+
+        elif root == 'more':
+            if not path:
+                if item == "SAVED":
+                    self._close_sub()
+                    self._open_saved()
+                elif item == "SAVE":
+                    self._push(SAVE_MENU, disabled=[not self._log_has_text(), not self.draft.strip()])
+                elif item == "PROTOCOL":
+                    names = tty_modem.MODE_NAMES
+                    self._push(names, lit=[n == self.mode for n in names])
+                    self.sub.levels[-1].selected = names.index(self.mode) if self.mode in names else 0
+            elif path[0] == "SAVE":
+                self._close_sub()
+                if item == "SESSION":
+                    self._save_session()
+                else:
+                    self._save_message()
+            elif path[0] == "PROTOCOL":
+                # picking switches straight away; the ring stays open so the
+                # new one shows lit (Jase, 2026-12-17)
+                self._set_mode(item)
+
+        elif root == 'album_del':
+            name = self.saved_album
+            self._close_sub()
+            if name:
+                store._albums.delete_album(name, store._albums.TEXTS)
+                print(f"[TTY] deleted album {name}")
+                self.saved_album = None
+                self._load_saved_items()
+                self.sv_focus = 0 if self.saved_items else self._sv_btn(S_ALL)
+                self._note(name + " DELETED")
+
+        elif root == 'item':
+            if not path:
+                if item == "LOAD":
+                    self._close_sub()
+                    self._load_item()
+                elif item == "MOVE":
+                    self._move_item()
+                elif item == "DELETE":
+                    what = "MESSAGE" if self.item and self.item['kind'] == 'DRAFT' else "SESSION"
+                    self._push(["DELETE " + what, "CANCEL"], lit=[True, False])
+            elif item.startswith("DELETE"):
+                self._close_sub()
+                self._delete_item()
+
+    def _set_mode(self, mode):
+        if mode not in tty_modem.MODE_NAMES:
+            return
+        if mode != self.mode:
+            self.mode = mode
+            store.set_mode(self.mode)
+            if self.listening:
+                self._make_decoder()
+        self._note(self.mode)
+        self._refresh_proto_lit()
+
+    def _refresh_proto_lit(self):
+        if self.sub_root == 'more' and self.sub.depth() == 2 and self._sub_path() == ["PROTOCOL"]:
+            self.sub.levels[-1].lit = [n == self.mode for n in self.sub.levels[-1].items]
+
+    def _save_session(self):
+        if not self._log_has_text():
+            self._note("NOTHING TO SAVE")
+            return
+        log = list(self.log)
+        self._ask_album("SAVE TO", lambda a: self._note("SESSION SAVED TO " + a)
+                        if store.save_session(log, self.mode, album=a)
+                        else self._note("NOTHING TO SAVE"))
+
+    def _save_message(self):
+        if not self.draft.strip():
+            self._note("MESSAGE IS EMPTY")
+            return
+        text = self.draft
+        self._ask_album("SAVE TO", lambda a: (store.save_message(text, album=a),
+                                              self._note("MESSAGE SAVED TO " + a)))
+
+    def _ask_album(self, title, on_album, exclude=()):
+        """Album list (SAVE TO / ALBUM / MOVE TO), Teletype's text albums only."""
+        try:
+            from albums import AlbumPicker
+        except Exception as e:
+            print(f"[TTY] album list unavailable: {e}")
+            if title == "SAVE TO":
+                on_album(store._albums.TELETYPE)
+            return
+
+        def picked(name):
+            self.picker = None
+            on_album(name)
+
+        def cancel():
+            self.picker = None
+        self.picker = AlbumPicker(title, picked, cancel, exclude=exclude, root=store._albums.TEXTS)
+
+    def _clear_draft(self):
+        self.draft = ''
+        if self.focus == FOCUS_MSG:
+            self.focus = B_COMPOSE
+        self._note("MESSAGE CLEARED")
+
+    def _clear_session(self):
+        """Empties the chat on screen; saved sessions are not touched."""
+        self.session['trimmed'] = self.session.get('trimmed', 0) + len(self.log)
+        del self.log[:]
+        self._note("SESSION CLEARED")
+
+    def _add_to_sstv(self):
+        text = self.draft.strip('\n')
+        if not text.strip():
+            self._note("MESSAGE IS EMPTY")
+            return
+        store.save_message(text, source='sstv')     # attached texts are saved
+        if self.shared_state is None:
+            self._note("SAVED (NO SSTV)")
+            return
+        self.shared_state['sstv_attach_text'] = text
+        self.shared_state['next_module'] = ('sstv', {})
+        self.running = False
+
+    # ─── COMPOSE: T9 ring / keyboard box ───────────────────────────────────
 
     def _preload_ring(self):
         """Background: import the ring, then (once Teletype has settled)
-        render its expensive frames on a spare ring so DRFT opens and runs
+        render its expensive frames on a spare ring so COMPOSE opens and runs
         smoothly."""
         try:
             from . import t9_draft
@@ -394,10 +554,10 @@ class TeletypeApp:
             print(f"[TTY] T9 ring preload failed: {e}")
 
     def _open_ring(self):
-        """DRFT opens the T9 ring with the draft in it. Typing a letter on
-        a USB keyboard switches to the old keyboard draft box instead.
-        With a keyboard connected (USB / Bluetooth) the draft box opens
-        straight away, no ring (Jase, 2026-12-05)."""
+        """COMPOSE opens the T9 ring with the message in it. Typing a letter
+        on a USB keyboard switches to the keyboard box instead. With a
+        keyboard connected (USB / Bluetooth) the keyboard box opens straight
+        away, no ring (Jase, 2026-12-05)."""
         if _keyboard_connected():
             self.view = View.DRAFT
             self.cursor_t = time.time()
@@ -406,7 +566,7 @@ class TeletypeApp:
             try:
                 from .t9_draft import DraftRing
                 self.ring = DraftRing(self.screen, self._ring_done, self._ring_cancel)
-            except Exception as e:      # ring unavailable: keyboard draft as before
+            except Exception as e:      # ring unavailable: keyboard box as before
                 print(f"[TTY] T9 ring unavailable: {e}")
                 self.view = View.DRAFT
                 return
@@ -443,7 +603,7 @@ class TeletypeApp:
             return
         if (len(ch) == 1 and ch.isprintable() and ch != ' '
                 and ev.key not in (pygame.K_RETURN, pygame.K_KP_ENTER)):
-            # a real keyboard is being used: carry on in the keyboard draft box
+            # a real keyboard is being used: carry on in the keyboard box
             self.draft = self.ring.text_so_far() + ch
             self.ring_open = False
             self.view = View.DRAFT
@@ -453,475 +613,6 @@ class TeletypeApp:
             self.ring.delete()
             return
         self.ring.handle_key(ev)
-
-    def _sub_enter(self):
-        item = self.sub.selected_item()
-        if item is None:
-            return
-        if item == "PROTOCOL":
-            # Press = pick PROTOCOL (lit), knob scrolls the modes in the mode
-            # box, press again = confirm (Jase, 2026-12-02). Was: each press
-            # stepped to the next mode.
-            if self.proto_pick is None:
-                self.proto_pick = self.mode
-                self.sub.levels[-1].editing = self.sub.levels[-1].selected
-            else:
-                self._proto_pick_done(True)
-            return
-        self.sub.close()
-        if item == "SAVE SESSION":
-            if any(t.strip() for _, t in self.log):
-                self._ask_album(lambda a: self._note("SESSION SAVED TO " + a)
-                                if store.save_session(self.log, self.mode, album=a)
-                                else self._note("NOTHING TO SAVE"))
-            else:
-                self._note("NOTHING TO SAVE")
-        elif item == "SAVE DRAFT":
-            if self.draft.strip():
-                text = self.draft
-                self._ask_album(lambda a: (store.save_message(text, album=a),
-                                           self._note("DRAFT SAVED TO " + a)))
-            else:
-                self._note("DRAFT IS EMPTY")
-        elif item == "MESSAGES":
-            self._open_saved()
-        elif item == "SESSIONS":
-            self._open_sessions()
-        elif item == "ALBUMS":
-            self._open_albums()
-        elif item == "CLEAR DRAFT":
-            self._clear_draft()          # no YES/NO (Jase, 2026-11-30)
-        elif item == "CLEAR SESSION":
-            self.confirm = ("CLEAR SESSION?", self._clear_session)
-            self.confirm_yes = False
-
-    def _ask_album(self, on_album):
-        """SAVE TO: which album (albums revamp, Jase 2026-12-02)."""
-        try:
-            from albums import AlbumPicker
-        except Exception as e:
-            print(f"[TTY] album list unavailable: {e}")
-            on_album(store._albums.TELETYPE)
-            return
-
-        def picked(name):
-            self.picker = None
-            on_album(name)
-
-        def cancel():
-            self.picker = None
-        self.picker = AlbumPicker("SAVE TO", picked, cancel, root=store._albums.TEXTS)
-
-    def _proto_pick_done(self, confirm):
-        """End the PROTOCOL knob picker: confirm keeps the mode shown, cancel restores."""
-        if self.proto_pick is None:
-            return
-        if confirm and self.mode != self.proto_pick:
-            store.set_mode(self.mode)
-            if self.listening:
-                self._make_decoder()
-            self._note(self.mode)
-        elif not confirm:
-            self.mode = self.proto_pick
-        self.proto_pick = None
-        if self.sub.levels:
-            self.sub.levels[-1].editing = None
-
-    def _clear_draft(self):
-        self.draft = ''
-        self._note("DRAFT CLEARED")
-
-    def _clear_session(self):
-        """Empties the chat on screen; saved sessions are not touched."""
-        self.session['trimmed'] = self.session.get('trimmed', 0) + len(self.log)
-        del self.log[:]
-        self._note("SESSION CLEARED")
-
-    def _open_sessions(self):
-        sess = store.load_sessions()
-        self.sessions = sess
-        self.saved = []
-        for se in sess:
-            first = next((t for _, t in se['log'] if t.strip()), '').replace('\n', ' ')
-            self.saved.append({'text': first or '(empty)', 'time': se.get('time', ''),
-                               'source': f"{len(se['log'])} lines {se.get('mode', '')}  {se.get('album', '')}"})
-        self.list_kind = 'sessions'
-        self.saved_focus = 0
-        self.saved_sel = 0
-        self.saved_scroll = 0
-        self.view = View.SAVED
-
-    def _open_session(self, idx):
-        if not (0 <= idx < len(self.sessions)):
-            return
-        se = self.sessions[idx]
-        self.read_title = se.get('time', '')
-        lines = []
-        for kind, text in se['log']:
-            prefix = '> ' if kind == 'tx' else ''
-            for ln in self.mt_log.wrap(prefix + text, TEXT_W):
-                lines.append((kind, ln))
-        self.read_lines = lines
-        self.read_scroll = 0
-        self.read_seen.reset()
-        self.view = View.READ
-
-    def _add_to_sstv(self):
-        text = self.draft.strip('\n')
-        if not text.strip():
-            self._note("DRAFT IS EMPTY")
-            return
-        store.save_message(text, source='sstv')     # attached texts are saved
-        if self.shared_state is None:
-            self._note("SAVED (NO SSTV)")
-            return
-        self.shared_state['sstv_attach_text'] = text
-        self.shared_state['next_module'] = ('sstv', {})
-        self.running = False
-
-    def _open_saved(self):
-        self.list_kind = 'messages'
-        self.saved = store.load_saved()
-        self.saved_focus = 0
-        self.saved_sel = 0
-        self.saved_scroll = 0
-        self.view = View.SAVED
-
-    # ─── input ─────────────────────────────────────────────────────────────
-
-    def _handle_events(self):
-        for ev in pygame.event.get():
-            if ev.type == pygame.QUIT:
-                self.running = False
-                self._quit_app = True
-                return
-            if self.ring_open and ev.type in (pygame.KEYDOWN, pygame.KEYUP):
-                self._key_ring(ev)
-                continue
-            if self.name_box is not None:
-                if ev.type == pygame.KEYDOWN:
-                    self.name_box.handle_event(ev)
-                continue
-            if (self.view == View.MAIN and not self.confirm and not self.ring_open
-                    and self.picker is None
-                    and (self.number_box.active or ev.type == _DIAL_PULSE
-                         or _event_digit(ev) is not None)):
-                if not self.number_box.active:
-                    self.number_box.set_list(tty_modem.MODE_NAMES, first=1,
-                                             on_pick=self._pick_protocol)
-                if self.number_box.handle_event(ev):
-                    continue
-            if ev.type != pygame.KEYDOWN:
-                continue
-            if self.picker is not None:
-                self.picker.key(_remap_arrows(ev, vertical=False).key)
-                continue
-            if self.view == View.DRAFT:
-                self._key_draft(ev)
-                continue
-            ev = _remap_arrows(ev, vertical=False)
-            if self.confirm and self.view == View.MAIN:
-                self._key_confirm(ev.key)
-            elif self.sub.active:
-                self._key_sub(ev.key)
-            elif self.view == View.SAVED:
-                self._key_saved(ev.key)
-            elif self.view == View.READ:
-                self._key_read(ev.key)
-            elif self.view == View.ALBUMS:
-                self._key_albums(ev.key)
-            else:
-                self._key_main(ev.key)
-
-    def _pick_protocol(self, n):
-        """Dial 1 CONTESTIA, 2 OLIVIA, 3 MFSK16 (Jase, 2026-11-30)."""
-        names = tty_modem.MODE_NAMES
-        if not 1 <= n <= len(names):
-            return
-        if self.proto_pick is not None:      # dialled while the knob picker was open
-            self.proto_pick = None
-            if self.sub.levels:
-                self.sub.levels[-1].editing = None
-        self.mode = names[n - 1]
-        store.set_mode(self.mode)
-        if self.listening:
-            self._make_decoder()
-        self._note(self.mode)
-
-    def _key_confirm(self, key):
-        if key in (pygame.K_LEFT, pygame.K_RIGHT):
-            self.confirm_yes = not self.confirm_yes
-        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            cb = self.confirm[1]
-            yes = self.confirm_yes
-            self.confirm = None
-            if yes:
-                cb()
-        elif key in (pygame.K_ESCAPE, pygame.K_BACKSPACE, pygame.K_SPACE):
-            self.confirm = None
-
-    def _key_sub(self, key):
-        if self.proto_pick is not None:
-            names = tty_modem.MODE_NAMES
-            if key in (pygame.K_LEFT, pygame.K_RIGHT):
-                step = -1 if key == pygame.K_LEFT else 1
-                self.mode = names[(names.index(self.mode) + step) % len(names)]
-            elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                self._proto_pick_done(True)
-            elif key in (pygame.K_ESCAPE, pygame.K_BACKSPACE, pygame.K_SPACE):
-                self._proto_pick_done(False)
-            return
-        if key == pygame.K_LEFT:
-            self.sub.move(-1)
-        elif key == pygame.K_RIGHT:
-            self.sub.move(1)
-        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            self._sub_enter()
-        elif key in (pygame.K_ESCAPE, pygame.K_BACKSPACE, pygame.K_SPACE):
-            self.sub.back()
-
-    def _key_read(self, key):
-        n = max(0, len(self.read_lines) - self.READ_ROWS)
-        if key == pygame.K_LEFT:
-            self.read_scroll = max(0, self.read_scroll - 1)
-        elif key == pygame.K_RIGHT:
-            self.read_scroll = min(n, self.read_scroll + 1)
-        elif key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_KP_ENTER):
-            self.view = View.SAVED
-
-    # ─── MEM > ALBUMS: Teletype's own text albums (Jase, 2026-12-02) ───────
-    # Texts never go in the SSTV picture gallery. Top row DELETE / CREATE /
-    # RENAME like the gallery; press an album = its messages and sessions
-    # (LOAD or OPEN, DEL, DEL ALL).
-
-    def _open_albums(self, focus=None):
-        A = store._albums
-        self.albums = A.list_albums(A.TEXTS)
-        self.alb_select = None
-        self.alb_rename = False
-        if focus in self.albums:
-            self.alb_focus = self.albums.index(focus)
-        elif not isinstance(self.alb_focus, int) or self.alb_focus >= len(self.albums):
-            self.alb_focus = 0 if self.albums else 'create'
-        self.view = View.ALBUMS
-
-    def _alb_stops(self):
-        if self.alb_select is not None:
-            row = ['del_n', 'cancel']
-        elif self.alb_rename:
-            row = ['rename_on', 'cancel']
-        else:
-            row = ['delete', 'create', 'rename']
-        return row + list(range(len(self.albums)))
-
-    def _alb_row(self):
-        if self.alb_select is not None:
-            return [(f"DELETE {len(self.alb_select)}", 'del_n'), ("CANCEL", 'cancel')]
-        if self.alb_rename:
-            return [("RENAME", 'rename_on'), ("CANCEL", 'cancel')]
-        return [("DELETE", 'delete'), ("CREATE", 'create'), ("RENAME", 'rename')]
-
-    def _key_albums(self, key):
-        A = store._albums
-        if self.confirm:
-            self._key_confirm(key)
-            return
-        stops = self._alb_stops()
-        if self.alb_focus not in stops:
-            self.alb_focus = stops[0]
-        i = stops.index(self.alb_focus)
-        if key in (pygame.K_LEFT, pygame.K_RIGHT):
-            self.alb_focus = stops[(i + (-1 if key == pygame.K_LEFT else 1)) % len(stops)]
-            return
-        if key == pygame.K_ESCAPE:
-            if self.alb_select is not None or self.alb_rename:
-                self.alb_select = None
-                self.alb_rename = False
-            else:
-                self.view = View.MAIN
-            return
-        if key not in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            return
-        f = self.alb_focus
-        if f == 'delete':
-            self.alb_select = set()
-            self.alb_focus = 0 if self.albums else 'cancel'
-        elif f == 'rename':
-            self.alb_rename = True
-            self.alb_focus = 0 if self.albums else 'cancel'
-        elif f == 'create':
-            name = A.create_album(root=A.TEXTS)
-            self._open_albums(name)
-            self._note(f"{name} CREATED")
-        elif f in ('cancel', 'rename_on'):
-            self.alb_select = None
-            self.alb_rename = False
-        elif f == 'del_n':
-            names = sorted(self.alb_select or ())
-            if names:
-                what = names[0] if len(names) == 1 else f"{len(names)} ALBUMS"
-                self.confirm = (f"DELETE {what}?", lambda: self._delete_albums(names))
-                self.confirm_yes = False
-        elif isinstance(f, int) and f < len(self.albums):
-            name = self.albums[f]
-            if self.alb_select is not None:
-                self.alb_select ^= {name}
-            elif self.alb_rename:
-                self._rename_album(name)
-            else:
-                self._open_album(name)
-
-    def _delete_albums(self, names):
-        A = store._albums
-        for n in names:
-            A.delete_album(n, A.TEXTS)
-            print(f"[TTY] deleted album {n}")
-        self._open_albums()
-        self._note("DELETED")
-
-    def _rename_album(self, old):
-        A = store._albums
-
-        def done(text):
-            try:
-                new = A.rename_album(old, text, A.TEXTS)
-            except OSError as e:
-                print(f"[TTY] rename failed: {e}")
-                self._note("RENAME FAILED")
-                return
-            if new is None:
-                self._note("NAME TAKEN" if A.clean_name(text) else "NO NAME")
-                return
-            if A.last_used(A.TEXTS) == old:
-                A.set_last_used(new, A.TEXTS)
-            self._open_albums(new)
-            if new != old:
-                self._note("RENAMED")
-        if _keyboard_connected():
-            # keyboard connected: type the name in a box, no ring (Jase, 2026-12-05)
-            def close():
-                self.name_box = None
-
-            def typed(text):
-                close()
-                done(text)
-            self.name_box = NameBox("ALBUM NAME", old, typed, close)
-            return
-        self._open_ring()
-        if self.ring_open:            # (no ring: nothing to rename with)
-            self.naming = done
-            self.ring.open(old)
-        elif self.view == View.DRAFT:
-            self.view = View.ALBUMS
-
-    def _open_album(self, name):
-        A = store._albums
-        self.cur_album = name
-        self.album_recs = A.album_texts(name)
-        self.saved = []
-        for path, rec in self.album_recs:
-            if rec.get('kind') == 'SESSION':
-                log = rec.get('log', [])
-                first = next((t for _, t in log if t.strip()), '').replace('\n', ' ')
-                self.saved.append({'text': first or '(empty)', 'time': rec.get('time', ''),
-                                   'source': f"SESSION  {len(log)} lines {rec.get('mode', '')}"})
-            else:
-                self.saved.append({'text': rec.get('text', ''), 'time': rec.get('time', '')[:16],
-                                   'source': 'MESSAGE'})
-        self.list_kind = 'album'
-        self.saved_focus = 0
-        self.saved_sel = 0
-        self.saved_scroll = 0
-        self.view = View.SAVED
-
-    def _album_open_item(self, idx):
-        if not (0 <= idx < len(self.album_recs)):
-            return
-        path, rec = self.album_recs[idx]
-        if rec.get('kind') == 'SESSION':
-            self.sessions = [dict(rec, log=rec.get('log', []))]
-            self._open_session(0)
-        else:
-            self.saved_sel = idx
-            self._load_saved()
-
-    def _album_delete(self, paths):
-        for p in paths:
-            store._albums.delete_item(p)
-        sel = self.saved_sel
-        self._open_album(self.cur_album)
-        self.saved_sel = max(0, min(sel, len(self.saved) - 1))
-        self.saved_focus = self.saved_sel if self.saved else len(self.saved)
-        self._note("DELETED")
-
-    def _draw_albums(self):
-        A = store._albums
-        self.mt_big.draw(self.screen, "ALBUMS", CX, 52, C.COLOR_BRIGHT, center=True)
-        # top row: DELETE / CREATE / RENAME (gallery style)
-        row = self._alb_row()
-        widths = [self.font_action.size(lab)[0] + 16 for lab, _ in row]
-        x = (W - (sum(widths) + 12 * (len(row) - 1))) // 2
-        for (lab, stop), w in zip(row, widths):
-            focused = self.alb_focus == stop
-            lit = stop in ('rename_on',) or (stop == 'del_n' and self.alb_select)
-            col = self._pulse(C.COLOR_HIGHLIGHT) if focused else (C.COLOR_BRIGHT if lit else C.COLOR_DIM)
-            if focused:
-                pygame.draw.rect(self.screen, col, (x, 74, w, 22), 1)
-            self._text(lab, x + w // 2, 85, self.font_action, col, center=True)
-            x += w + 12
-        if not self.albums:
-            self._text("NO ALBUMS", CX, 200, self.font_small, C.COLOR_DIM, center=True)
-        rows_visible = 6
-        f = self.alb_focus
-        if isinstance(f, int):
-            if f < self.alb_scroll:
-                self.alb_scroll = f
-            elif f >= self.alb_scroll + rows_visible:
-                self.alb_scroll = f - rows_visible + 1
-        else:
-            self.alb_scroll = 0
-        y = 106
-        for i in range(self.alb_scroll, min(len(self.albums), self.alb_scroll + rows_visible)):
-            name = self.albums[i]
-            rect = pygame.Rect(CX - 150, y, 300, 36)
-            focused = f == i
-            ticked = self.alb_select is not None and name in self.alb_select
-            if ticked:
-                fill = pygame.Surface(rect.size, pygame.SRCALPHA)
-                fill.fill((*C.COLOR_FAINT, 70))
-                self.screen.blit(fill, rect)
-            col = self._pulse(C.COLOR_HIGHLIGHT) if focused else (C.COLOR_BRIGHT if ticked else C.COLOR_DIM)
-            pygame.draw.rect(self.screen, col, rect, 2 if focused else 1)
-            self.mt_log.draw(self.screen, name, rect.x + 10, rect.y + 9,
-                             C.COLOR_HIGHLIGHT if focused else C.COLOR_TEXT, line_index=i)
-            n = len(A.items(name, A.TEXTS))
-            self._text(str(n), rect.right - 12, rect.y + 18, self.font_small, C.COLOR_DIM)
-            if ticked:
-                tx, ty = rect.right - 40, rect.y + 10
-                pygame.draw.rect(self.screen, C.COLOR_TEXT, (tx, ty, 16, 16))
-                pygame.draw.lines(self.screen, (0, 0, 0), False,
-                                  [(tx + 3, ty + 8), (tx + 7, ty + 12), (tx + 13, ty + 4)], 2)
-            y += 42
-        if len(self.albums) > rows_visible and isinstance(f, int):
-            self._text(f"{f + 1}/{len(self.albums)}", CX, 366, self.font_tiny, C.COLOR_DIM, center=True)
-        if self.notice and time.time() - self.notice_t < 2.5:
-            self._text(self.notice, CX, 400, self.font_small, self._pulse(C.COLOR_HIGHLIGHT, 4.0), center=True)
-        if self.confirm:
-            self._draw_confirm()
-
-    def _key_main(self, key):
-        n = len(BUTTONS)
-        if key == pygame.K_LEFT:
-            self.focus = (self.focus - 1) % n
-        elif key == pygame.K_RIGHT:
-            self.focus = (self.focus + 1) % n
-        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            self._activate(self.focus)
-        elif key == pygame.K_ESCAPE:
-            if self.sending:
-                self.audio_out.stop()
-                return
-            self.running = False
 
     def _key_draft(self, ev):
         key = ev.key
@@ -944,114 +635,306 @@ class TeletypeApp:
                 self.draft = self.draft + ch
         self.cursor_t = time.time()
 
-    READ_ROWS = 11
+    # ─── MORE > SAVED: messages + sessions, album management ───────────────
 
-    @property
-    def SAVED_ACTIONS(self):
-        # no BACK: holding the knob goes back (Jase, 2026-12-02)
-        if self.list_kind == 'album':
-            rec = self.album_recs[self.saved_sel][1] if 0 <= self.saved_sel < len(self.album_recs) else {}
-            return ["OPEN" if rec.get('kind') == 'SESSION' else "LOAD", "DEL", "DEL ALL"]
-        return ["OPEN", "DEL"] if self.list_kind == 'sessions' else ["LOAD", "DEL"]
+    def _sv_btn(self, b):
+        return len(self.saved_items) + b
+
+    def _sv_disabled(self):
+        dis = [False] * len(SAVED_BUTTONS)
+        dis[S_RENAME] = dis[S_DELETE] = self.saved_album is None   # only with one album shown
+        return dis
+
+    def _sv_stops(self):
+        dis = self._sv_disabled()
+        return list(range(len(self.saved_items))) + [
+            self._sv_btn(b) for b in range(len(SAVED_BUTTONS)) if not dis[b]]
+
+    def _load_saved_items(self):
+        A = store._albums
+        if self.saved_album and self.saved_album not in A.list_albums(A.TEXTS):
+            self.saved_album = None
+        self.saved_items = store.saved_items(self.saved_album)
+
+    def _open_saved(self, album=None):
+        """MORE > SAVED (also SSTV's ADD TEXT > SAVED). Opens on ALL."""
+        self.saved_album = album
+        self._load_saved_items()
+        self.sv_focus = 0 if self.saved_items else self._sv_btn(S_ALL)
+        self.sv_scroll = 0
+        self.view = View.SAVED
+
+    def _show_album(self, name, focus_btn=None):
+        self.saved_album = name
+        self._load_saved_items()
+        self.sv_scroll = 0
+        if focus_btn is not None:
+            self.sv_focus = self._sv_btn(focus_btn)
+        else:
+            self.sv_focus = 0 if self.saved_items else self._sv_btn(S_ALBUM)
 
     def _key_saved(self, key):
-        items = self.saved
-        total = len(items) + len(self.SAVED_ACTIONS)
-        if self.confirm:
-            if key in (pygame.K_LEFT, pygame.K_RIGHT):
-                self.confirm_yes = not self.confirm_yes
-            elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                cb = self.confirm[1]
-                yes = self.confirm_yes
-                self.confirm = None
-                if yes:
-                    cb()
-            elif key == pygame.K_ESCAPE:
-                self.confirm = None
+        stops = self._sv_stops()
+        if self.sv_focus not in stops:
+            self.sv_focus = stops[0]
+        i = stops.index(self.sv_focus)
+        if key in (pygame.K_LEFT, pygame.K_RIGHT):
+            self.sv_focus = stops[(i + (-1 if key == pygame.K_LEFT else 1)) % len(stops)]
             return
         if key == pygame.K_ESCAPE:
-            if self.list_kind == 'album':
-                self._open_albums(self.cur_album)
-            else:
-                self.view = View.MAIN
+            self.view = View.MAIN          # the back key leaves SAVED
             return
+        if key not in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            return
+        n = len(self.saved_items)
+        if self.sv_focus < n:
+            self._open_item(self.sv_focus)
+            return
+        b = self.sv_focus - n
+        A = store._albums
+        if b == S_ALL:
+            self._show_album(None, S_ALL)
+        elif b == S_ALBUM:
+            self._ask_album("ALBUM", lambda a: self._show_album(a))
+        elif b == S_CREATE:
+            name = A.create_album(root=A.TEXTS)      # a new EMPTY album, shown
+            self._show_album(name, S_CREATE)
+            self._note(f"{name} CREATED")
+        elif b == S_RENAME and self.saved_album:
+            self._rename_album(self.saved_album)
+        elif b == S_DELETE and self.saved_album:
+            self._open_sub('album_del', ["DELETE " + self.saved_album, "CANCEL"],
+                           self.saved_menu.button_angles[S_DELETE], lit=[True, False])
+
+    def _rename_album(self, old):
+        A = store._albums
+
+        def done(text):
+            try:
+                new = A.rename_album(old, text, A.TEXTS)
+            except OSError as e:
+                print(f"[TTY] rename failed: {e}")
+                self._note("RENAME FAILED")
+                return
+            if new is None:
+                self._note("NAME TAKEN" if A.clean_name(text) else "NO NAME")
+                return
+            if A.last_used(A.TEXTS) == old:
+                A.set_last_used(new, A.TEXTS)
+            self._show_album(new, S_RENAME)
+            if new != old:
+                self._note("RENAMED")
+        if _keyboard_connected():
+            # keyboard connected: type the name in a box, no ring (Jase, 2026-12-05)
+            def close():
+                self.name_box = None
+
+            def typed(text):
+                close()
+                done(text)
+            self.name_box = NameBox("ALBUM NAME", old, typed, close)
+            return
+        self._open_ring()
+        if self.ring_open:            # (no ring: nothing to rename with)
+            self.naming = done
+            self.ring.open(old)
+        elif self.view == View.DRAFT:
+            self.view = View.SAVED
+
+    def _item_preview(self, it):
+        rec = it['rec']
+        if it['kind'] == 'SESSION':
+            text = next((t for _, t in rec.get('log', []) if t and t.strip()), '')
+        else:
+            text = rec.get('text', '')
+        text = ' '.join(text.split())
+        if not text:
+            return "(EMPTY)"
+        return text[:PREVIEW_CHARS] + ('...' if len(text) > PREVIEW_CHARS else '')
+
+    def _open_item(self, idx):
+        if not (0 <= idx < len(self.saved_items)):
+            return
+        it = self.item = self.saved_items[idx]
+        rec = it['rec']
+        lines = []
+        if it['kind'] == 'SESSION':
+            self.read_title = "SESSION"
+            for kind, text in rec.get('log', []):
+                prefix = '> ' if kind == 'tx' else ''
+                for ln in self.mt_log.wrap(prefix + text, TEXT_W):
+                    lines.append((kind, ln))
+            acts = ["MOVE", "DELETE"]              # sessions are read here, no LOAD
+        else:
+            self.read_title = "MESSAGE"
+            for ln in self.mt_log.wrap(rec.get('text', ''), TEXT_W):
+                lines.append(('rx', ln))
+            acts = ["LOAD", "MOVE", "DELETE"]
+        if not any(ln for _, ln in lines):
+            lines = [('sys', "(EMPTY)")]
+        self.read_sub = f"{_short_time(rec.get('time', ''))} · {it['album']}"
+        self.read_lines = lines
+        self.read_scroll = 0
+        self.read_seen.reset()
+        self.view = View.READ
+        self._item_acts = acts
+        self._open_item_ring()
+
+    def _open_item_ring(self):
+        # opens by itself under the text, like the SSTV album item view;
+        # back folds it so the knob scrolls the text
+        self._open_sub('item', self._item_acts, 270)
+
+    def _key_read(self, key):
+        n = max(0, len(self.read_lines) - self.READ_ROWS)
         if key == pygame.K_LEFT:
-            self.saved_focus = (self.saved_focus - 1) % total
+            self.read_scroll = max(0, self.read_scroll - 1)
         elif key == pygame.K_RIGHT:
-            self.saved_focus = (self.saved_focus + 1) % total
+            self.read_scroll = min(n, self.read_scroll + 1)
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            if self.saved_focus < len(items):
-                self.saved_sel = self.saved_focus
-                if self.list_kind == 'album':
-                    self._album_open_item(self.saved_sel)
-                elif self.list_kind == 'sessions':
-                    self._open_session(self.saved_sel)
-                else:
-                    self._load_saved()
+            self._open_item_ring()
+        elif key == pygame.K_ESCAPE:
+            self._back_to_saved()
+
+    def _back_to_saved(self):
+        self._close_sub()
+        path = self.item['path'] if self.item else None
+        self.item = None
+        self._load_saved_items()
+        idx = next((i for i, it in enumerate(self.saved_items) if it['path'] == path), None)
+        if idx is not None:
+            self.sv_focus = idx
+        elif self.sv_focus >= len(self.saved_items) or not self.saved_items:
+            self.sv_focus = (min(self.sv_focus, len(self.saved_items) - 1)
+                             if self.saved_items else self._sv_btn(S_ALL))
+        self.view = View.SAVED
+
+    def _load_item(self):
+        if not self.item:
+            return
+        self.draft = self.item['rec'].get('text', '')
+        self.item = None
+        self.view = View.MAIN
+        self.focus = B_SSTV if self.for_sstv else B_TX
+        self._note("LOADED INTO COMPOSE")
+
+    def _move_item(self):
+        """MOVE: this one item to another album (Jase, 2026-12-17)."""
+        it = self.item
+        if not it:
+            return
+
+        def moved(album):
+            try:
+                new = store.move_text(it['path'], album)
+            except OSError as e:
+                print(f"[TTY] move failed: {e}")
+                self._note("MOVE FAILED")
                 return
-            act = self.SAVED_ACTIONS[self.saved_focus - len(items)]
-            if self.list_kind == 'album':
-                if act in ("LOAD", "OPEN"):
-                    self._album_open_item(self.saved_sel)
-                elif act == "DEL" and 0 <= self.saved_sel < len(self.album_recs):
-                    p = self.album_recs[self.saved_sel][0]
-                    self.confirm = ("DELETE THIS?", lambda: self._album_delete([p]))
-                    self.confirm_yes = False
-                elif act == "DEL ALL" and self.album_recs:
-                    paths = [p for p, _ in self.album_recs]
-                    self.confirm = (f"DELETE ALL ({len(paths)})?", lambda: self._album_delete(paths))
-                    self.confirm_yes = False
+            it['path'] = new
+            self._note("MOVED TO " + album)
+            self._back_to_saved()
+        self._close_sub()
+        self._ask_album("MOVE TO", moved, exclude=(it['album'],))
+        if self.picker is None:            # no album list: back to the item ring
+            self._open_item_ring()
+
+    def _delete_item(self):
+        if not self.item:
+            return
+        store._albums.delete_item(self.item['path'])
+        idx = self.sv_focus
+        self.item = None
+        self._back_to_saved()
+        if self.saved_items:
+            self.sv_focus = max(0, min(idx, len(self.saved_items) - 1))
+        self._note("DELETED")
+
+    # ─── input ─────────────────────────────────────────────────────────────
+
+    def _handle_events(self):
+        for ev in pygame.event.get():
+            if ev.type == pygame.QUIT:
+                self.running = False
+                self._quit_app = True
                 return
-            if act == "LOAD":
-                self._load_saved()
-            elif act == "OPEN":
-                self._open_session(self.saved_sel)
-            elif act == "DEL":
-                if 0 <= self.saved_sel < len(items):
-                    idx = self.saved_sel
-                    if self.list_kind == 'sessions':
-                        self.confirm = ("DELETE SESSION?", lambda: self._delete_session(idx))
-                    else:
-                        self.confirm = ("DELETE MESSAGE?", lambda: self._delete_saved(idx))
-                    self.confirm_yes = False
-            elif act == "BACK":
-                self.view = View.MAIN
-        if self.saved_focus < len(items):
-            self.saved_sel = self.saved_focus
+            if self.ring_open and ev.type in (pygame.KEYDOWN, pygame.KEYUP):
+                self._key_ring(ev)
+                continue
+            if self.name_box is not None:
+                if ev.type == pygame.KEYDOWN:
+                    self.name_box.handle_event(ev)
+                continue
+            if (self.view == View.MAIN and not self.ring_open
+                    and self.picker is None
+                    and (self.number_box.active or ev.type == _DIAL_PULSE
+                         or _event_digit(ev) is not None)):
+                if not self.number_box.active:
+                    self.number_box.set_list(tty_modem.MODE_NAMES, first=1,
+                                             on_pick=self._pick_protocol)
+                if self.number_box.handle_event(ev):
+                    continue
+            if ev.type != pygame.KEYDOWN:
+                continue
+            if self.picker is not None:
+                self.picker.key(_remap_arrows(ev, vertical=False).key)
+                continue
+            if self.view == View.DRAFT:
+                self._key_draft(ev)
+                continue
+            ev = _remap_arrows(ev, vertical=False)
+            if self.sub.active:
+                self._key_sub(ev.key)
+            elif self.view == View.SAVED:
+                self._key_saved(ev.key)
+            elif self.view == View.READ:
+                self._key_read(ev.key)
+            else:
+                self._key_main(ev.key)
 
-    def _load_saved(self):
-        if 0 <= self.saved_sel < len(self.saved):
-            self.draft = self.saved[self.saved_sel]['text']
-            self.view = View.MAIN
-            self.focus = B_SSTV if self.for_sstv else B_TX
-            self._note("LOADED INTO DRAFT")
+    def _pick_protocol(self, n):
+        """Dial 1 CONTESTIA, 2 OLIVIA, 3 MFSK16 (Jase, 2026-11-30)."""
+        names = tty_modem.MODE_NAMES
+        if 1 <= n <= len(names):
+            self._set_mode(names[n - 1])
 
-    def _delete_session(self, idx):
-        store.delete_session(idx)
-        self._open_sessions()
-        self.saved_sel = min(idx, len(self.saved) - 1)
-        self.saved_focus = max(0, self.saved_sel)
+    def _key_sub(self, key):
+        if key == pygame.K_LEFT:
+            self.sub.move(-1)
+        elif key == pygame.K_RIGHT:
+            self.sub.move(1)
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self._sub_enter()
+        elif key in (pygame.K_ESCAPE, pygame.K_BACKSPACE, pygame.K_SPACE):
+            if not self.sub.back():
+                self.sub_root = None
 
-    def _delete_saved(self, idx):
-        self.saved = store.delete_saved(idx)
-        self.saved_sel = min(self.saved_sel, len(self.saved) - 1)
-        self.saved_focus = min(self.saved_focus, len(self.saved) + len(self.SAVED_ACTIONS) - 1)
+    def _main_stops(self):
+        stops = list(range(len(BUTTONS)))
+        if self.draft.strip():
+            stops.append(FOCUS_MSG)          # the waiting message: ENTER = COMPOSE
+        return stops
+
+    def _key_main(self, key):
+        stops = self._main_stops()
+        if self.focus not in stops:
+            self.focus = B_COMPOSE
+        i = stops.index(self.focus)
+        if key == pygame.K_LEFT:
+            self.focus = stops[(i - 1) % len(stops)]
+        elif key == pygame.K_RIGHT:
+            self.focus = stops[(i + 1) % len(stops)]
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self._activate(self.focus)
+        elif key == pygame.K_ESCAPE:
+            if self.sending:
+                self.audio_out.stop()
+                return
+            self.running = False
+
+    READ_ROWS = 11
 
     # ─── drawing ───────────────────────────────────────────────────────────
-
-    def _draw_bg(self):
-        # No grid on the Teletype screen (Jase, 2026-11-28): plain dark
-        # background; the scan bar and CRT effects stay
-        return
-        if self._bg is None:
-            self._bg = pygame.Surface((W, H), pygame.SRCALPHA)
-            sp = C.CROSSHATCH_SPACING
-            for i in range(0, W + H, sp):
-                if i < W:
-                    pygame.draw.line(self._bg, C.COLOR_GRID, (i, 0), (i, H), 1)
-                if i < H:
-                    pygame.draw.line(self._bg, C.COLOR_GRID, (0, i), (W, i), 1)
-        self.screen.blit(self._bg, (0, 0))
 
     def _text(self, text, x, y, font, color, center=False):
         s = font.render(text, True, color)
@@ -1087,112 +970,154 @@ class TeletypeApp:
                                    C.COLOR_FAINT, t0=self.log_seen.t0('listening', now),
                                    center=True, now=now)
 
-    def _faded_text(self, text, x, y, font, color, alpha):
-        if alpha <= 0:
-            return
-        s = font.render(text, True, color)
-        if alpha < 1:
-            s.set_alpha(int(255 * alpha))
-        self.screen.blit(s, (x, y))
+    def _waiting_lines(self):
+        """Last 2 lines of the message waiting to go, the first one led by '» '."""
+        mt = self.mt_log
+        pre_w = mt.width(MSG_PREFIX)
+        lines = mt.wrap(self.draft, TEXT_W - pre_w)
+        lines = [ln for ln in lines] or ['']
+        first = max(0, len(lines) - 2)
+        out = []
+        for k, ln in enumerate(lines[first:]):
+            out.append((first + k, (MSG_PREFIX if k == 0 else '') + ln, 0 if k == 0 else pre_w))
+        return out
 
-    def _draw_draft_box(self, top, bottom, active):
-        """Draft box: its outline is drawn in by a pen like the curved menu
-        (replays whenever the box appears or changes size), then a pen runs
-        round it; the draft text is drawn like the main menu text."""
-        box = pygame.Rect(TEXT_X0 - 8, top, TEXT_W + 16, bottom - top)
-        col = self._pulse(C.COLOR_HIGHLIGHT) if active else C.COLOR_DIM
-        fade = self.draft_plot.draw(self.screen, box, col)
-        label = "DRAFT"   # (on-screen instructions removed, Jase 2026-11-29)
-        self._faded_text(label, box.x + 6, box.y + 4, self.font_tiny, C.COLOR_DIM, fade)
+    def _draw_waiting(self, bottom):
+        """The message waiting to go: dim under the log, no box (Jase 2026-12-17).
+        Brighter while the knob is on it (ENTER opens COMPOSE)."""
+        mt = self.mt_log
+        lh = mt.linesize()
+        rows = self._waiting_lines()
+        y = bottom - len(rows) * lh
+        focused = self.focus == FOCUS_MSG and self.view == View.MAIN and not self.sub.active
+        col = C.COLOR_HIGHLIGHT if focused else C.COLOR_DIM
+        now = time.time()
+        for k, ln, dx in rows:
+            if ln:
+                mt.draw(self.screen, ln, TEXT_X0 + dx, y, col, line_index=k,
+                        t0=self.draft_seen.t0(k, now), now=now)
+            y += lh
+        if focused:
+            a = (int(self.pulse * 4) % 2 == 0)
+            if a:
+                pygame.draw.rect(self.screen, C.COLOR_HIGHLIGHT,
+                                 (TEXT_X0 - 10, bottom - len(rows) * lh + 2, 3, len(rows) * lh - 4))
+
+    def _draw_typing_box(self):
+        """Keyboard COMPOSE box: black, rounded, faint theme outline, laid
+        over the log in the middle of the circle, message in bright theme
+        colour (like the phone app, Jase 2026-12-17)."""
+        box = pygame.Rect(TEXT_X0 - 14, 112, TEXT_W + 28, 190)
+        pygame.draw.rect(self.screen, (0, 0, 0), box, border_radius=12)
+        pygame.draw.rect(self.screen, C.COLOR_FAINT, box, 1, border_radius=12)
         mt = self.mt_log
         lh = mt.linesize()
         lines = mt.wrap(self.draft, TEXT_W - 4) if self.draft else ['']
         if not self.draft:
             self.draft_seen.reset()
         total = len(lines)
-        n = max(1, (box.height - 22) // lh)
+        n = max(1, (box.height - 34) // lh)
         first = max(0, total - n)
         lines = lines[-n:]
-        y = box.y + 18
+        y = box.y + 12
         now = time.time()
         for i, ln in enumerate(lines):
-            if ln and fade > 0:
+            if ln:
                 k = first + i
                 mt.draw(self.screen, ln, TEXT_X0, y, C.COLOR_BRIGHT, line_index=k,
-                        t0=self.draft_seen.t0(k, now), alpha=fade, now=now)
+                        t0=self.draft_seen.t0(k, now), now=now)
             y += lh
-        if active and fade >= 1 and (int((time.time() - self.cursor_t) * 2.5) % 2 == 0):
+        if int((time.time() - self.cursor_t) * 2.5) % 2 == 0:
             last = lines[-1] if lines else ''
             cx = TEXT_X0 + (mt.width(last) + 3 if last else 0)
             pygame.draw.rect(self.screen, C.COLOR_BRIGHT, (cx, y - lh + 3, 8, lh - 6))
         count = f"{len(self.draft)}/{MAX_DRAFT}"
-        self._faded_text(count, box.right - 6 - self.font_tiny.size(count)[0], box.y + 4,
-                         self.font_tiny, C.COLOR_FAINT, fade)
+        self._text(count, box.right - 12 - self.font_tiny.size(count)[0], box.bottom - 16,
+                   self.font_tiny, C.COLOR_FAINT)
 
     def _draw_main(self):
         if self.view == View.DRAFT:
-            self._draw_log(TEXT_TOP, 128)
-            self._draw_draft_box(134, TEXT_BOTTOM, True)
-        elif self.draft:
-            self._draw_log(TEXT_TOP, 236)
-            self._draw_draft_box(242, TEXT_BOTTOM, False)
-        else:
             self._draw_log(TEXT_TOP, TEXT_BOTTOM)
+            self._draw_typing_box()
+        elif self.draft.strip():
+            lh = self.mt_log.linesize()
+            n = len(self._waiting_lines())
+            self._draw_log(TEXT_TOP, TEXT_BOTTOM - n * lh - 6)
+            self._draw_waiting(TEXT_BOTTOM)
+        else:
+            self.draft_seen.reset()
+            self._draw_log(TEXT_TOP, TEXT_BOTTOM)     # no message: the log uses the space
         if self.sending:
             prog = min(1.0, (time.time() - self.tx_t0) / self.tx_dur)
             bw = int(300 * prog)
             pygame.draw.rect(self.screen, C.COLOR_TEXT, (CX - 150, TEXT_TOP - 10, bw, 3))   # was red (Jase)
+        self._draw_notice(TEXT_TOP - 22)
+
+    def _draw_notice(self, y):
         if self.notice and time.time() - self.notice_t < 2.5:
-            self._text(self.notice, CX, TEXT_TOP - 22, self.font_small,
+            self._text(self.notice, CX, y, self.font_small,
                        self._pulse(C.COLOR_HIGHLIGHT, 4.0), center=True)
 
     def _draw_saved(self):
-        title = ("SAVED SESSIONS" if self.list_kind == 'sessions' else
-                 self.cur_album if self.list_kind == 'album' else "SAVED MESSAGES")
-        self.mt_big.draw(self.screen, title, CX, 52, C.COLOR_BRIGHT, center=True)
-        items = self.saved
+        title = self.saved_album or "SAVED"
+        self.mt_big.draw(self.screen, title, CX, 46, C.COLOR_BRIGHT, center=True)
+        items = self.saved_items
         if not items:
-            self._text("NOTHING SAVED YET", CX, 200, self.font_small, C.COLOR_DIM, center=True)
-        rows_visible = 6
-        if self.saved_focus < len(items):
-            if self.saved_focus < self.saved_scroll:
-                self.saved_scroll = self.saved_focus
-            elif self.saved_focus >= self.saved_scroll + rows_visible:
-                self.saved_scroll = self.saved_focus - rows_visible + 1
-        y = 84
-        for i in range(self.saved_scroll, min(len(items), self.saved_scroll + rows_visible)):
+            self._text("NOTHING SAVED YET" if self.saved_album is None else "EMPTY ALBUM",
+                       CX, 190, self.font_small, C.COLOR_DIM, center=True)
+        n = len(items)
+        f = self.sv_focus
+        if f < n:
+            if f < self.sv_scroll:
+                self.sv_scroll = f
+            elif f >= self.sv_scroll + SAVED_ROWS:
+                self.sv_scroll = f - SAVED_ROWS + 1
+        self.sv_scroll = max(0, min(self.sv_scroll, max(0, n - SAVED_ROWS)))
+        y = 76
+        for i in range(self.sv_scroll, min(n, self.sv_scroll + SAVED_ROWS)):
             it = items[i]
-            first = it['text'].replace('\n', ' ')
-            while self.mt_log.width(first) > 300 and len(first) > 4:
+            rect = pygame.Rect(CX - 165, y, 330, 42)
+            focused = i == f
+            col = self._pulse(C.COLOR_HIGHLIGHT) if focused else C.COLOR_DIM
+            pygame.draw.rect(self.screen, col, rect, 2 if focused else 1)
+            kind = "SESSION" if it['kind'] == 'SESSION' else "MESSAGE"
+            meta = f"{kind} · {_short_time(it['rec'].get('time', ''))}"
+            if self.saved_album is None:
+                meta += f" · {it['album']}"            # ALL: each row shows its album
+            self._text(meta, rect.x + 8, rect.y + 4, self.font_small,
+                       C.COLOR_HIGHLIGHT if focused else C.COLOR_DIM)
+            first = self._item_preview(it)
+            while self.mt_log.width(first) > 312 and len(first) > 4:
                 first = first[:-4] + '...'
-            rect = pygame.Rect(CX - 165, y, 330, 40)
-            focused = i == self.saved_focus
-            selected = i == self.saved_sel
-            if selected:
-                fill = pygame.Surface(rect.size, pygame.SRCALPHA)
-                fill.fill((*C.COLOR_FAINT, 70))
-                self.screen.blit(fill, rect)
-            col = self._pulse(C.COLOR_HIGHLIGHT) if focused else (C.COLOR_BRIGHT if selected else C.COLOR_DIM)
-            pygame.draw.rect(self.screen, col, rect, 1)
-            tcol = C.COLOR_HIGHLIGHT if focused else (C.COLOR_BRIGHT if selected else C.COLOR_DIM)
-            self.mt_log.draw(self.screen, first, rect.x + 8, rect.y + 5, tcol, line_index=i)
-            meta = f"{it.get('time', '')}  {it.get('source', '')}".strip()
-            self._text(meta, rect.x + 8, rect.y + 24, self.font_tiny, C.COLOR_FAINT)
+            self.mt_log.draw(self.screen, first, rect.x + 8, rect.y + 20,
+                             C.COLOR_HIGHLIGHT if focused else C.COLOR_TEXT, line_index=i)
             y += 46
-        if len(items) > rows_visible:
-            self._text(f"{self.saved_sel + 1}/{len(items)}", CX, 362, self.font_tiny, C.COLOR_DIM, center=True)
-        self._draw_action_bar()
-        if self.confirm:
-            self._draw_confirm()
+        if n > SAVED_ROWS:
+            pos = f + 1 if f < n else self.sv_scroll + 1
+            self._text(f"{pos}/{n}", CX, 314, self.font_tiny, C.COLOR_DIM, center=True)
+        self._draw_notice(66)
+        # the SAVED band
+        m = self.saved_menu
+        m.set_info(0, self.saved_album or "ALL")
+        m.set_info(1, f"{n} SAVED")
+        m.set_level(0.0)
+        m.set_waveform(np.random.uniform(-0.02, 0.02, 64).astype(np.float32))
+        m.selected_button = (f - n) if f >= n and not self.sub.active else -1
+        st = [False] * len(SAVED_BUTTONS)
+        st[S_ALL] = self.saved_album is None
+        st[S_ALBUM] = self.saved_album is not None
+        st[S_DELETE] = self.sub.active and self.sub_root == 'album_del'
+        m.draw(self.screen, st, self._sv_disabled())
+        self.sub.draw(self.screen)
 
     def _draw_read(self):
-        self.mt_big.draw(self.screen, "SESSION", CX, 52, C.COLOR_BRIGHT, center=True)
-        self._text(self.read_title, CX, 80, self.font_small, C.COLOR_DIM, center=True)
+        self.mt_big.draw(self.screen, self.read_title, CX, 52, C.COLOR_BRIGHT, center=True)
+        self._text(self.read_sub, CX, 80, self.font_small, C.COLOR_DIM, center=True)
         lh = self.mt_log.linesize()
         y = 100
         now = time.time()
         for i, (kind, ln) in enumerate(self.read_lines[self.read_scroll:self.read_scroll + self.READ_ROWS]):
-            col = C.COLOR_TEXT if kind == 'rx' else C.COLOR_DIM
+            col = {'rx': C.COLOR_TEXT, 'tx': C.COLOR_DIM}.get(kind, C.COLOR_FAINT)
             k = self.read_scroll + i
             if ln:
                 self.mt_log.draw(self.screen, ln, TEXT_X0, y, col, line_index=k,
@@ -1201,37 +1126,9 @@ class TeletypeApp:
         n = len(self.read_lines)
         if n > self.READ_ROWS:
             self._text(f"{self.read_scroll + 1}-{min(n, self.read_scroll + self.READ_ROWS)} / {n}",
-                       CX, 362, self.font_tiny, C.COLOR_DIM, center=True)
-
-    def _draw_action_bar(self):
-        acts = self.SAVED_ACTIONS
-        bar_y = C.ACTION_BAR_Y
-        widths = [self.font_action.size(a)[0] + 20 for a in acts]
-        total = sum(widths) + C.ACTION_BAR_PAD * (len(acts) - 1) + 30
-        x = (W - total) // 2
-        self._text("<", x, bar_y + 4, self.font_action, C.COLOR_DIM)
-        x += 15
-        for i, a in enumerate(acts):
-            focused = self.saved_focus == len(self.saved) + i
-            col = self._pulse(C.COLOR_HIGHLIGHT) if focused else C.COLOR_DIM
-            if focused:
-                pygame.draw.rect(self.screen, col, (x, bar_y, widths[i], C.ACTION_BAR_H), 1)
-            self._text(a, x + widths[i] // 2, bar_y + C.ACTION_BAR_H // 2, self.font_action, col, center=True)
-            x += widths[i] + C.ACTION_BAR_PAD
-        self._text(">", x, bar_y + 4, self.font_action, C.COLOR_DIM)
-
-    def _draw_confirm(self):
-        ov = pygame.Surface((W, H), pygame.SRCALPHA)
-        ov.fill((0, 0, 0, 160))
-        self.screen.blit(ov, (0, 0))
-        r = pygame.Rect(CX - 140, CY - 40, 280, 80)
-        pygame.draw.rect(self.screen, _tc((10, 6, 0)), r)
-        pygame.draw.rect(self.screen, C.COLOR_DIM, r, 1)
-        self._text(self.confirm[0], CX, r.y + 22, self.font_log, C.COLOR_BRIGHT, center=True)
-        self._text("NO", CX - 40, r.y + 56, self.font_log,
-                   C.COLOR_DIM if self.confirm_yes else C.COLOR_HIGHLIGHT, center=True)
-        self._text("YES", CX + 40, r.y + 56, self.font_log,
-                   C.COLOR_HIGHLIGHT if self.confirm_yes else C.COLOR_DIM, center=True)
+                       CX, 296, self.font_tiny, C.COLOR_DIM, center=True)
+        self._draw_notice(30)
+        self.sub.draw(self.screen)
 
     def _draw_image_flash(self):
         if int((time.time() - self.image_flash_t) * 6) % 2:
@@ -1251,8 +1148,8 @@ class TeletypeApp:
             status = "IMAGE"
         elif self.listening:
             status = "RX LOCK" if (self.decoder and self.decoder.busy) else "RX"
-        elif self.view == View.DRAFT or self.ring_open:
-            status = "DRAFT"
+        elif self.writing:
+            status = "COMPOSE"
         else:
             status = "IDLE"
         self.menu.set_info(1, status)
@@ -1264,24 +1161,26 @@ class TeletypeApp:
         else:
             v = np.random.uniform(-0.02, 0.02, 64).astype(np.float32)
         self.menu.set_waveform(v)
-        self.menu.selected_button = self.focus if self.view not in (View.SAVED, View.READ, View.ALBUMS) else -1
+        # COMPOSE reads DONE while writing (Jase, 2026-12-17)
+        self.menu.buttons[B_COMPOSE] = "DONE" if self.writing else "COMPOSE"
+        self.menu.selected_button = (self.focus if self.view == View.MAIN and self.focus < len(BUTTONS)
+                                     else -1)
 
     def _button_states(self):
         st = [False] * len(BUTTONS)
         st[B_RX] = self.listening
         st[B_TX] = self.sending and int(time.time() * 3) % 2 == 0   # flashes while sending
-        st[B_DRAFT] = self.view == View.DRAFT or self.ring_open
-        st[B_SAVE] = self.sub.active and self.sub.levels[0].items == SAV_MENU
-        st[B_MEM] = self.sub.active and self.sub.levels[0].items == MEM_MENU
-        st[B_MODE] = self.sub.active and self.sub.levels[0].items == MODE_MENU
+        st[B_COMPOSE] = self.writing
+        st[B_CLR] = self.sub.active and self.sub_root == 'clr'
+        st[B_MORE] = self.sub.active and self.sub_root == 'more'
         return st
 
     def _button_disabled(self):
         dis = [False] * len(BUTTONS)
         empty = not self.draft.strip()
         dis[B_TX] = empty and not self.sending     # while sending: press to stop
-        dis[B_SAVE] = empty and not any(t.strip() for _, t in self.log)
         dis[B_SSTV] = empty or self.shared_state is None
+        dis[B_CLR] = empty and not self._log_has_text()     # nothing to clear
         return dis
 
     # ─── loop ──────────────────────────────────────────────────────────────
@@ -1296,8 +1195,10 @@ class TeletypeApp:
                 self.audio_level *= 0.95
             if self.image_flash_t and time.time() - self.image_flash_t > IMAGE_FLASH_S:
                 self._hand_off_to_sstv()
+            if self.view == View.MAIN and self.focus == FOCUS_MSG and not self.draft.strip():
+                self.focus = B_COMPOSE
 
-            ring_fast = (self.ring_open and self.view in (View.MAIN, View.ALBUMS)
+            ring_fast = (self.ring_open and self.view in (View.MAIN, View.SAVED)
                          and getattr(self, '_ring_bg', None) is not None)
             if ring_fast:
                 # T9 ring open: the screen behind it is frozen, so only the
@@ -1305,38 +1206,35 @@ class TeletypeApp:
                 self.ring.draw()
             else:
                 self.screen.fill(C.COLOR_BG)
-                self._draw_bg()
             if ring_fast:
                 pass
             elif self.picker is not None:
                 self.picker.draw(self.screen)
             elif self.view == View.SAVED:
                 self._draw_saved()
-            elif self.view == View.READ:
-                self._draw_read()
-            elif self.view == View.ALBUMS:
-                self._draw_albums()
                 if self.name_box is not None:
                     self.name_box.draw(self.screen)
                 if self.ring_open:
                     self._ring_bg = self.screen.copy()
                     self.ring.set_background(self._ring_bg)
                     self.ring.draw()
+            elif self.view == View.READ:
+                self._draw_read()
             else:
                 self._draw_main()
                 self._update_menu()
-                if (self.view == View.MAIN and not self.sub.active and not self.confirm
+                if (self.view == View.MAIN and not self.sub.active
                         and self.picker is None and not self.ring_open):
                     try:   # 90-degree knob over the curved menu (common/knob_abs.py)
                         from atlas_mini.common import knob_abs
-                        knob_abs.claim(len(BUTTONS), lambda: self.focus, 'tty',
-                                       set_index=lambda i: setattr(self, 'focus', i))
+                        stops = self._main_stops()
+                        knob_abs.claim(len(stops),
+                                       lambda: stops.index(self.focus) if self.focus in stops else 0,
+                                       'tty', set_index=lambda i: setattr(self, 'focus', stops[i]))
                     except Exception:
                         pass
                 self.menu.draw(self.screen, self._button_states(), self._button_disabled())
                 self.sub.draw(self.screen)
-                if self.confirm:
-                    self._draw_confirm()
                 self.number_box.update()
                 self.number_box.draw(self.screen)
                 if self.ring_open:
@@ -1349,10 +1247,12 @@ class TeletypeApp:
 
             # CRT transition between main and saved views (same as SSTV)
             if self.view != self._prev_view and not self.crt_transition.active:
-                if self._pre_surface is not None and {self.view, self._prev_view} not in ({View.MAIN, View.DRAFT}, {View.SAVED, View.READ}, {View.ALBUMS, View.SAVED}):
+                if self._pre_surface is not None and {self.view, self._prev_view} not in ({View.MAIN, View.DRAFT}, {View.SAVED, View.READ}):
                     self.crt_transition.start(self._pre_surface, self.screen.copy(), mode='auto')
-                if self._prev_view in (View.SAVED, View.READ, View.ALBUMS):
+                if self._prev_view in (View.SAVED, View.READ) and self.view in (View.MAIN, View.DRAFT):
                     self.menu.replay_plotter()
+                if self.view == View.SAVED and self._prev_view in (View.MAIN, View.DRAFT):
+                    self.saved_menu.replay_plotter()
                 self._prev_view = self.view
             if self.crt_transition.active:
                 self.crt_transition.update()
