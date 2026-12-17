@@ -295,7 +295,7 @@ class ComRadApp:
         if v == 'recovery':
             return ['CHANGE' if self.rec_email else 'ADD', 'REMOVE', 'CANCEL']
         if v == 'updates':
-            return ['< PREV', 'DISMISS', 'SHOW ME LATER', 'NEXT >']
+            return ['< PREV', 'DISMISS', 'NEXT >']     # SHOW ME LATER: the ring above DISMISS
         if v == 'comrades':
             return ['INVITE', f'REQUESTS {len(self.svc.incoming())}', 'ALERTS', 'MENU']
         if v == 'comrade':
@@ -1981,7 +1981,37 @@ class ComRadApp:
         self.go('updates')
         # start on NEXT (or PREV when there is one page): never on DISMISS /
         # SHOW ME LATER, so a stray press does nothing final
-        self.focus = 3 if len(pages) > 1 else 0
+        self.focus = 3 if len(pages) > 1 else 0     # focus: 0 PREV, 1 DISMISS, 2 SHOW ME LATER, 3 NEXT
+
+    UPD_ORDER = ['< PREV', 'DISMISS', 'SHOW ME LATER', 'NEXT >']
+
+    def _key_updates(self, key):
+        """Knob: PREV, DISMISS, SHOW ME LATER (ring above DISMISS), NEXT."""
+        n = len(self.UPD_ORDER)
+        if key in (pygame.K_LEFT, pygame.K_RIGHT):
+            self.focus = (self.focus + (-1 if key == pygame.K_LEFT else 1)) % n
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            b = self.UPD_ORDER[self.focus % n]
+            pages = self.nt['n'].get('pages') or []
+            if b == '< PREV' and self.nt['page'] <= 0 or b == 'NEXT >' and self.nt['page'] >= len(pages) - 1:
+                return
+            self._press_updates(b)
+        elif key == pygame.K_ESCAPE:
+            self._close_updates()
+
+    def _draw_later_ring(self, menu):
+        """SHOW ME LATER: a curved ring just inside the band, above DISMISS,
+        as wide as DISMISS (Jase 2026-12-17)."""
+        ring = getattr(self, '_later', None)
+        if ring is None:
+            ring = self._later = ArcSubmenu(W, H)
+        a0, a1 = menu.button_boundaries[1]
+        if not ring.levels:
+            ring.open(['SHOW ME LATER'], (a0 + a1) / 2)
+        lvl = ring.levels[0]
+        lvl.widths = [abs(a1 - a0)]
+        lvl.selected = 0 if self.focus == 2 else -1
+        ring.draw(self.screen)
 
     def _press_updates(self, b):
         nt = self.nt
@@ -1997,11 +2027,14 @@ class ComRadApp:
 
     def _close_updates(self):
         nt, self.nt = self.nt, None
+        self._later = None
         self.go(nt['back'] if nt and nt['back'] != 'updates' else 'home')
         if nt:
             self.focus = nt['focus']
 
     def _draw_updates(self):
+        """A framed box in the circle: title, the page (centred), the sign-off
+        (right); page number inside the box. Nothing added to the band."""
         nt = self.nt
         n = nt['n']
         pages = n.get('pages') or ['']
@@ -2009,28 +2042,29 @@ class ComRadApp:
         for k, v in (('\u203a', '>'), ('\u2039', '<'), ('\u2019', "'"), ('\u2018', "'"),
                      ('\u201c', '"'), ('\u201d', '"'), ('\u2014', '-'), ('\u2013', '-'), ('\u2026', '...')):
             page = page.replace(k, v)          # the menu font has none of these
-        box = pygame.Rect(CX - 150, 72, 300, 248)
-        pygame.draw.rect(self.screen, (0, 0, 0), box)
-        pygame.draw.rect(self.screen, C.COLOR_DIM, box, 1)
+        box = pygame.Rect(CX - 150, 60, 300, 232)
+        pygame.draw.rect(self.screen, (0, 0, 0), box, border_radius=10)
+        pygame.draw.rect(self.screen, C.COLOR_DIM, box, 2, border_radius=10)
         now = time.time()
-        self.mt_row.draw(self.screen, str(n.get('title', '')).upper(), CX, box.y + 20, C.COLOR_BRIGHT,
+        self.mt_row.draw(self.screen, str(n.get('title', '')).upper(), CX, box.y + 22, C.COLOR_BRIGHT,
                          center=True, t0=self.seen.t0(('nt', n.get('id')), now), now=now)
         mt = self.mt_small
-        y = box.y + 44
         lines = []
         for para in page.split('\n'):
-            lines.extend(mt.wrap(para.upper(), box.width - 30) or [''])
-        for i, ln in enumerate(lines[:11]):
-            mt.draw(self.screen, ln, box.x + 15, y, C.COLOR_TEXT, line_index=i,
+            lines.extend(mt.wrap(para.upper(), box.width - 34) or [''])
+        lines = lines[:9]
+        y = box.y + 46
+        for i, ln in enumerate(lines):
+            mt.draw(self.screen, ln, CX, y + mt.linesize() // 2, C.COLOR_TEXT, center=True, line_index=i,
                     t0=self.seen.t0(('ntl', n.get('id'), nt['page'], i), now), now=now)
             y += mt.linesize()
         frm = str(n.get('from', ''))
         if frm:
             w = mt.width(frm)
-            mt.draw(self.screen, frm, box.right - 15 - w, box.bottom - 24, C.COLOR_DIM)
+            mt.draw(self.screen, frm, box.right - 16 - w, box.bottom - 24, C.COLOR_BRIGHT)
         if len(pages) > 1:
             s2 = self.f_small.render(f"{nt['page'] + 1} OF {len(pages)}", True, C.COLOR_DIM)
-            self.screen.blit(s2, s2.get_rect(center=(CX, box.bottom + 12)))
+            self.screen.blit(s2, (box.x + 16, box.bottom - 22))
 
     def _settings_knob(self, step):
         k = self.mode_edit
@@ -2190,6 +2224,9 @@ class ComRadApp:
                     self.mode_edit = None
                 continue
             if self.busy and key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                continue
+            if self.view == 'updates' and self.nt:
+                self._key_updates(key)
                 continue
             if self.view == 'inbox' and self.inbox_col and self._split():
                 self._key_column(key)
@@ -2456,7 +2493,14 @@ class ComRadApp:
         buttons = self._buttons()
         menu = self._menu(buttons)
         self._update_menu(menu, buttons)
+        if self.view == 'updates':
+            # only PREV · DISMISS · NEXT on the band, nothing else (Jase)
+            menu.set_info(0, '')
+            menu.set_info(1, '')
+            menu.selected_button = {0: 0, 1: 1, 3: 2}.get(self.focus, -1)
         menu.draw(self.screen, self._states(buttons), self._disabled(buttons))
+        if self.view == 'updates' and self.nt:
+            self._draw_later_ring(menu)
         self.sub.draw(self.screen)
         if self.confirm:
             self._draw_confirm()
@@ -2485,6 +2529,8 @@ class ComRadApp:
                 self._camera_update()
             # keep focus inside the current rows + band (lists change under us)
             total = len(self._rows()) + len(self._buttons())
+            if self.view == 'updates':
+                total = len(self.UPD_ORDER)          # + the SHOW ME LATER ring
             if self.focus >= total:
                 self.focus = max(0, total - 1)
 
