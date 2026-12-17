@@ -4,7 +4,7 @@ Classic boot-menu style: title at top, program options stacked vertically
 Rotary encoder scrolls selection, enter launches module
 Selected item has CRT render-in effect when selection changes
 Unread LoRa message indicator on COMM TERMINAL entry
-COMM TERMINAL unfolds COMRAD / MESH NETWORK under it with little branch
+COMM TERMINAL unfolds ComRad / LoRa under it with little branch
 lines; the items below slide down (Jase, 2026-12-17). Back folds it again.
 """
 import pygame

@@ -63,11 +63,11 @@ MAIN_MENU_ITEMS = [
     ('SAT/NAV', STATE_MODULE_NAV),
 ]
 
-# Pressing COMM TERMINAL unfolds these under it (Jase, 2026-12-17): the items
+# Pressing COMM TERMINAL unfolds these under it (Jase, 2026-12-17; labels ComRad / LoRa as Jase wrote them): the items
 # below slide down, little branch lines point to them, knob picks one.
 COMM_SUBMENU = [
-    ('COMRAD', STATE_MODULE_COMRAD),
-    ('MESH NETWORK', STATE_MODULE_COMM),
+    ('ComRad', STATE_MODULE_COMRAD),
+    ('LoRa', STATE_MODULE_COMM),
 ]
 
 # =============================================================================
