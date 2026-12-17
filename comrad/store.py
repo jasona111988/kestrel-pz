@@ -42,6 +42,7 @@ DEFAULTS = {
     'video_color': 'B/W',          # FAST SCAN B/W or CLR
     'album': 'COMRAD',             # picture album for ComRad photos/videos (question 14.2)
     'text_album': 'COMRAD',        # text album (Teletype's text albums)
+    'decode': 'mic',               # 'mic' = decode what the mic hears (Jase); 'internal' = hidden switch
     'filled': [],                  # accounts whose chains were back-filled once
 }
 

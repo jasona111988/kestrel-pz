@@ -1,9 +1,13 @@
 """
-Receiving a ComRad transmission on Atlas (Jase, 2026-12-16):
+Receiving a ComRad transmission on Atlas.
 
-  The transmission is PLAYED OUT LOUD through the speaker, and the very same
-  samples are DECODED INSIDE ATLAS in step with the sound (not from the mic).
-  The photo builds up line by line / the text types out while it plays.
+  MIC (default, Jase 2026-12-16): the transmission is PLAYED OUT LOUD through
+  the speaker and decoded from what the MIC hears, like off a radio (the
+  room and speaker are part of the look). Mic opens first, the sound starts
+  0.4 s later, listening goes on 2.5 s after it ends (handoff section 7).
+  INTERNAL (hidden switch, not a public setting): the same samples are fed
+  straight to the decoders in step with the sound instead.
+  Switch: "decode": "internal" in comrad/data/settings.json (default "mic").
 
 Speaker: always the sound card's own speaker (plain aplay on the USB card),
 never the radio modem or Bluetooth, so a ComRad message can never go out
@@ -26,6 +30,7 @@ import config as sstv_config
 FS = sstv_config.SAMPLE_RATE
 TAIL_S = 2.5            # keep decoding this long after the sound ends
 SPEAKER_LATENCY_S = 0.15
+MIC_LEAD_S = 0.4        # mic + decoder first, then the sound
 
 
 # ─── speaker ───────────────────────────────────────────────────────────────
@@ -121,8 +126,15 @@ class Picture:
 class Receiver:
     """kind: 'picture' | 'video' | 'text'. mode: the server's mode field."""
 
-    def __init__(self, samples, kind, mode=''):
+    def __init__(self, samples, kind, mode='', source='mic'):
         self.samples = np.asarray(samples, dtype=np.int16)
+        self.source = 'internal' if source == 'internal' else 'mic'
+        self.audio_in = None
+        self.heard = []              # mic: what was heard (band-passed, 11025 Hz)
+        self.raw = []                # mic, video: unfiltered, for the clip's sound
+        self._heard_cat = None
+        self._spk_on = False
+        self.no_mic = False
         self.kind = kind
         self.mode = mode or ''
         self.total = len(self.samples) + int(TAIL_S * FS)
@@ -152,8 +164,18 @@ class Receiver:
     # ── life ──
     def start(self):
         self.started = True
-        self.speaker.play(self.samples)
-        self._t_start = self.speaker.t0 or time.time()
+        if self.source == 'internal':
+            self.speaker.play(self.samples)
+            self._t_start = self.speaker.t0 or time.time()
+            self._spk_on = True
+            return
+        from audio_io import AudioInput
+        self.audio_in = AudioInput(FS)
+        self.audio_in.raw_tap = self.kind == 'video'
+        self.audio_in.start()
+        self.no_mic = getattr(self.audio_in, 'source', 'X') is None
+        self._t_mic = time.time()
+        self._t_start = None
 
     def stop(self):
         """STOP pressed: sound off, keep what was decoded so far."""
@@ -161,8 +183,17 @@ class Receiver:
         self.speaker.stop()
         self._finish()
 
+    def _mic_off(self):
+        if self.audio_in is not None:
+            try:
+                self.audio_in.stop()
+            except Exception:
+                pass
+            self.audio_in = None
+
     def close(self):
         self.speaker.stop()
+        self._mic_off()
         if self._worker is not None:
             try:
                 self._worker.close()
@@ -172,13 +203,35 @@ class Receiver:
 
     @property
     def progress(self):
+        if self.source == 'mic':
+            if self._t_start is None:
+                return 0.0
+            return min(1.0, (time.time() - self._t_start) * FS / float(max(1, len(self.samples))))
         return min(1.0, self.pos / float(max(1, len(self.samples))))
+
+    def wave(self, n=512):
+        """The latest sound being decoded (band meter / waveform)."""
+        if self.source == 'mic':
+            return self.heard[-1][-n:] if self.heard else np.zeros(0, np.int16)
+        a = max(0, min(len(self.samples) - n, self.pos - n))
+        return self.samples[a:a + n]
+
+    def _buf(self):
+        """All the audio the decoders have had so far, from the start."""
+        if self.source == 'internal':
+            return self.samples
+        if self._heard_cat is None or len(self._heard_cat) != self.pos:
+            self._heard_cat = np.concatenate(self.heard) if self.heard else np.zeros(0, np.int16)
+        return self._heard_cat
 
     # ── per frame ──
     def update(self):
         """Feed the decoders everything the speaker has played so far."""
         if not self.started or self.done:
             self._poll_text()
+            return
+        if self.source == 'mic':
+            self._update_mic()
             return
         target = int((time.time() - self._t_start) * FS)
         target = max(0, min(self.total, target))
@@ -197,6 +250,30 @@ class Receiver:
             self._feed(chunk, start)
         self._poll_text()
         if self.pos >= self.total:
+            self._finish()
+
+    def _update_mic(self):
+        now = time.time()
+        if not self._spk_on and now - self._t_mic >= MIC_LEAD_S:
+            self._spk_on = True
+            self.speaker.play(self.samples)
+            self._t_start = self.speaker.t0 or now
+        ai = self.audio_in
+        x = ai.get_samples() if ai is not None else None
+        if x is not None and len(x):
+            raw = ai.last_raw
+            if self.no_mic and getattr(ai, 'source', None) is not None:
+                self.no_mic = False
+            start = self.pos
+            self.heard.append(x)
+            if self.kind == 'video':
+                self.raw.append(raw if raw is not None and len(raw) == len(x) else x)
+            self.pos += len(x)
+            self.level = min(1.0, float(np.max(np.abs(x))) / 16000.0)
+            self._feed(x, start)
+        self._poll_text()
+        if (self._t_start is not None and not self.done
+                and now >= self._t_start + len(self.samples) / float(FS) + TAIL_S):
             self._finish()
 
     def _feed(self, x, start):
@@ -344,12 +421,13 @@ class Receiver:
             if start + len(x) < line0 + ext + 40:
                 return
             self._fs_pending = None
+            buf = self._buf()
             start_bit = line0 - int(0.300 * FS)
-            code = fsx.read_vis_code(self.samples, start_bit) if start_bit >= 0 else None
+            code = fsx.read_vis_code(buf, start_bit) if start_bit >= 0 else None
             mode = fsx.MODE_FROM_VIS.get(code)
             if mode is None:
                 return
-            spec = fsx.read_spec(self.samples, line0, mode)
+            spec = fsx.read_spec(buf, line0, mode)
             if spec is not None:
                 line0 += ext
             back = int(fsx.LEAD_MS * FS / 1000)
@@ -364,9 +442,10 @@ class Receiver:
             self._finish()
 
     def _pad(self, a, b):
-        x = self.samples[a:min(b, len(self.samples))]
-        if b > len(self.samples):
-            x = np.concatenate((x, np.zeros(b - max(a, len(self.samples)), np.int16)))
+        src = self._buf()
+        x = src[a:min(b, len(src))]
+        if b > len(src):
+            x = np.concatenate((x, np.zeros(b - max(a, len(src)), np.int16)))
         return x
 
     def video_frame(self):
@@ -383,7 +462,9 @@ class Receiver:
         if self.done:
             return
         self.done = True
-        self.speaker.stop() if self.stopped else None
+        if self.stopped:
+            self.speaker.stop()
+        self._mic_off()
         if self.kind == 'picture' and self.picture is not None and self._txt_from is None:
             self._picture_done(self.pos)
         if self.kind == 'video' and self.clip is not None:
@@ -393,7 +474,9 @@ class Receiver:
             self.clip_fps = dec.spec.fps
             if dec.sound_at is not None:
                 a0 = self._fs_base + dec.sound_at
-                cut = self.samples[a0:a0 + dec.sound_len]
+                src = self.samples if self.source == 'internal' else (
+                    np.concatenate(self.raw) if self.raw else np.zeros(0, np.int16))
+                cut = src[a0:a0 + dec.sound_len]
                 if len(cut) > 0.25 * FS:
                     try:
                         self.clip_sound = fsx.sound_from_air(cut, dec.spec, speed=dec.speed)

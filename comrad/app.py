@@ -960,11 +960,16 @@ class ComRadApp:
 
         def got(wav):
             samples = media.read_wav(wav)
-            r = RX.Receiver(samples, 'text', tx.get('mode', ''))
+            r = RX.Receiver(samples, 'text', tx.get('mode', ''), self._decode_source())
             r.start()
             self.nothing.discard(e['key'])
             self.inline = {'rx': r, 'key': e['key'], 'tx': tx, 'e': e}
         self._bg('FETCHING', lambda: self.svc.fetch(tx), got)
+
+    def _decode_source(self):
+        """'mic' (default): play out loud, decode what the mic hears.
+        'internal': hidden switch only (settings.json "decode"), not in SETTINGS."""
+        return 'internal' if str(store.settings().get('decode', 'mic')).lower() == 'internal' else 'mic'
 
     def _stop_inline(self):
         if self.inline:
@@ -1006,7 +1011,7 @@ class ComRadApp:
 
         def got(wav):
             samples = media.read_wav(wav)
-            r = RX.Receiver(samples, tx['kind'], tx.get('mode', ''))
+            r = RX.Receiver(samples, tx['kind'], tx.get('mode', ''), self._decode_source())
             r.start()
             self.dec = {'rx': r, 'tx': tx, 'e': e, 'again': again, 'back': back, 'saved': False}
             self.go('decode', focus=0)
@@ -1101,6 +1106,8 @@ class ComRadApp:
                 self.mt_row.draw(self.screen, 'LISTENING...', CX, 160, C.COLOR_DIM, center=True)
         else:
             self._text_block(r.text or 'LISTENING...', 90, 9)
+        if r.no_mic and not r.done:
+            self.mt_small.draw(self.screen, 'NO MIC', CX, 60, C.COLOR_HIGHLIGHT, center=True)
         if not r.done:
             w = int(300 * r.progress)
             pygame.draw.rect(self.screen, C.COLOR_TEXT, (CX - 150, 44, w, 3))
@@ -2018,8 +2025,7 @@ class ComRadApp:
         menu.set_info(1, info1)
         r = (self.dec or {}).get('rx') if self.view == 'decode' else (self.inline or {}).get('rx')
         if r is not None and not r.done and r.started:
-            a = max(0, min(len(r.samples) - 512, r.pos - 512))
-            seg = r.samples[a:a + 512].astype(np.float32) / 32768.0
+            seg = r.wave(512).astype(np.float32) / 32768.0
             if len(seg) >= 64:
                 menu.set_waveform(seg[np.linspace(0, len(seg) - 1, 64).astype(int)])
             menu.set_level(r.level)
