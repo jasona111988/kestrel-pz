@@ -74,6 +74,33 @@ def chord(y, margin=0):
     return max(0.0, math.sqrt(max(0.0, R * R - d * d)) - margin)
 
 
+def _speaker_level():
+    """The USB card's speaker level in % (0 when muted), or None if unknown."""
+    import re
+    import shutil
+    import subprocess
+    try:
+        from atlas_mini.common import bootsound
+        card = bootsound.usb_card()
+    except Exception:
+        card = None
+    if card is None or not shutil.which('amixer'):
+        return None
+    for ctl in ('Speaker', 'PCM', 'Master', 'Headphone'):
+        try:
+            r = subprocess.run(['amixer', '-c', str(card), 'sget', ctl],
+                               capture_output=True, text=True, timeout=2)
+        except Exception:
+            continue
+        if r.returncode != 0:
+            continue
+        levels = [int(v) for v in re.findall(r'\[(\d+)%\]', r.stdout)]
+        if '[off]' in r.stdout and '[on]' not in r.stdout:
+            return 0
+        return max(levels) if levels else None
+    return None
+
+
 def hhmm(ms):
     if not ms:
         return ''
@@ -961,17 +988,15 @@ class ComRadApp:
     # ─── decoding in the chat (texts) ──────────────────────────────────────
 
     def _volume_ok(self):
-        """Decoding listens to the speaker: at 0 % volume nothing can come through
-        (handoff section 7). The internal switch doesn't need the speaker."""
+        """Decoding listens to the speaker: if the sound card's speaker is
+        really at 0 % or muted, nothing can come through (handoff section 7).
+        Reads the card itself (amixer), not the saved VOLUME setting: the
+        card's own buttons change the level too. The internal switch
+        doesn't need the speaker."""
         if self._decode_source() == 'internal':
             return True
-        try:
-            from atlas_mini.common import config as AC
-            ms = (self.shared_state or {}).get('master_settings') or AC.load_master_settings()
-            vol = int(ms.get('volume', 100))
-        except Exception:
-            return True
-        if vol <= 0:
+        lv = _speaker_level()
+        if lv is not None and lv <= 0:
             self.note('VOLUME IS 0%: TURN IT UP TO RECEIVE')
             return False
         return True
