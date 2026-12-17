@@ -291,7 +291,7 @@ class Service:
         can. Returns the chain keys."""
         keys = {}
         for uid, call in recipients:
-            keys[uid] = self.chains.log_out(uid, call, kind, text=text, queued=True)
+            keys[uid] = self.chains.log_out(uid, call, kind, text=text, queued=True, mode=mode)
         store.queue(wav_bytes, recipients, {'kind': kind, 'mode': mode, 'seconds': seconds,
                                             'at': _chains.now_ms(), 'keys': keys})
         self._changed()

@@ -291,7 +291,8 @@ class Receiver:
     # ── text ──
     def _open_text(self):
         from atlas_mini.teletype import modem as tty
-        names = [self.mode] if (self.kind == 'text' and self.mode in tty.MODE_NAMES) else tty.MODE_NAMES
+        mode = self.mode.upper().replace(' CAP', '').strip()      # a video's text: 'CONTESTIA CAP'
+        names = [mode] if (self.kind == 'text' and mode in tty.MODE_NAMES) else tty.MODE_NAMES
         self._worker = tty.DecoderWorker(names, FS)
 
     def _poll_text(self):

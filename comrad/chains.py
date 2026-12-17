@@ -21,7 +21,11 @@ import time
 
 from . import store
 
-MEDIA_TEXT_MS = 180_000         # a text within 3 min after a photo/video belongs to it
+CAP = ' CAP'                    # a video's own text: its mode ends in ' CAP' (Jase 2026-12-17)
+
+
+def is_caption(e):
+    return e.get('kind') == 'text' and str(e.get('mode') or '').upper().endswith(CAP)
 
 
 def now_ms():
@@ -54,12 +58,12 @@ class Chains:
         store.save_chains(self.user_id, self.entries)
 
     # ── logging ──
-    def log_out(self, peer_id, peer_call, kind, text='', item='', at=None, queued=False):
+    def log_out(self, peer_id, peer_call, kind, text='', item='', at=None, queued=False, mode=''):
         with self._lock:
             self._n += 1
             e = {'key': f'out:{now_ms()}-{self._n}', 'dir': 'out', 'peer_id': peer_id,
                  'peer_call': peer_call, 'kind': kind, 'at': at or now_ms(), 'item': item,
-                 'text': text, 'queued': queued, 'failed': False}
+                 'text': text, 'queued': queued, 'failed': False, 'mode': mode}
             self.entries.append(e)
             self._save()
             return e['key']
@@ -125,13 +129,10 @@ class Chains:
         out = {}
         for peer, es in peers.items():
             es.sort(key=lambda e: e['at'])
-            last_media = {}
             for e in es:
-                media = e['kind'] != 'text'
-                if media:
-                    last_media[e['dir']] = e['at']
-                elif e['dir'] in last_media and e['at'] - last_media[e['dir']] < MEDIA_TEXT_MS:
-                    media = True
+                # each comrade: TEXTS (chat) and PHOTOS (photos, videos and a
+                # video's own text, mode '... CAP'); no time window any more
+                media = e['kind'] != 'text' or is_caption(e)
                 k = f"{peer}|{'all' if not split else 'photos' if media else 'texts'}"
                 out.setdefault(k, []).append(e)
         return out

@@ -165,6 +165,9 @@ class ComRadApp:
         self.inline = None             # chat line decoding in place: dict(rx, key, tx)
         self.nothing = set()           # chat lines that decoded to nothing
         self.view_idx = 0              # VIEW: index into the chain's viewable entries
+        self.inbox_col = None          # INBOX column the knob is inside ('texts' / 'photos')
+        self.col_pos = {}              # cursor row per column (kept while INBOX is open)
+        self.col_scroll = {}
         self._view_cache = (None, None)
         self.chat_draft = ''
         self.cp = self._blank_compose()
@@ -238,8 +241,16 @@ class ComRadApp:
         if view != self.view:
             self.sub.close()
             self.mode_edit = None
+        if view == 'inbox' and self.view not in ('inbox', 'chain', 'chat', 'view', 'decode'):
+            # INBOX opened afresh: pick a column first; coming back from a
+            # chain keeps the column and its place (Jase 2026-12-17)
+            self.inbox_col = None
+            self.col_pos, self.col_scroll = {}, {}
+        prev = self.view
         self.view = view
         rows = self._rows()
+        if focus is None and view == 'inbox' and self._split():
+            focus = (0 if self.inbox_col != 'photos' else 1) if prev != 'inbox' else self.focus
         self.focus = len(rows) if focus is None else focus
         self.scroll = 0
 
@@ -637,7 +648,30 @@ class ComRadApp:
         split = str(self.settings.get('split_texts', 'on')) == 'on'
         return self.svc.chains.build(self.svc.inbox, store.decoded(), split)
 
+    def _split(self):
+        return str(self.settings.get('split_texts', 'on')) == 'on'
+
+    def _col_rows(self, col):
+        """One column of INBOX (col 'texts' or 'photos'): one-line rows."""
+        out = []
+        for key, es in self._chains().items():
+            peer, kind = CH.chain_of(key)
+            if kind != col:
+                continue
+            call = next((e['peer_call'] for e in reversed(es) if e.get('peer_call')), '?')
+            out.append({'call': call, 'time': hhmm(es[-1]['at']), 'at': es[-1]['at'],
+                        'lit': any(e.get('fresh') for e in es), 'key': key})
+        if str(self.settings.get('sort', 'LATEST')) == 'A-Z':
+            out.sort(key=lambda r: r['call'])
+        else:
+            out.sort(key=lambda r: r['at'], reverse=True)
+        return out
+
     def _rows_inbox(self):
+        if self._split():
+            # the two columns are what the knob picks (Jase 2026-12-17);
+            # inside one, the knob moves through its rows (_key_column)
+            return [{'col': 'texts'}, {'col': 'photos'}]
         rows = []
         q = self.svc.outbox_count()
         if q:
@@ -657,6 +691,11 @@ class ComRadApp:
         return rows + chs
 
     def _press_row_inbox(self, i, row):
+        if row.get('col'):
+            if not self._col_rows(row['col']):
+                return
+            self.inbox_col = row['col']
+            return
         if row.get('outbox'):
             self.note('TRYING NOW')
             self.svc.nudge()
@@ -671,7 +710,90 @@ class ComRadApp:
         else:
             self.go('home')
 
+    def _key_column(self, key):
+        """Inside an INBOX column: knob moves, press opens, Back steps out."""
+        col = self.inbox_col
+        rows = self._col_rows(col)
+        pos = self.col_pos.get(col, 0)
+        if key in (pygame.K_LEFT, pygame.K_RIGHT) and rows:
+            pos = max(0, min(len(rows) - 1, pos + (-1 if key == pygame.K_LEFT else 1)))
+            self.col_pos[col] = pos
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER) and rows:
+            self._open_chain(rows[min(pos, len(rows) - 1)]['key'])
+        elif key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+            self.inbox_col = None
+            self.focus = 0 if col == 'texts' else 1
+
+    def _draw_columns(self):
+        """INBOX, SPLIT TEXTS on: TEXT | MEDIA columns (Jase 2026-12-17)."""
+        self._title('INBOX')
+        top_line = 92
+        bottom = 326
+        now = time.time()
+        line_col = C.COLOR_FAINT
+        hw = chord(top_line, 18)
+        pygame.draw.line(self.screen, line_col, (CX - hw, top_line), (CX + hw, top_line), 1)
+        pygame.draw.line(self.screen, line_col, (CX, top_line), (CX, int(CY + chord(CX, 0))), 1)
+        q = self.svc.outbox_count()
+        if q:
+            bottom = 314
+        row_h = 24
+        for ci, (col, label) in enumerate((('texts', 'TEXT'), ('photos', 'MEDIA'))):
+            picking = self.inbox_col is None and self.focus == ci
+            inside = self.inbox_col == col
+            lx = CX - 62 if ci == 0 else CX + 62
+            lcol = self._pulse(C.COLOR_HIGHLIGHT) if picking else (C.COLOR_HIGHLIGHT if inside else C.COLOR_DIM)
+            self.mt_small.draw(self.screen, label, lx, top_line - 12, lcol, center=True)
+            if picking:
+                w = self.mt_small.width(label) + 16
+                pygame.draw.rect(self.screen, lcol, (lx - w // 2, top_line - 22, w, 20), 1)
+            rows = self._col_rows(col)
+            if not rows:
+                self.mt_small.draw(self.screen, 'NONE', lx, top_line + 30, C.COLOR_FAINT, center=True)
+                continue
+            n_vis = max(1, (bottom - top_line - 6) // row_h)
+            pos = min(self.col_pos.get(col, 0), len(rows) - 1)
+            sc = self.col_scroll.get(col, 0)
+            if pos < sc:
+                sc = pos
+            elif pos >= sc + n_vis:
+                sc = pos - n_vis + 1
+            self.col_scroll[col] = sc
+            y = top_line + 6
+            for i in range(sc, min(len(rows), sc + n_vis)):
+                r = rows[i]
+                half = chord(y + row_h / 2, 12)
+                x0 = CX - half if ci == 0 else CX + 6
+                x1 = CX - 6 if ci == 0 else CX + half
+                rect = pygame.Rect(int(x0), y, int(x1 - x0), row_h - 2)
+                if r['lit']:
+                    fill = pygame.Surface(rect.size, pygame.SRCALPHA)
+                    fill.fill((*C.COLOR_FAINT, 90))
+                    self.screen.blit(fill, rect)
+                cur = inside and i == pos
+                if cur:
+                    pygame.draw.rect(self.screen, self._pulse(C.COLOR_HIGHLIGHT), rect, 1)
+                call = r['call'][:6] + ('...' if len(r['call']) > 6 else '')
+                tcol = C.COLOR_HIGHLIGHT if (r['lit'] or cur) else C.COLOR_TEXT
+                self.mt_small.draw(self.screen, call, rect.x + 6, rect.y + 4, tcol, line_index=i,
+                                   t0=self.seen.t0(('col', col, r['key']), now), now=now)
+                ts = self.f_tiny.render(r['time'], True, C.COLOR_DIM if not r['lit'] else C.COLOR_HIGHLIGHT)
+                self.screen.blit(ts, ts.get_rect(midright=(rect.right - 5, rect.centery)))
+                y += row_h
+            # a short dark fade at the bottom edge of the column
+            fx0 = CX - chord(bottom, 0) if ci == 0 else CX + 1
+            fx1 = CX - 1 if ci == 0 else CX + chord(bottom, 0)
+            for k in range(8):
+                fade = pygame.Surface((max(1, int(fx1 - fx0)), 1), pygame.SRCALPHA)
+                fade.fill((*C.COLOR_BG, int(255 * k / 8)))
+                self.screen.blit(fade, (fx0, bottom - 8 + k))
+        if q:
+            self.mt_small.draw(self.screen, f'WAITING FOR SIGNAL · {q}', CX, bottom + 6, C.COLOR_DIM, center=True)
+
     def _draw_inbox(self):
+        if self._split():
+            self._draw_columns()
+            return
         self._title('INBOX')
         rows = self._rows_inbox()
         if not rows:
@@ -1331,8 +1453,10 @@ class ComRadApp:
                 path = media.save_clip(album, [np.asarray(f) for f in frames], spec.mode, 'SENT', sound)
                 jobs.append(('video', 'FAST SCAN', x, '', path))
                 if text:
+                    # the video's own text: its own transmission, mode + ' CAP'
+                    # so it sits with the video in MEDIA (Jase 2026-12-17)
                     tp = media.save_text(talbum, text, text_mode, 'out', ' '.join(c for _, c in recips))
-                    jobs.append(('text', text_mode, media.text_audio(text, text_mode), text, tp))
+                    jobs.append(('text', (text_mode + CH.CAP)[:24], media.text_audio(text, text_mode), text, tp))
             elif text:
                 tp = media.save_text(talbum, text, text_mode, 'out', ' '.join(c for _, c in recips))
                 jobs.append(('text', text_mode, media.text_audio(text, text_mode), text, tp))
@@ -1851,6 +1975,9 @@ class ComRadApp:
                     self.mode_edit = None
                 continue
             if self.busy and key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                continue
+            if self.view == 'inbox' and self.inbox_col and self._split():
+                self._key_column(key)
                 continue
             rows = self._rows()
             bts = self._buttons()
