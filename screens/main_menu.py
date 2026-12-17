@@ -4,6 +4,8 @@ Classic boot-menu style: title at top, program options stacked vertically
 Rotary encoder scrolls selection, enter launches module
 Selected item has CRT render-in effect when selection changes
 Unread LoRa message indicator on COMM TERMINAL entry
+COMM TERMINAL unfolds COMRAD / MESH NETWORK under it with little branch
+lines; the items below slide down (Jase, 2026-12-17). Back folds it again.
 """
 import pygame
 import math
@@ -29,8 +31,14 @@ class MainMenuScreen(BaseScreen):
         self.menu_items = list(config.MAIN_MENU_ITEMS)
         self.menu_items.append(('SETTINGS', config.STATE_SETTINGS))
 
-        self.selected_index = 0
+        self.selected_index = 0          # index into _visible()
         self.pulse_time = 0
+        # COMM TERMINAL group (config.COMM_SUBMENU)
+        self.sub_items = list(getattr(config, 'COMM_SUBMENU', []))
+        self.expanded = False
+        self.expand_p = 0.0              # 0 folded .. 1 unfolded (animated)
+        self.expand_speed = 1 / 0.25     # per second
+        self.font_child = pygame.font.Font(None, 30)
 
         self.select_flash_time = 0
         self.select_flash_active = False
@@ -76,23 +84,74 @@ class MainMenuScreen(BaseScreen):
         """Receive shared state dict from the launcher state manager"""
         self.shared_state = shared_state
 
+    def _visible(self):
+        """[(label, state, is_child)] as shown: the COMM TERMINAL group's
+        programs sit right under it while it is unfolded."""
+        out = []
+        for label, state in self.menu_items:
+            out.append((label, state, False))
+            if state == config.STATE_MODULE_COMM and self.expanded:
+                out.extend((l, st, True) for l, st in self.sub_items)
+        return out
+
+    def _comm_index(self):
+        return next(i for i, (l, st, ch) in enumerate(self._visible())
+                    if st == config.STATE_MODULE_COMM and not ch)
+
+    def _set_selected(self, i):
+        if i != self.selected_index:
+            self.selected_index = i
+            self.render_in_time = time.time()
+            self.render_in_active = True
+
+    def set_expanded(self, on):
+        if on == self.expanded or not self.sub_items:
+            return
+        self.expanded = on
+        ci = self._comm_index()
+        # unfolding puts the cursor on the first program under COMM TERMINAL
+        self._set_selected(ci + 1 if on else ci)
+
+    def collapse_on_back(self):
+        """Back with the group open folds it (instead of leaving the menu)."""
+        if self.expanded and not self.select_flash_active:
+            self.set_expanded(False)
+            return True
+        return False
+
     def handle_rotary(self, direction):
         if self.select_flash_active:
             return
-        old = self.selected_index
-        self.selected_index = (self.selected_index + direction) % len(self.menu_items)
-        if self.selected_index != old:
-            self.render_in_time = time.time()
-            self.render_in_active = True
+        n = len(self._visible())
+        self._set_selected((self.selected_index + direction) % n)
 
     def handle_select(self):
         if self.select_flash_active:
             return
+        vis = self._visible()
+        label, state, child = vis[min(self.selected_index, len(vis) - 1)]
+        if state == config.STATE_MODULE_COMM and not child and self.sub_items:
+            self.set_expanded(not self.expanded)      # COMM TERMINAL folds / unfolds
+            return
         self.select_flash_active = True
         self.select_flash_time = time.time()
-        self.select_flash_target = self.menu_items[self.selected_index][1]
+        self.select_flash_target = state
+
+    def dial_select(self, top_index):
+        """Dialled 1-5: that top-level item (2 = COMM TERMINAL unfolds)."""
+        if self.select_flash_active or not 0 <= top_index < len(self.menu_items):
+            return
+        state = self.menu_items[top_index][1]
+        if state != config.STATE_MODULE_COMM:
+            self.expanded = False
+        vis = self._visible()
+        i = next(k for k, (l, st, ch) in enumerate(vis) if st == state and not ch)
+        self._set_selected(i)
+        self.handle_select()
 
     def handle_back(self):
+        if self.collapse_on_back():
+            return
         self.next_state = '__quit__'
 
     def update(self, dt):
@@ -111,6 +170,12 @@ class MainMenuScreen(BaseScreen):
 
         if not self.revealed and time.time() - self.reveal_start > self.reveal_duration:
             self.revealed = True
+
+        step = self.expand_speed * min(dt, 0.1)
+        if self.expanded:
+            self.expand_p = min(1.0, self.expand_p + step)
+        else:
+            self.expand_p = max(0.0, self.expand_p - step)
 
     def _line_pulse(self, line_index):
         phase = self.pulse_time * self.pulse_speed + line_index * 0.7
@@ -268,11 +333,35 @@ class MainMenuScreen(BaseScreen):
         color = self._pulsed_fill(self._line_pulse(1))
         pygame.draw.circle(self.screen, color, (x, y - 1), 3)
 
+    # COMM TERMINAL unfolded: spacing between the rows (pixels)
+    EXP_TOP_GAP = 44        # SSTV -> COMM TERMINAL
+    EXP_FIRST_CHILD = 36    # COMM TERMINAL -> first program under it
+    EXP_CHILD_GAP = 32      # between the programs under it
+    EXP_AFTER_CHILD = 38    # last program -> TELETYPE
+
+    def _draw_item(self, label, cx, y, font, is_selected, line_index):
+        if is_selected and self.select_flash_active:
+            if int((time.time() - self.select_flash_time) * 12) % 2 != 0:
+                return
+        text_w = self._spaced_text_width(label, font)
+        text_h = font.get_height()
+        if is_selected and self.render_in_active:
+            self._draw_render_in_text(label, cx, y, font, text_w + self.box_pad_x * 2,
+                                      text_h + self.box_pad_y * 2)
+        else:
+            self._draw_outlined_text(label, cx, y, font, pulse=self._line_pulse(line_index),
+                                     spaced=True)
+        if is_selected:
+            pad_y = self.box_pad_y if font is self.font_item else 5
+            box_rect = pygame.Rect(cx - text_w // 2 - self.box_pad_x, y - text_h // 2 - pad_y,
+                                   text_w + self.box_pad_x * 2, text_h + pad_y * 2)
+            pygame.draw.rect(self.screen, self.outline_color, box_rect, 1)
+
     def render(self):
         # 90-degree knob: the knob's angle picks the item (common/knob_abs.py)
         try:
             from ..common import knob_abs
-            knob_abs.claim(len(self.menu_items), lambda: self.selected_index, 'main',
+            knob_abs.claim(len(self._visible()), lambda: self.selected_index, 'main',
                            set_index=lambda i: setattr(self, 'selected_index', i))
         except Exception:
             pass
@@ -300,51 +389,64 @@ class MainMenuScreen(BaseScreen):
         start_y = title_y + self.title_to_items
         line_spacing = self.line_spacing
 
-        # Check unread count from shared state
+        # Check unread counts from shared state
         lora_unread = 0
+        comrad_unread = 0
         if self.shared_state:
             lora_unread = self.shared_state.get('lora_unread', 0)
+            comrad_unread = self.shared_state.get('comrad_unread', 0) or 0
 
+        # COMM TERMINAL group: items below slide down by `push` while its
+        # programs unfold (positions eased between folded and unfolded)
+        p = self.expand_p
+        e = p * p * (3 - 2 * p)
+        n_sub = len(self.sub_items)
+        top_gap = line_spacing + (self.EXP_TOP_GAP - line_spacing) * e
+        comm_i = next((k for k, (l, st) in enumerate(self.menu_items)
+                       if st == config.STATE_MODULE_COMM), None)
+        sub_block = (self.EXP_FIRST_CHILD + (n_sub - 1) * self.EXP_CHILD_GAP
+                     + self.EXP_AFTER_CHILD) if n_sub else 0
+        push = (sub_block - top_gap) * e if n_sub else 0
+        vis = self._visible()
+        sel = min(self.selected_index, len(vis) - 1)
+        sel_state, sel_child = vis[sel][1], vis[sel][2]
+
+        comm_y = None
+        comm_w = 0
         for i, (label, state_key) in enumerate(self.menu_items):
             line_reveal_threshold = 0.2 + (i * 0.1)
             if reveal_progress < line_reveal_threshold:
                 continue
-
-            y = start_y + i * line_spacing
-            is_selected = (i == self.selected_index)
-
-            # Selection flash
-            if self.select_flash_active and is_selected:
-                flash_elapsed = time.time() - self.select_flash_time
-                if int(flash_elapsed * 12) % 2 != 0:
-                    continue
-
+            y = start_y + i * top_gap
+            if comm_i is not None and i > comm_i:
+                y += push
+            y = int(y)
+            is_selected = (state_key == sel_state and not sel_child)
             text_w = self._spaced_text_width(label, self.font_item)
-            text_h = self.font_item.get_height()
+            if state_key == config.STATE_MODULE_COMM:
+                comm_y, comm_w = y, text_w
+            self._draw_item(label, self.center_x, y, self.font_item, is_selected, i + 1)
+            # unread dot: COMM TERMINAL shows the mesh's and ComRad's
+            if state_key == config.STATE_MODULE_COMM and (lora_unread > 0 or comrad_unread > 0):
+                self._draw_unread_indicator(self.center_x + text_w // 2 + 10, y)
 
-            if is_selected and self.render_in_active:
-                # CRT render-in effect
-                self._draw_render_in_text(label, self.center_x, y, self.font_item,
-                                          text_w + self.box_pad_x * 2,
-                                          text_h + self.box_pad_y * 2)
-            else:
-                self._draw_outlined_text(label, self.center_x, y,
-                                         self.font_item, pulse=self._line_pulse(i + 1),
-                                         spaced=True)
-
-            # Selection box
-            if is_selected:
-                box_rect = pygame.Rect(
-                    self.center_x - text_w // 2 - self.box_pad_x,
-                    y - text_h // 2 - self.box_pad_y,
-                    text_w + self.box_pad_x * 2,
-                    text_h + self.box_pad_y * 2
-                )
-                pygame.draw.rect(self.screen, self.outline_color, box_rect, 1)
-
-            # Unread indicator for COMM TERMINAL
-            if state_key == config.STATE_MODULE_COMM and lora_unread > 0:
-                dot_x = self.center_x + text_w // 2 + 10
-                self._draw_unread_indicator(dot_x, y)
+        # the programs under COMM TERMINAL, with branch lines
+        if comm_y is not None and n_sub and e > 0.02:
+            col = self.outline_color
+            bx = self.center_x - comm_w // 2 + 14
+            y0 = comm_y + self.font_item.get_height() // 2 + 2
+            ys = [int(comm_y + self.EXP_FIRST_CHILD * e + k * self.EXP_CHILD_GAP * e) for k in range(n_sub)]
+            pygame.draw.line(self.screen, col, (bx, y0), (bx, int(y0 + (ys[-1] - y0) * min(1.0, e * 1.3))), 2)
+            if e > 0.55:
+                for k, (label, state_key) in enumerate(self.sub_items):
+                    y = ys[k]
+                    tw = self._spaced_text_width(label, self.font_child)
+                    lx = bx + 22
+                    pygame.draw.line(self.screen, col, (bx, y), (lx - 6, y), 2)
+                    is_selected = sel_child and state_key == sel_state
+                    self._draw_item(label, lx + tw // 2, y, self.font_child, is_selected, 2 + k)
+                    unread = comrad_unread if state_key == config.STATE_MODULE_COMRAD else lora_unread
+                    if unread and unread > 0:
+                        self._draw_unread_indicator(lx + tw + 10, y)
 
         self.apply_crt_and_mask()

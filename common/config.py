@@ -50,6 +50,7 @@ STATE_MODULE_COMM = 'module_comm'
 STATE_MODULE_RADIO = 'module_radio'
 STATE_MODULE_TELETYPE = 'module_teletype'
 STATE_MODULE_NAV = 'module_nav'      # SAT/NAV map (atlas_mini/nav), Jase 2026-12-07
+STATE_MODULE_COMRAD = 'module_comrad'  # ComRad messenger (atlas_mini/comrad), Jase 2026-12-17
 STATE_MODULE_EMD = 'module_emd'      # hidden: dial 911 / 999 on the main menu (main.py)
 
 # =============================================================================
@@ -60,6 +61,13 @@ MAIN_MENU_ITEMS = [
     ('COMM TERMINAL', STATE_MODULE_COMM),
     ('TELETYPE', STATE_MODULE_TELETYPE),
     ('SAT/NAV', STATE_MODULE_NAV),
+]
+
+# Pressing COMM TERMINAL unfolds these under it (Jase, 2026-12-17): the items
+# below slide down, little branch lines point to them, knob picks one.
+COMM_SUBMENU = [
+    ('COMRAD', STATE_MODULE_COMRAD),
+    ('MESH NETWORK', STATE_MODULE_COMM),
 ]
 
 # =============================================================================

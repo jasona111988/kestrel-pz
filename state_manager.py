@@ -137,6 +137,32 @@ class LauncherStateManager:
         # Auto-start Meshtastic mesh service
         self._start_background_mesh()
 
+        # ComRad: inbox poller, ON AIR heartbeat and offline outbox run in the
+        # background whenever Atlas is on (Jase, 2026-12-17)
+        self._start_background_comrad()
+
+    def _start_background_comrad(self):
+        import threading
+
+        def work():
+            try:
+                from .comrad.service import Service
+                svc = Service()
+
+                def changed(svc=svc):
+                    try:
+                        self.shared_state['comrad_unread'] = svc.unread()
+                    except Exception:
+                        pass
+                svc.on_change = changed
+                self.shared_state['comrad_service'] = svc
+                svc.start()
+                changed()
+                log.info("ComRad service started")
+            except Exception as e:
+                log.warning(f"ComRad service not started: {e}")
+        threading.Thread(target=work, daemon=True).start()
+
     # =========================================================================
     # BACKGROUND MESH AUTO-START
     # =========================================================================
@@ -217,7 +243,7 @@ class LauncherStateManager:
 
         elif state in (config.STATE_MODULE_SSTV, config.STATE_MODULE_COMM,
                        config.STATE_MODULE_RADIO, config.STATE_MODULE_TELETYPE,
-                       config.STATE_MODULE_NAV):
+                       config.STATE_MODULE_NAV, config.STATE_MODULE_COMRAD):
             # Placeholder shown during CRT transition before module launches
             self.screens[state] = ModulePlaceholderScreen(
                 self.screen, state, self.master_settings

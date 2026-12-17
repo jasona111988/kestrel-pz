@@ -50,6 +50,12 @@ try:  # SAT/NAV map program, under TELETYPE (Jase, 2026-12-07)
 except ImportError as e:
     print(f"SAT/NAV module not available: {e}")
 
+try:  # ComRad messenger, under COMM TERMINAL (Jase, 2026-12-17)
+    from .modules.comrad_wrapper import run_comrad
+    MODULE_LAUNCHERS[config.STATE_MODULE_COMRAD] = run_comrad
+except ImportError as e:
+    print(f"ComRad module not available: {e}")
+
 try:  # EMD medical database: hidden easter egg, not in any menu (Jase, 2026-11-30)
     from .modules.emd_wrapper import run_emd
     MODULE_LAUNCHERS[config.STATE_MODULE_EMD] = run_emd
@@ -69,6 +75,7 @@ MODULE_NAMES = {
     'comm': config.STATE_MODULE_COMM,
     'teletype': config.STATE_MODULE_TELETYPE,
     'nav': config.STATE_MODULE_NAV,
+    'comrad': config.STATE_MODULE_COMRAD,
 }
 
 
@@ -517,10 +524,13 @@ def main():
                 secret[0] = ''
                 if (on_menu
                         and 1 <= digit <= len(getattr(cur, 'menu_items', []))):
-                    cur.selected_index = digit - 1
-                    cur.render_in_time = time.time()
-                    cur.render_in_active = True
-                    cur.handle_select()
+                    if hasattr(cur, 'dial_select'):
+                        cur.dial_select(digit - 1)   # top-level item (COMM TERMINAL unfolds)
+                    else:
+                        cur.selected_index = digit - 1
+                        cur.render_in_time = time.time()
+                        cur.render_in_active = True
+                        cur.handle_select()
                 continue
             input_handler.process_keyboard_event(event)
 
@@ -541,6 +551,9 @@ def main():
             # Back from the main menu replays the intro (Jase, 2026-11-28).
             # Holding Back for 13 s during the intro closes the app (to the console).
             if state_mgr.current_state == config.STATE_MAIN_MENU:
+                cur = state_mgr.get_current_screen()
+                if getattr(cur, 'collapse_on_back', None) and cur.collapse_on_back():
+                    continue          # Back folds COMM TERMINAL's programs first
                 if not state_mgr.transition.active:
                     # with LOCK SCREEN on, the title asks for the code too
                     if not _title_then_menu():

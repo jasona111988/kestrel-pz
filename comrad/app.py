@@ -104,8 +104,15 @@ class ComRadApp:
         self.f_tiny = pygame.font.Font(None, 15)
         self.seen = AppearTracker()
 
-        self.svc = Service()
-        self.svc.start()
+        # inside Atlas the launcher already runs the service (inbox poller,
+        # heartbeat, outbox); standalone ComRad starts its own
+        shared = (shared_state or {}).get('comrad_service')
+        self._own_svc = shared is None
+        self.svc = shared if shared is not None else Service()
+        if self._own_svc:
+            self.svc.start()
+        else:
+            self.svc.nudge()
         self._jobs = queue.Queue()
         self.busy = ''                 # a background job is running (shown in the band)
         self.notice = ''
@@ -953,8 +960,24 @@ class ComRadApp:
 
     # ─── decoding in the chat (texts) ──────────────────────────────────────
 
+    def _volume_ok(self):
+        """Decoding listens to the speaker: at 0 % volume nothing can come through
+        (handoff section 7). The internal switch doesn't need the speaker."""
+        if self._decode_source() == 'internal':
+            return True
+        try:
+            from atlas_mini.common import config as AC
+            ms = (self.shared_state or {}).get('master_settings') or AC.load_master_settings()
+            vol = int(ms.get('volume', 100))
+        except Exception:
+            return True
+        if vol <= 0:
+            self.note('VOLUME IS 0%: TURN IT UP TO RECEIVE')
+            return False
+        return True
+
     def _decode_here(self, e):
-        if self.inline is not None or self.busy:
+        if self.inline is not None or self.busy or not self._volume_ok():
             return
         tx = self._tx_of(e)
 
@@ -1004,7 +1027,7 @@ class ComRadApp:
     # ─── DECODE screen (photos, videos, texts from a PHOTOS chain) ─────────
 
     def _start_decode(self, e, again=False):
-        if self.busy:
+        if self.busy or not self._volume_ok():
             return
         tx = self._tx_of(e)
         back = self.view if self.view in ('chain', 'chat') else 'inbox'
@@ -2073,8 +2096,6 @@ class ComRadApp:
             self._inline_update()
             if self.view == 'camera':
                 self._camera_update()
-            if self.shared_state is not None:
-                self.shared_state['comrad_unread'] = self.svc.unread()
             # keep focus inside the current rows + band (lists change under us)
             total = len(self._rows()) + len(self._buttons())
             if self.focus >= total:
@@ -2098,10 +2119,39 @@ class ComRadApp:
             draw_round_mask(self.screen, W, H)
             pygame.display.flip()
             self.clock.tick(self.entry.fast_fps or C.FPS)
+            self._lock_check()
         self.close()
+
+    def _lock_check(self):
+        """Atlas's LOCK SCREEN (paused while a message plays) and MALFUNCTION
+        pause, as in Teletype. Nothing happens when run on its own."""
+        if self.shared_state is None:
+            return
+        busy = bool(self.dec and not self.dec['rx'].done) or self.inline is not None or bool(self.busy)
+        try:
+            from atlas_mini.common import lock_screen as _lock
+            if _lock.forced() or (_lock.due() and not busy):
+                self.running = False
+            elif busy:
+                _lock.activity()
+        except Exception:
+            pass
+        if busy:
+            try:
+                from atlas_mini.common import malfunction as _mf
+                _mf.busy()
+            except Exception:
+                pass
 
     def close(self):
         self._stop_inline()
         self._close_decode()
         self._close_camera()
-        self.svc.stop()
+        self.svc.want_sent_fast = False
+        if self._own_svc:
+            self.svc.stop()
+        elif self.shared_state is not None:
+            try:
+                self.shared_state['comrad_unread'] = self.svc.unread()
+            except Exception:
+                pass
