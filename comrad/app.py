@@ -1024,7 +1024,7 @@ class ComRadApp:
         self._bg('DELETING', work, done)
 
     def _draw_chain(self):
-        self._title(self._chain_peer().get('callsign', '') + '  PHOTOS')
+        self._title(self._chain_peer().get('callsign', '') + '  MEDIA')
         rows = self._rows_chain()
         if not rows:
             self._empty('NOTHING HERE')
@@ -1111,7 +1111,7 @@ class ComRadApp:
         es = self._chain_entries()
         self.svc.want_sent_fast = any(e['dir'] == 'out' and CH.sent_state(e, self.svc.sent_rows) == 'pulse'
                                       for e in es)
-        top, bottom = 40, 330
+        top, bottom = 52, 330
         if self.chat_draft:
             bottom = 286
         self.f_title = None
