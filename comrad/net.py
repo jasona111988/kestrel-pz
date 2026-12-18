@@ -191,6 +191,61 @@ class Client:
     def delete_tx(self, tx_id):
         return self._req('DELETE', f'/api/collections/transmissions/records/{urllib.parse.quote(tx_id)}')
 
+    # ── groups (handoff 4d) ──
+    def groups(self):
+        return self.get('/api/atlas/groups') or []
+
+    def group(self, gid):
+        return self.get('/api/atlas/group/' + urllib.parse.quote(gid)) or {}
+
+    def group_free(self, name):
+        return bool((self.get('/api/atlas/group-free?n=' + urllib.parse.quote(name)) or {}).get('free'))
+
+    def group_new(self, name, access, mode, invite):
+        return self.post('/api/atlas/group-new', {'name': name, 'access': access, 'mode': mode,
+                                                  'invite': list(invite)}) or {}
+
+    def group_join(self, name):
+        return self.post('/api/atlas/group-join', {'name': name}) or {}
+
+    def group_answer(self, gid, accept):
+        return self.post('/api/atlas/group-answer', {'id': gid, 'accept': bool(accept)})
+
+    def group_admin(self, gid, action, **kw):
+        body = {'id': gid, 'action': action}
+        body.update(kw)
+        return self.post('/api/atlas/group-admin', body) or {}
+
+    def group_leave(self, gid, end=False):
+        body = {'id': gid}
+        if end:
+            body['end'] = True
+        return self.post('/api/atlas/group-leave', body)
+
+    def upload_group_file(self, gid, sender, blob):
+        boundary = '----comrad' + uuid.uuid4().hex
+        parts = [(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n').encode('utf-8')
+                 for k, v in (('group', gid), ('sender', sender))]
+        parts.append((f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+                      f'filename="tx.bin"\r\nContent-Type: application/octet-stream\r\n\r\n').encode('utf-8'))
+        parts.append(bytes(blob))
+        parts.append(f'\r\n--{boundary}--\r\n'.encode('utf-8'))
+        r = self._req('POST', '/api/collections/group_files/records', b''.join(parts),
+                      headers={'Content-Type': f'multipart/form-data; boundary={boundary}'}, timeout=120)
+        return (r or {}).get('id', '')
+
+    def group_send(self, gid, gfile, kind, mode, seconds, keys):
+        return self.post('/api/atlas/group-send', {'id': gid, 'gfile': gfile, 'kind': kind, 'mode': mode,
+                                                   'seconds': seconds, 'keys': keys}) or {}
+
+    def group_inbox(self):
+        return self.get('/api/atlas/group-inbox') or []
+
+    def download_group(self, gfile, name, token):
+        path = (f'/api/files/group_files/{urllib.parse.quote(gfile)}/'
+                f'{urllib.parse.quote(name)}?token={urllib.parse.quote(token)}')
+        return self._req('GET', path, raw=True, timeout=120)
+
     # ── INBOX settings on the server ──
     def prefs(self):
         return self.get('/api/atlas/prefs') or {}

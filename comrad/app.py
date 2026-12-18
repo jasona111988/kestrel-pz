@@ -166,6 +166,13 @@ class ComRadApp:
         self.nothing = set()           # chat lines that decoded to nothing
         self.view_idx = 0              # VIEW: index into the chain's viewable entries
         self.view_t = time.time()      # when the current view appeared
+        self.gid = None                # group page open
+        self.gdet = None               # its /group/{id} answer
+        self.gn = {}                   # NEW group form
+        self.gpick_for = 'new'         # comrade picker: for NEW or MEMBERS > INVITE
+        self.gticks = set()
+        self.ring_ctx = None           # a group ring (LEAVE / member actions) is open
+        self.leave_after = False       # HAND OVER & LEAVE
         self.rec_email = None          # ACCOUNT: recovery email ('' = off, None = not known)
         self.nt = None                 # IMPORTANT UPDATES being shown
         self.nt_shown = None           # notice id already shown this time ComRad is open
@@ -297,7 +304,8 @@ class ComRadApp:
         if v == 'updates':
             return ['< PREV', 'DISMISS', 'NEXT >']     # SHOW ME LATER: the ring above DISMISS
         if v == 'comrades':
-            return ['INVITE', f'REQUESTS {len(self.svc.incoming())}', 'ALERTS', 'MENU']
+            return ['INVITE', f'REQUESTS {len(self.svc.incoming())}', f'GROUPS {self.svc.group_waiting()}',
+                    'ALERTS', 'MENU']
         if v == 'comrade':
             return ['PHOTO', 'VIDEO', 'TEXT', 'REMOVE']
         if v == 'requests':
@@ -308,10 +316,13 @@ class ComRadApp:
         if v == 'inbox':
             return ['COMPOSE', 'SETTINGS', 'MENU']
         if v == 'chain':
-            return ['< INBOX', 'DECODE', 'VIEW', 'REPLY', 'DELETE', 'MENU']
+            return ['< INBOX', 'DECODE', 'VIEW', 'REPLY', 'DELETE', self._menu_or_group()]
         if v == 'chat':
             # PHOTO / VIDEO in every chat (2026-12-18)
-            return ['< INBOX', 'COMPOSE', 'TRANSMIT', 'PHOTO', 'VIDEO', 'DELETE', 'MENU']
+            return ['< INBOX', 'COMPOSE', 'TRANSMIT', 'PHOTO', 'VIDEO', 'DELETE', self._menu_or_group()]
+        gb = self._group_buttons(v)
+        if gb is not None:
+            return gb
         if v == 'decode':
             if self.dec and not self.dec['rx'].done:
                 return ['STOP']
@@ -353,8 +364,13 @@ class ComRadApp:
                     d = not (e and e.get('item'))
                 else:
                     d = not self._chain_entries()
+            elif self.view in ('chat', 'chain') and b in ('COMPOSE', 'TRANSMIT', 'PHOTO', 'VIDEO', 'REPLY') \
+                    and not self._may_send_here():
+                d = True
             elif self.view == 'chat' and b == 'TRANSMIT':
                 d = not self.chat_draft.strip()
+            elif self.view == 'gmembers' and b == 'INVITE':
+                d = not self._i_run()
             elif self.view == 'compose' and b == 'TRANSMIT':
                 d = not self._compose_ready()
             elif self.view == 'recovery' and b == 'REMOVE':
@@ -606,6 +622,8 @@ class ComRadApp:
             inc = self.svc.incoming()
             self.ticks = {inc[0]['id']} if len(inc) == 1 else set()
             self.go('requests', focus=0)
+        elif b.startswith('GROUPS'):
+            self.go('groups', focus=0)
         elif b == 'ALERTS':
             self.go('alerts', focus=0)
         elif b == 'MENU':
@@ -696,9 +714,13 @@ class ComRadApp:
     # ─── ALERTS ────────────────────────────────────────────────────────────
 
     def _rows_alerts(self):
-        return [{'label': c['callsign'], 'value': 'MUTED' if self.svc.is_muted(c['id']) else 'ON',
+        rows = [{'label': c['callsign'], 'value': 'MUTED' if self.svc.is_muted(c['id']) else 'ON',
                  'dim': self.svc.is_muted(c['id']), 'id': c['id']}
                 for c in sorted(self.svc.friends(), key=lambda c: c['callsign'])]
+        rows += [{'label': g['name'], 'icon': 'group', 'value': 'MUTED' if self.svc.is_muted(g['id']) else 'ON',
+                  'dim': self.svc.is_muted(g['id']), 'id': g['id']}
+                 for g in sorted(self.svc.groups, key=lambda g: g.get('name', '')) if g.get('state') == 'member']
+        return rows
 
     def _press_row_alerts(self, i, row):
         uid = row['id']
@@ -721,7 +743,8 @@ class ComRadApp:
         if self.svc.chains is None:
             return {}
         split = str(self.settings.get('split_texts', 'on')) == 'on'
-        return self.svc.chains.build(self.svc.inbox, store.decoded(), split)
+        combine = {'g:' + g['id'] for g in self.svc.groups if self._combined(g)}
+        return self.svc.chains.build(self.svc.inbox, store.decoded(), split, combine)
 
     def _split(self):
         return str(self.settings.get('split_texts', 'on')) == 'on'
@@ -735,7 +758,7 @@ class ComRadApp:
                 continue
             call = next((e['peer_call'] for e in reversed(es) if e.get('peer_call')), '?')
             out.append({'call': call, 'time': hhmm(es[-1]['at']), 'at': es[-1]['at'],
-                        'lit': any(e.get('fresh') for e in es), 'key': key})
+                        'lit': any(e.get('fresh') for e in es), 'key': key, 'group': CH.is_group(peer)})
         if str(self.settings.get('sort', 'LATEST')) == 'A-Z':
             out.sort(key=lambda r: r['call'])
         else:
@@ -848,9 +871,16 @@ class ComRadApp:
                 cur = inside and i == pos
                 if cur:
                     pygame.draw.rect(self.screen, self._pulse(C.COLOR_HIGHLIGHT), rect, 1)
-                call = r['call'][:6] + ('...' if len(r['call']) > 6 else '')
                 tcol = C.COLOR_HIGHLIGHT if (r['lit'] or cur) else C.COLOR_TEXT
-                self.mt_small.draw(self.screen, call, rect.x + 6, rect.y + 4, tcol, line_index=i,
+                tx = rect.x + 6
+                if r.get('group'):
+                    # a group: two-heads icon, name cut to 5 (Jase 2026-12-18)
+                    self._icon('group', tx + 7, rect.centery, tcol)
+                    tx += 17
+                    call = r['call'][:5] + ('...' if len(r['call']) > 5 else '')
+                else:
+                    call = r['call'][:6] + ('...' if len(r['call']) > 6 else '')
+                self.mt_small.draw(self.screen, call, tx, rect.y + 4, tcol, line_index=i,
                                    t0=self.seen.t0(('col', col, r['key']), now), now=now)
                 ts = self.f_tiny.render(r['time'], True, C.COLOR_DIM if not r['lit'] else C.COLOR_HIGHLIGHT)
                 self.screen.blit(ts, ts.get_rect(midright=(rect.right - 5, rect.centery)))
@@ -889,6 +919,9 @@ class ComRadApp:
         es = self._chain_entries()
         pid = CH.chain_of(self.chain_key)[0] if self.chain_key else None
         call = next((e['peer_call'] for e in es if e.get('peer_call')), '')
+        if pid and CH.is_group(pid):
+            g = self.svc.group_by_id(pid) or {}
+            return {'id': pid, 'callsign': g.get('name') or call, 'group': g}
         c = self.svc.comrade(pid) or {'id': pid, 'callsign': call}
         if not c.get('callsign'):
             c = dict(c, callsign=call)
@@ -944,6 +977,8 @@ class ComRadApp:
         """One PHOTOS chain line: kind, time, NEW / SEEN, its text."""
         word = KIND_WORD.get(e['kind'], e['kind'].upper())
         bits = [word, hhmm(e['at'])]
+        if CH.is_group(e.get('peer_id')) and e['dir'] == 'in' and e.get('from_call'):
+            bits.insert(0, e['from_call'] + ' ·')      # who sent it, in a group
         if e['dir'] == 'in' and e.get('fresh'):
             bits.append('NEW')
         if e['dir'] == 'out':
@@ -988,6 +1023,9 @@ class ComRadApp:
 
     def _press_chain(self, b):
         e = self._picked()
+        if b == 'GROUP':
+            self._open_group(CH.chain_of(self.chain_key)[0][2:])
+            return
         if b == '< INBOX':
             self.go('inbox')
         elif b == 'MENU':
@@ -1039,7 +1077,7 @@ class ComRadApp:
 
     def _chat_words(self, e):
         """(head, words, state) of one chat line."""
-        who = 'YOU' if e['dir'] == 'out' else e.get('peer_call', '')
+        who = 'YOU' if e['dir'] == 'out' else (e.get('from_call') or e.get('peer_call', ''))
         head = f"{who}  {hhmm(e['at'])}"
         if e['kind'] != 'text':
             word = KIND_WORD.get(e['kind'], '')
@@ -1083,6 +1121,10 @@ class ComRadApp:
 
     def _press_chat(self, b):
         peer = self._chain_peer()
+        if b == 'GROUP':
+            self._stop_inline()
+            self._open_group(peer['id'][2:])
+            return
         if b == '< INBOX':
             self._stop_inline()
             self.go('inbox')
@@ -1099,7 +1141,9 @@ class ComRadApp:
             text = self.chat_draft.strip()
             if not text:
                 return
-            self._transmit_text(text, [(peer['id'], peer.get('callsign', ''))], chat=True)
+            recips = self._drop_empty_groups([(peer['id'], peer.get('callsign', ''))])
+            if recips:
+                self._transmit_text(text, recips, chat=True)
         elif b in ('PHOTO', 'VIDEO'):
             self._open_compose(back='chat', to=[peer['id']], under=True)
             self._compose_button(b)
@@ -1443,6 +1487,9 @@ class ComRadApp:
         rows = [{'id': me['id'], 'callsign': me['callsign'], 'me': True}]
         rows += [{'id': c['id'], 'callsign': c['callsign']} for c in
                  sorted(self.svc.friends(), key=lambda c: c['callsign'])]
+        # groups I may send in (a BROADCAST group I don't run is left out)
+        rows += [{'id': 'g:' + g['id'], 'callsign': g['name'], 'group': True}
+                 for g in sorted(self.svc.groups, key=lambda g: g.get('name', '')) if self.svc.can_send(g)]
         return rows
 
     def _to_label(self):
@@ -1458,7 +1505,7 @@ class ComRadApp:
         if not self.cp['to_open']:
             return []
         return [{'label': ('ME · ' if r.get('me') else '') + r['callsign'], 'tick': r['id'] in self.cp['to'],
-                 'id': r['id']} for r in self._to_targets()]
+                 'value': 'GROUP' if r.get('group') else '', 'id': r['id']} for r in self._to_targets()]
 
     def _press_row_compose(self, i, row):
         to = self.cp['to']
@@ -1517,6 +1564,9 @@ class ComRadApp:
         cp = dict(self.cp)
         targets = {r['id']: r['callsign'] for r in self._to_targets()}
         recips = [(uid, targets.get(uid, '?')) for uid in cp['to']]
+        recips = self._drop_empty_groups(recips)
+        if not recips:
+            return
         s = self.settings
         photo_mode = s.get('photo_mode') or 'Robot 36'
         text_mode = s.get('text_mode') or 'CONTESTIA'
@@ -2120,12 +2170,481 @@ class ComRadApp:
         self._title('SETTINGS')
         self._draw_rows(self._rows_settings())
 
+    # ─── GROUP CHATS (Jase 2026-12-18, handoff 4d) ─────────────────────────
+
+    def _menu_or_group(self):
+        peer = CH.chain_of(self.chain_key)[0] if self.chain_key else ''
+        return 'GROUP' if CH.is_group(peer) else 'MENU'
+
+    def _may_send_here(self):
+        peer = CH.chain_of(self.chain_key)[0] if self.chain_key else ''
+        if not CH.is_group(peer):
+            return True
+        return self.svc.can_send(self.svc.group_by_id(peer))
+
+    def _i_run(self, g=None):
+        g = g or self.svc.group_by_id(self.gid) or {}
+        return bool(self.me) and g.get('creator') == self.me['id']
+
+    def _combined(self, g):
+        """TEXT + MEDIA COMBINED: a BROADCAST group follows its creator's choice,
+        a TWO-WAY group this Atlas's own choice."""
+        if str(g.get('mode', '')).upper() == 'BROADCAST':
+            return bool(g.get('combine'))
+        return g.get('id') in (self.settings.get('combine_groups') or [])
+
+    def _drop_empty_groups(self, recips):
+        out = []
+        for uid, call in recips:
+            if CH.is_group(uid):
+                g = self.svc.group_by_id(uid) or {}
+                if int(g.get('members') or 0) <= 1:
+                    self.note('NOBODY ELSE IN THIS GROUP YET')
+                    continue
+            out.append((uid, call))
+        return out
+
+    def _group_buttons(self, v):
+        if v == 'groups':
+            return ['NEW', 'JOIN', '< COMRADES', 'MENU']
+        if v == 'gnew':
+            return ['CREATE', 'CANCEL']
+        if v == 'ginvite':
+            return ['JOIN', 'DECLINE', '< GROUPS']
+        if v == 'group':
+            g = self.svc.group_by_id(self.gid) or {}
+            split = str(self.settings.get('split_texts', 'on')) == 'on'
+            if not split:
+                bt = ['CHAT']
+            elif self._combined(g):
+                bt = ['MEDIA']
+            else:
+                bt = ['TEXTS', 'MEDIA']
+            if self.svc.can_send(g):
+                bt += ['PHOTO', 'VIDEO']
+            bt += ['REMOVE' if g.get('ended') else 'LEAVE', '< GROUPS']
+            return bt
+        if v == 'gmembers':
+            return ['INVITE', '< GROUP']
+        if v == 'gpick':
+            return [f'INVITE {len(self.gticks)}', 'CANCEL'] if self.gpick_for == 'members' else ['DONE']
+        if v == 'ghand':
+            return ['< GROUP']
+        return None
+
+    # GROUPS list
+    def _rows_groups(self):
+        rows = []
+        order = {'invite': 0, 'request': 1, 'member': 2}
+        for g in sorted(self.svc.groups, key=lambda g: (order.get(g.get('state'), 3), g.get('name', ''))):
+            st = g.get('state')
+            if st == 'invite':
+                val, lit = f"FROM {g.get('creator_callsign', '')}", True
+            elif st == 'request':
+                val, lit = 'WAITING', False
+            elif g.get('ended'):
+                val, lit = 'ENDED', False
+            else:
+                val = f"{g.get('members', 0)} IN"
+                req = int(g.get('requests') or 0) if self._i_run(g) else 0
+                if req:
+                    val += f' / {req} WAITING'
+                lit = bool(req)
+            rows.append({'label': g.get('name', ''), 'icon': 'group', 'value': val, 'lit': lit,
+                         'dim': st == 'request' or g.get('ended'), 'g': g})
+        return rows
+
+    def _press_row_groups(self, i, row):
+        g = row['g']
+        st = g.get('state')
+        if st == 'invite':
+            self.gsel = g
+            self.go('ginvite', focus=0)
+        elif st == 'request':
+            self._ask(f"TAKE BACK YOUR REQUEST TO {g['name']}?",
+                      lambda: self._bg('SENDING', lambda: self.svc.group_answer(g['id'], False),
+                                       lambda _: self.note('REQUEST TAKEN BACK')))
+        else:
+            self._open_group(g['id'])
+
+    def _press_groups(self, b):
+        if b == 'NEW':
+            self.gn = {'name': '', 'access': 'PRIVATE', 'mode': 'TWO-WAY', 'invite': set(), 'free': None}
+            self.go('gnew', focus=0)
+        elif b == 'JOIN':
+            self.entry.open('GROUP NAME', '', self._join_group, max_len=10, upper=True, predictive=False)
+        elif b == '< COMRADES':
+            self.go('comrades')
+        else:
+            self.go('home')
+
+    def _join_group(self, name):
+        n = clean_callsign(name)
+        if not n:
+            self.note('GROUP NAME: 3-10 LETTERS, NUMBERS, _ / -')
+            return
+        words = {'joined': f"YOU'RE IN {n}: MESSAGES FROM NOW ON", 'asked': f'ASKED THE CREATOR OF {n}',
+                 'already': f'ALREADY ASKED TO JOIN {n}', 'member': f"YOU'RE ALREADY IN {n}",
+                 'cant': f"YOU CAN'T JOIN {n}", 'not found': f'NO GROUP CALLED {n}'}
+
+        def done(r):
+            res = (r or {}).get('result', '')
+            self.note(words.get(res, str(res).upper()))
+            if res in ('joined', 'member') and r.get('id'):
+                self._open_group(r['id'])
+        self._bg('JOINING', lambda: self.svc.group_join(n), done)
+
+    def _draw_groups(self):
+        self._title('GROUPS')
+        rows = self._rows_groups()
+        if not rows:
+            self._empty('NO GROUPS YET')
+        self._draw_rows(rows)
+
+    # NEW group (one screen on Atlas, Jase 2026-12-18)
+    def _rows_gnew(self):
+        gn = self.gn
+        name = gn.get('name', '')
+        if name and gn.get('free') is False:
+            name += '  TAKEN'
+        return [{'label': 'NAME', 'value': name, 'act': 'name'},
+                {'label': 'ACCESS', 'value': gn.get('access', 'PRIVATE'), 'act': 'access'},
+                {'label': 'SENDING', 'value': gn.get('mode', 'TWO-WAY'), 'act': 'mode'},
+                {'label': 'INVITE COMRADES', 'value': str(len(gn.get('invite') or ())), 'act': 'invite'}]
+
+    def _press_row_gnew(self, i, row):
+        gn = self.gn
+        act = row['act']
+        if act == 'name':
+            def done(text):
+                n = clean_callsign(text)
+                if not n:
+                    self.note('GROUP NAME: 3-10 LETTERS, NUMBERS, _ / -')
+                    return
+                gn['name'], gn['free'] = n, None
+
+                def got(free):
+                    gn['free'] = bool(free)
+                    if not free:
+                        self.note(f'{n} IS TAKEN')
+                self._bg('CHECKING', lambda: self.svc.group_free(n), got)
+                self.focus = 1
+            self.entry.open('GROUP NAME', gn.get('name', ''), done, max_len=10, upper=True, predictive=False)
+        elif act == 'access':
+            gn['access'] = 'PUBLIC' if gn.get('access') == 'PRIVATE' else 'PRIVATE'
+        elif act == 'mode':
+            gn['mode'] = 'BROADCAST' if gn.get('mode') == 'TWO-WAY' else 'TWO-WAY'
+        elif act == 'invite':
+            self.gpick_for = 'new'
+            self.gticks = set(gn.get('invite') or ())
+            self.go('gpick', focus=0)
+
+    def _press_gnew(self, b):
+        gn = self.gn
+        if b == 'CANCEL':
+            self.go('groups', focus=0)
+            return
+        if not gn.get('name'):
+            self.note('TYPE A GROUP NAME FIRST')
+            return
+        if gn.get('free') is False:
+            self.note(f"{gn['name']} IS TAKEN")
+            return
+
+        def made(g):
+            self.note(f"GROUP {gn['name']} IS READY")
+            if g and g.get('id'):
+                self._open_group(g['id'])
+            else:
+                self.go('groups', focus=0)
+        self._bg('CREATING', lambda: self.svc.group_new(gn['name'], gn['access'], gn['mode'],
+                                                       sorted(gn.get('invite') or ())), made)
+
+    def _draw_gnew(self):
+        self._title('NEW GROUP')
+        self._draw_rows(self._rows_gnew(), top=110, row_h=44)
+
+    # comrade picker (NEW > INVITE COMRADES, MEMBERS > INVITE)
+    def _rows_gpick(self):
+        skip = set()
+        if self.gpick_for == 'members' and self.gdet:
+            for k in ('list', 'invited', 'banned', 'asking'):
+                skip |= {u.get('id') for u in (self.gdet.get(k) or [])}
+        return [{'label': c['callsign'], 'tick': c['id'] in self.gticks, 'id': c['id']}
+                for c in sorted(self.svc.friends(), key=lambda c: c['callsign']) if c['id'] not in skip]
+
+    def _press_row_gpick(self, i, row):
+        self.gticks ^= {row['id']}
+
+    def _press_gpick(self, b):
+        if self.gpick_for == 'new':
+            self.gn['invite'] = set(self.gticks)
+            self.go('gnew', focus=3)
+            return
+        if b == 'CANCEL' or not self.gticks:
+            self.go('gmembers', focus=0)
+            return
+        ids = sorted(self.gticks)
+        gid = self.gid
+
+        def done(_):
+            self.note(f'{len(ids)} INVITED')
+            self._open_members()
+        self._bg('INVITING', lambda: self.svc.group_admin(gid, 'invite', users=ids), done)
+
+    def _draw_gpick(self):
+        self._title('INVITE COMRADES')
+        rows = self._rows_gpick()
+        if not rows:
+            self._empty('NO COMRADES TO INVITE')
+        self._draw_rows(rows)
+
+    # an invite to me
+    def _press_ginvite(self, b):
+        g = getattr(self, 'gsel', None) or {}
+        if b == '< GROUPS':
+            self.go('groups', focus=0)
+            return
+        accept = b == 'JOIN'
+
+        def done(_):
+            if accept:
+                self.note(f"YOU'RE IN {g.get('name', '')}")
+                self._open_group(g['id'])
+            else:
+                self.note('INVITE DECLINED')
+                self.go('groups', focus=0)
+        self._bg('SENDING', lambda: self.svc.group_answer(g['id'], accept), done)
+
+    def _draw_ginvite(self):
+        g = getattr(self, 'gsel', None) or {}
+        self._title(g.get('name', ''))
+        lines = [f"{g.get('creator_callsign', '')} INVITED YOU", f"ACCESS  {g.get('access', '')}",
+                 f"SENDING  {g.get('mode', '')}", f"IN IT  {g.get('members', 0)}"]
+        y = 130
+        for i, ln in enumerate(lines):
+            self.mt_row.draw(self.screen, ln, CX, y, C.COLOR_HIGHLIGHT if i == 0 else C.COLOR_TEXT, center=True)
+            y += 38
+
+    # the group page
+    def _open_group(self, gid):
+        self.gid = gid
+        self.gdet = None
+        self.go('group', focus=1)
+        self._load_group()
+
+    def _load_group(self):
+        gid = self.gid
+
+        def got(d):
+            if self.gid == gid:
+                self.gdet = d or {}
+        self._bg('LOADING', lambda: self.svc.group_detail(gid), got)
+
+    def _rows_group(self):
+        g = self.svc.group_by_id(self.gid) or {}
+        d = self.gdet or {}
+        me_run = self._i_run(g)
+        split = str(self.settings.get('split_texts', 'on')) == 'on'
+        rows = [{'label': 'RUN BY', 'value': g.get('creator_callsign', ''), 'dim': True, 'act': None},
+                {'label': 'MEMBERS', 'value': str(len(d.get('list') or []) or g.get('members', 0)), 'act': 'members'}]
+        comb = 'COMBINED' if (self._combined(g) or not split) else 'SPLIT'
+        if str(g.get('mode', '')).upper() == 'BROADCAST' and not me_run:
+            rows.append({'label': 'TEXT + MEDIA', 'value': comb, 'sub': 'SET BY THE CREATOR', 'dim': True, 'act': None})
+        else:
+            rows.append({'label': 'TEXT + MEDIA', 'value': comb, 'act': 'combine'})
+        if me_run and not g.get('ended'):
+            rows.append({'label': 'ACCESS', 'value': g.get('access', ''), 'act': 'access'})
+            rows.append({'label': 'SENDING', 'value': g.get('mode', ''), 'act': 'mode'})
+            rows.append({'label': 'HAND OVER', 'value': '', 'act': 'hand'})
+        return rows
+
+    def _press_row_group(self, i, row):
+        g = self.svc.group_by_id(self.gid) or {}
+        act = row.get('act')
+        gid = self.gid
+        if act == 'members':
+            self._open_members()
+        elif act == 'combine':
+            on = not self._combined(g)
+            if str(g.get('mode', '')).upper() == 'BROADCAST':
+                self._bg('SAVING', lambda: self.svc.group_admin(gid, 'set', combine=on))
+            else:
+                lst = set(self.settings.get('combine_groups') or [])
+                lst = (lst | {gid}) if on else (lst - {gid})
+                store.set_setting('combine_groups', sorted(lst))
+                self.settings = store.settings()
+        elif act == 'access':
+            new = 'PUBLIC' if g.get('access') == 'PRIVATE' else 'PRIVATE'
+            self._bg('SAVING', lambda: self.svc.group_admin(gid, 'set', access=new))
+        elif act == 'mode':
+            new = 'BROADCAST' if g.get('mode') == 'TWO-WAY' else 'TWO-WAY'
+            self._bg('SAVING', lambda: self.svc.group_admin(gid, 'set', mode=new))
+        elif act == 'hand':
+            self.leave_after = False
+            self.go('ghand', focus=0)
+
+    def _press_group(self, b):
+        g = self.svc.group_by_id(self.gid) or {}
+        gid = 'g:' + self.gid
+        if b in ('TEXTS', 'MEDIA', 'CHAT'):
+            kind = {'TEXTS': 'texts', 'MEDIA': 'photos', 'CHAT': 'all'}[b]
+            self._open_chain(f'{gid}|{kind}')
+        elif b in ('PHOTO', 'VIDEO'):
+            self._open_compose(back='group', to=[gid])
+            self._compose_button(b)
+        elif b == '< GROUPS':
+            self.go('groups', focus=0)
+        elif b in ('LEAVE', 'REMOVE'):
+            bt = self._buttons()
+            ang = self._menu(bt).button_angles[bt.index(b)]
+            name = g.get('name', '')
+            if b == 'REMOVE':
+                items = [f'YES, REMOVE {name}']
+            elif self._i_run(g):
+                items = ['END GROUP', 'HAND OVER & LEAVE']
+            else:
+                items = [f'YES, LEAVE {name}']
+            self.sub.open(items, ang)
+            self.ring_ctx = {'lvl': self.sub.levels[0], 'kind': 'leave'}
+
+    def _draw_group(self):
+        g = self.svc.group_by_id(self.gid) or {}
+        self._title(g.get('name', 'GROUP'))
+        self._draw_rows(self._rows_group(), top=90, row_h=40)
+        if g.get('ended'):
+            self._empty('THIS GROUP HAS ENDED', y=310)
+
+    # MEMBERS
+    def _open_members(self):
+        self.go('gmembers', focus=0)
+        self._load_group()
+
+    def _rows_gmembers(self):
+        g = self.svc.group_by_id(self.gid) or {}
+        d = self.gdet or {}
+        friends = {c['id'] for c in self.svc.friends()}
+        rows = []
+        mem = sorted(d.get('list') or [], key=lambda u: (u.get('id') != g.get('creator'), u.get('callsign', '')))
+        for u in mem:
+            val = 'CREATOR' if u.get('id') == g.get('creator') else ('YOU' if u.get('id') == self.me['id'] else
+                                                                     'COMRADE' if u.get('id') in friends else '')
+            rows.append({'label': u.get('callsign', ''), 'value': val, 'u': u, 'st': 'member'})
+        if self._i_run(g):
+            for k, st, val in (('asking', 'asking', 'ASKING TO JOIN'), ('invited', 'invited', 'INVITED'),
+                               ('banned', 'banned', 'BANNED')):
+                for u in d.get(k) or []:
+                    rows.append({'label': u.get('callsign', ''), 'value': val, 'u': u, 'st': st,
+                                 'lit': st == 'asking', 'dim': st == 'banned'})
+        return rows
+
+    def _press_row_gmembers(self, i, row):
+        if not self._i_run():
+            return
+        u, st = row['u'], row['st']
+        if u.get('id') == self.me['id']:
+            return
+        items = {'member': ['REMOVE', 'BAN'], 'asking': ['ACCEPT', 'DENY', 'BAN'],
+                 'invited': ['TAKE BACK'], 'banned': ['UNBAN']}[st]
+        self.sub.open(items, 269.5)
+        self.ring_ctx = {'lvl': self.sub.levels[0], 'kind': 'member', 'u': u}
+
+    def _press_gmembers(self, b):
+        if b == 'INVITE':
+            self.gpick_for = 'members'
+            self.gticks = set()
+            self.go('gpick', focus=0)
+        else:
+            self.go('group', focus=1)
+
+    def _draw_gmembers(self):
+        self._title('MEMBERS')
+        rows = self._rows_gmembers()
+        if not rows:
+            self._empty('LOADING...' if self.gdet is None else 'NOBODY YET')
+        self._draw_rows(rows)
+
+    # HAND OVER
+    def _rows_ghand(self):
+        d = self.gdet or {}
+        return [{'label': u.get('callsign', ''), 'u': u} for u in (d.get('list') or [])
+                if u.get('id') != self.me['id']]
+
+    def _press_row_ghand(self, i, row):
+        u = row['u']
+        self.sub.open([f"YES, {u.get('callsign', '')} RUNS IT"], 269.5)
+        self.ring_ctx = {'lvl': self.sub.levels[0], 'kind': 'hand', 'u': u}
+
+    def _press_ghand(self, b):
+        self.go('group', focus=0)
+
+    def _draw_ghand(self):
+        self._title('HAND OVER TO')
+        rows = self._rows_ghand()
+        if not rows:
+            self._empty('NOBODY ELSE IN THIS GROUP YET')
+        self._draw_rows(rows)
+
+    # rings: LEAVE, member actions, HAND OVER
+    def _group_ring(self, item):
+        ctx = self.ring_ctx
+        g = self.svc.group_by_id(self.gid) or {}
+        gid = self.gid
+        name = g.get('name', '')
+        if item == 'END GROUP':
+            self.sub.push([f'YES, END {name}'])
+            return
+        if item == 'HAND OVER & LEAVE':
+            self.sub.close()
+            self.leave_after = True
+            self._open_members_for_hand()
+            return
+        if item in ('REMOVE', 'BAN'):
+            self.sub.push([f"YES, {item} {ctx['u'].get('callsign', '')}"])
+            return
+        self.sub.close()
+        self.ring_ctx = None
+        if item.startswith('YES, END '):
+            self._bg('ENDING', lambda: self.svc.group_leave(gid, end=True),
+                     lambda _: (self.note(f'{name} ENDED'), self.go('groups', focus=0)))
+        elif item.startswith('YES, LEAVE ') or item.startswith('YES, REMOVE ') and ctx.get('kind') == 'leave':
+            self._bg('LEAVING', lambda: self.svc.group_leave(gid),
+                     lambda _: (self.note(f'LEFT {name}'), self.go('groups', focus=0)))
+        elif ctx.get('kind') == 'hand':
+            uid = ctx['u'].get('id')
+            leave = self.leave_after
+
+            def work():
+                self.svc.group_admin(gid, 'handover', user=uid)
+                if leave:
+                    self.svc.group_leave(gid)
+            self._bg('HANDING OVER', work,
+                     lambda _: (self.note(f"{ctx['u'].get('callsign', '')} RUNS {name} NOW"),
+                                self.go('groups' if leave else 'group', focus=0)))
+        elif ctx.get('kind') == 'member':
+            uid = ctx['u'].get('id')
+            action = {'ACCEPT': 'accept', 'DENY': 'deny', 'TAKE BACK': 'remove', 'UNBAN': 'unban'}.get(item)
+            if item.startswith('YES, REMOVE'):
+                action = 'remove'
+            elif item.startswith('YES, BAN'):
+                action = 'ban'
+            if action:
+                self._bg('SAVING', lambda: self.svc.group_admin(gid, action, user=uid),
+                         lambda _: self._load_group())
+
+    def _open_members_for_hand(self):
+        self.go('ghand', focus=0)
+        self._load_group()
+
     # ─── submenu (rings) ───────────────────────────────────────────────────
 
     def _sub_enter(self):
         item = self.sub.selected_item()
         if item is None:
             return
+        ctx = self.ring_ctx
+        if ctx is not None and self.sub.levels and ctx.get('lvl') is self.sub.levels[0]:
+            return self._group_ring(item)
         if self.view == 'compose' and self.sub.depth() == 2:
             return self._mode_pick(item)
         if item == 'MODE':
@@ -2180,7 +2699,9 @@ class ComRadApp:
 
     BACK = {'login': None, 'comrades': 'home', 'comrade': 'comrades', 'requests': 'comrades',
             'alerts': 'comrades', 'inbox': 'home', 'chain': 'inbox', 'chat': 'inbox', 'view': None,
-            'settings': 'home', 'albums': 'compose', 'album': 'albums', 'drafts': 'compose'}
+            'settings': 'home', 'albums': 'compose', 'album': 'albums', 'drafts': 'compose',
+            'groups': 'comrades', 'gnew': 'groups', 'ginvite': 'groups', 'group': 'groups',
+            'gmembers': 'group', 'ghand': 'group'}
 
     def _back(self):
         v = self.view
@@ -2222,6 +2743,8 @@ class ComRadApp:
         elif v == 'chat':
             self._stop_inline()
             self.go('inbox')
+        elif v == 'gpick':
+            self.go('gnew' if self.gpick_for == 'new' else 'gmembers', focus=0)
         else:
             self.go(self.BACK.get(v) or 'home')
 
@@ -2411,7 +2934,12 @@ class ComRadApp:
             self.screen.blit(s, s.get_rect(center=(CX, bottom + 6)))
 
     def _icon(self, kind, x, y, col):
-        """Small PHOTO / SPEECH icons in the theme colour (no words)."""
+        """Small PHOTO / SPEECH / GROUP icons in the theme colour (no words)."""
+        if kind == 'group':                     # two heads
+            for dx, r in ((-3, 3), (4, 3)):
+                pygame.draw.circle(self.screen, col, (x + dx, y - 3), r, 1)
+                pygame.draw.arc(self.screen, col, (x + dx - 5, y + 1, 10, 9), 0, math.pi, 1)
+            return
         if kind in ('photo', 'both'):
             pygame.draw.rect(self.screen, col, (x - 8, y - 6, 16, 12), 1)
             pygame.draw.circle(self.screen, col, (x, y), 3, 1)

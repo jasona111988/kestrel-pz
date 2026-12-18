@@ -73,7 +73,9 @@ class Chains:
         with self._lock:
             key = 'in:' + tx['id']
             old = next((e for e in self.entries if e['key'] == key), {})
-            e = {'key': key, 'dir': 'in', 'peer_id': tx['sender'], 'peer_call': tx.get('sender_callsign', ''),
+            pid, pcall = peer_of(tx)
+            e = {'key': key, 'dir': 'in', 'peer_id': pid, 'peer_call': pcall,
+                 'from_call': tx.get('sender_callsign', ''),
                  'kind': tx['kind'], 'at': parse_time(tx.get('created')) or old.get('at') or now_ms(),
                  'item': item or old.get('item', ''), 'text': text or old.get('text', ''),
                  'tx_id': tx['id'], 'heard': True, 'mode': tx.get('mode', '')}
@@ -107,7 +109,7 @@ class Chains:
                 self._save()
 
     # ── grouping ──
-    def build(self, inbox, decoded, split=True):
+    def build(self, inbox, decoded, split=True, combine=()):
         """{chain key: [entries oldest first]}; chain key = '<peer id>|texts|photos|all'.
         Messages still in the server inbox and not decoded yet show as fresh."""
         with self._lock:
@@ -118,8 +120,9 @@ class Chains:
             if key in have:
                 continue
             item = decoded.get(t['id'])
-            lst.append({'key': key, 'dir': 'in', 'peer_id': t['sender'],
-                        'peer_call': t.get('sender_callsign', ''), 'kind': t['kind'],
+            pid, pcall = peer_of(t)
+            lst.append({'key': key, 'dir': 'in', 'peer_id': pid, 'from_call': t.get('sender_callsign', ''),
+                        'peer_call': pcall, 'kind': t['kind'],
                         'at': parse_time(t.get('created')), 'item': item or '', 'text': '',
                         'tx_id': t['id'], 'fresh': item is None, 'heard': bool(t.get('heard')),
                         'mode': t.get('mode', ''), 'has_file': bool(t.get('file'))})
@@ -133,6 +136,8 @@ class Chains:
                 # each comrade: TEXTS (chat) and PHOTOS (photos, videos and a
                 # video's own text, mode '... CAP'); no time window any more
                 media = e['kind'] != 'text' or is_caption(e)
+                if peer in combine:
+                    media = True      # a COMBINED group: everything in its MEDIA chain
                 k = f"{peer}|{'all' if not split else 'photos' if media else 'texts'}"
                 out.setdefault(k, []).append(e)
         return out
@@ -161,6 +166,18 @@ class Chains:
                                      'peer_call': r.get('recipient_callsign', ''), 'kind': r['kind'],
                                      'at': at, 'item': '', 'text': ''})
             self._save()
+
+
+def peer_of(t):
+    """(peer id, peer name) of an inbox row: a group's rows belong to the
+    group ('g:<id>'), the sender is kept per line (from_call)."""
+    if t.get('grp'):
+        return 'g:' + t['grp'], t.get('grp_name', '')
+    return t['sender'], t.get('sender_callsign', '')
+
+
+def is_group(peer_id):
+    return str(peer_id).startswith('g:')
 
 
 def chain_of(key):

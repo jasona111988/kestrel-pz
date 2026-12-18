@@ -102,6 +102,21 @@ def lock(wav_bytes, their_public_key_b64):
     return MAGIC + eph_raw + iv + AESGCM(_file_key(eph, theirs, eph_raw)).encrypt(iv, wav_bytes, None)
 
 
+# ── group transmissions (handoff 4d): one sealed copy, its key locked per member ──
+GMAGIC = b'ATG1'
+
+
+def seal(wav_bytes, key):
+    iv = os.urandom(12)
+    return GMAGIC + iv + AESGCM(key).encrypt(iv, wav_bytes, None)
+
+
+def unseal(blob, key):
+    if len(blob) < 4 + 12 + 16 or blob[:4] != GMAGIC:
+        raise ValueError('NOT A LOCKED GROUP TRANSMISSION')
+    return AESGCM(key).decrypt(blob[4:16], blob[16:], None)
+
+
 def unlock(blob, my_private_key):
     if len(blob) < 4 + 65 + 12 + 16 or blob[:4] != MAGIC:
         raise ValueError('NOT A LOCKED TRANSMISSION')

@@ -57,7 +57,8 @@ class Service:
         self.key = None             # private key object
         self.chains = None
         self.comrades = []          # server rows (+ 'seen_ms')
-        self.inbox = []
+        self.inbox = []             # comrade rows + group rows (group rows carry 'grp')
+        self.groups = []            # /api/atlas/groups (handoff 4d)
         self.sent_rows = []
         self.prefs = {'readMarks': True, 'muted': []}
         self.online = None          # None = not tried yet
@@ -218,6 +219,7 @@ class Service:
             self.me = {'id': rec['id'], 'callsign': rec['callsign'], 'public_key': rec.get('public_key', '')}
             self.chains = _chains.Chains(rec['id'])
             self.comrades, self.inbox, self.sent_rows = [], [], []
+            self.groups = []
             self.online = True
             self._t_token = time.time()
         self._changed()
@@ -231,6 +233,7 @@ class Service:
             self.chains = None
             self.client.token = None
             self.comrades, self.inbox, self.sent_rows = [], [], []
+            self.groups = []
         store.forget_account()
         self._changed()
 
@@ -293,9 +296,11 @@ class Service:
         waiting: what lights the main-menu dot (shared_state 'comrad_unread')."""
         muted = set(self.prefs.get('muted') or [])
         n = sum(1 for t in self.inbox if not t.get('heard') and t.get('file')
-                and t.get('sender') not in muted and not self._decoded(t['id']))
-        # an unseen IMPORTANT UPDATE lights the dot like a new message (Jase)
-        return n + len(self.incoming()) + (1 if self.notice() else 0)
+                and (t.get('grp') or t.get('sender')) not in muted and not self._decoded(t['id']))
+        # an unseen IMPORTANT UPDATE lights the dot like a new message (Jase);
+        # groups: invites to me + people asking to join my groups
+        return (n + len(self.incoming()) + self.group_waiting()
+                + (1 if self.notice() else 0))
 
     def _decoded(self, tx_id):
         return tx_id in store.decoded()
@@ -317,12 +322,20 @@ class Service:
         if not name:
             self.refresh()
             t2 = next((t for t in self.inbox if t['id'] == tx['id']), None)
+            if t2:
+                tx = t2
             name = (t2 or {}).get('file')
         if not name:
             raise ValueError('TRANSMISSION IS GONE')
         token = self.client.file_token()
-        blob = self.client.download(tx['id'], name, token)
-        wav = crypto.unlock(blob, self.key)
+        if tx.get('grp'):
+            # a group transmission: one sealed copy, its key locked for me
+            blob = self.client.download_group(tx['gfile'], tx['gfile_name'], token)
+            key = crypto.unlock(crypto.unb64(tx['gkey']), self.key)
+            wav = crypto.unseal(blob, key)
+        else:
+            blob = self.client.download(tx['id'], name, token)
+            wav = crypto.unlock(blob, self.key)
         store.keep_rx(tx['id'], wav)
         try:
             self.client.fetched(tx['id'])
@@ -361,6 +374,65 @@ class Service:
         self.nudge()
         return keys
 
+    # ── groups (handoff 4d) ──
+    def group_by_id(self, gid):
+        gid = str(gid)[2:] if str(gid).startswith('g:') else gid
+        return next((g for g in self.groups if g.get('id') == gid), None)
+
+    def group_waiting(self):
+        """Invites to me + people asking to join groups I run (the GROUPS n count)."""
+        n = 0
+        for g in self.groups:
+            if g.get('state') == 'invite':
+                n += 1
+            elif g.get('creator') == (self.me or {}).get('id') and not g.get('ended'):
+                n += int(g.get('requests') or 0)
+        return n
+
+    def can_send(self, g):
+        return bool(g) and g.get('state') == 'member' and not g.get('ended') and (
+            str(g.get('mode', '')).upper() != 'BROADCAST' or g.get('creator') == self.me['id'])
+
+    def group_detail(self, gid):
+        return self.client.group(gid)
+
+    def _after(self, r):
+        try:
+            self.refresh()
+        except net.NoSignal:
+            pass
+        return r
+
+    def group_new(self, name, access, mode, invite):
+        return self._after(self.client.group_new(name, access, mode, invite))
+
+    def group_free(self, name):
+        return self.client.group_free(name)
+
+    def group_join(self, name):
+        return self._after(self.client.group_join(name))
+
+    def group_answer(self, gid, accept):
+        return self._after(self.client.group_answer(gid, accept))
+
+    def group_admin(self, gid, action, **kw):
+        return self._after(self.client.group_admin(gid, action, **kw))
+
+    def group_leave(self, gid, end=False):
+        return self._after(self.client.group_leave(gid, end))
+
+    def _send_group(self, gid, wav, m):
+        """Seal once, lock the key for every member but me, upload, send."""
+        d = self.client.group(gid)
+        others = [u for u in (d.get('list') or []) if u.get('id') != self.me['id'] and u.get('public_key')]
+        if not others:
+            raise net.ServerError(400, 'NOBODY ELSE IN THIS GROUP YET')
+        import os as _os
+        key = _os.urandom(32)
+        keys = {u['id']: crypto.b64(crypto.lock(key, u['public_key'])) for u in others}
+        gfile = self.client.upload_group_file(gid, self.me['id'], crypto.seal(wav, key))
+        self.client.group_send(gid, gfile, m['kind'], m['mode'], float(m['seconds']), keys)
+
     def outbox_count(self):
         return store.outbox_count()
 
@@ -379,6 +451,26 @@ class Service:
                 store.outbox_done(path, m)
                 continue
             uid = m['to_id']
+            if str(uid).startswith('g:'):
+                try:
+                    self._send_group(uid[2:], wav, m)
+                    sent += 1
+                    if self.chains and m.get('key'):
+                        self.chains.update(m['key'], queued=False)
+                    print(f"[COMRAD] transmitted {m['kind']} to group {m.get('to_call')}", flush=True)
+                except net.NoSignal:
+                    self.online = False
+                    self._changed()
+                    return sent, refused, True
+                except net.ServerError as e:
+                    refused += 1
+                    self.last_error = e.message
+                    if self.chains and m.get('key'):
+                        self.chains.update(m['key'], queued=False, failed=True)
+                    print(f"[COMRAD] group refused: {e.message}", flush=True)
+                store.outbox_done(path, m)
+                self._changed()
+                continue
             if uid == self.me['id']:
                 pub = self.me.get('public_key')
             else:
@@ -428,6 +520,17 @@ class Service:
         if not self.logged_in:
             return
         inbox = self.client.inbox()
+        try:
+            gin = self.client.group_inbox()
+            groups = self.client.groups()
+        except net.ServerError:
+            gin, groups = [], self.groups
+        for t in gin:
+            t = dict(t)
+            t['file'] = t.get('gfile_name', '') if t.get('gkey') else ''   # fetchable while the key is there
+            inbox.append(t)
+        with self.lock:
+            self.groups = groups
         self._poll_comrades()
         try:
             prefs = self.client.prefs()
