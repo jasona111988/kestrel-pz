@@ -389,6 +389,28 @@ class Service:
                 n += int(g.get('requests') or 0)
         return n
 
+    def request_count(self):
+        """Everything waiting on me (REQUESTS n, COMRADES n): comrade requests,
+        group invites, people asking to join my groups (2026-12-18)."""
+        return len(self.incoming()) + self.group_waiting()
+
+    def invites(self):
+        return [g for g in self.groups if g.get('state') == 'invite']
+
+    def load_asking(self):
+        """Names of people asking to join groups I run (GET /group/{id} asking)."""
+        out = {}
+        me = (self.me or {}).get('id')
+        for g in self.groups:
+            if g.get('creator') == me and not g.get('ended') and int(g.get('requests') or 0):
+                try:
+                    d = self.client.group(g['id']) or {}
+                except net.NoSignal:
+                    continue
+                out[g['id']] = d.get('asking') or []
+        self.asking = out
+        return out
+
     def can_send(self, g):
         return bool(g) and g.get('state') == 'member' and not g.get('ended') and (
             str(g.get('mode', '')).upper() != 'BROADCAST' or g.get('creator') == self.me['id'])

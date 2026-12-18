@@ -10,9 +10,9 @@ Teletype's saved lists), press = select, hold (Esc) = back. The phone's
 Views
   HOME      INBOX · COMPOSE · COMRADES · SETTINGS · MENU
   LOGIN     LOGIN · SIGN UP · HIDE · CANCEL      (rows CALLSIGN / PASSWORD)
-  COMRADES  INVITE · REQUESTS n · ALERTS · MENU  (rows: comrades, ON AIR / n MIN AGO)
+  COMRADES  INVITE · REQUESTS n · GROUPS · ALERTS · MENU  (rows: comrades, ON AIR / n MIN AGO)
   COMRADE   PHOTO · VIDEO · TEXT · REMOVE
-  REQUESTS  CONFIRM n · DENY n · COMRADES        (rows ticked with the knob)
+  REQUESTS  CONFIRM n · DENY n · COMRADES        (comrade requests, group invites, asking to join; ticked with the knob)
   ALERTS    COMRADES · MENU                      (rows ON / MUTED)
   INBOX     COMPOSE · SETTINGS · MENU            (one row per chain)
   CHAIN     < INBOX · DECODE · VIEW · REPLY · DELETE · MENU   (a PHOTOS chain)
@@ -291,7 +291,8 @@ class ComRadApp:
     def _buttons(self):
         v = self.view
         if v == 'home':
-            return ['INBOX', 'COMPOSE', 'COMRADES', 'SETTINGS', 'MENU']
+            n = self.svc.request_count() if self.svc.logged_in else 0
+            return ['INBOX', 'COMPOSE', f'COMRADES {n}' if n else 'COMRADES', 'SETTINGS', 'MENU']
         if v == 'login':
             m = self.lg.get('mode')
             if m in ('change', 'callsign'):
@@ -306,8 +307,7 @@ class ComRadApp:
         if v == 'updates':
             return ['< PREV', 'DISMISS', 'NEXT >']     # SHOW ME LATER: the ring above DISMISS
         if v == 'comrades':
-            return ['INVITE', f'REQUESTS {len(self.svc.incoming())}', f'GROUPS {self.svc.group_waiting()}',
-                    'ALERTS', 'MENU']
+            return ['INVITE', f'REQUESTS {self.svc.request_count()}', 'GROUPS', 'ALERTS', 'MENU']
         if v == 'comrade':
             return ['PHOTO', 'VIDEO', 'TEXT', 'REMOVE']
         if v == 'requests':
@@ -356,10 +356,10 @@ class ComRadApp:
         li = self.svc.logged_in
         for b in buttons:
             d = False
-            if self.view == 'home' and b in ('INBOX', 'COMPOSE', 'COMRADES'):
+            if self.view == 'home' and (b in ('INBOX', 'COMPOSE') or b.startswith('COMRADES')):
                 d = not li
             elif b.startswith('REQUESTS'):
-                d = not self.svc.incoming()
+                d = not self.svc.request_count()
             elif b.startswith('CONFIRM') or b.startswith('DENY'):
                 d = not self.ticks
             elif self.view == 'chain' and b in ('DECODE', 'VIEW', 'DELETE'):
@@ -398,6 +398,8 @@ class ComRadApp:
             elif self.view == 'chain' and b == 'DECODE':
                 e = self._picked()
                 s = bool(e and e.get('fresh'))
+            elif b.startswith('REQUESTS ') or (self.view == 'home' and b.startswith('COMRADES ')):
+                s = True                        # lit while something waits on me
             elif self.view == 'chat' and b == 'TRANSMIT':
                 s = bool(self.chat_draft.strip())
             elif self.view == 'compose':
@@ -424,6 +426,8 @@ class ComRadApp:
         if b == 'MENU':
             self.running = False
             return
+        if b.startswith('COMRADES'):
+            b = 'COMRADES'
         if not self.svc.logged_in and b in ('INBOX', 'COMPOSE', 'COMRADES'):
             self._open_login('login', back='home')
             return
@@ -446,7 +450,7 @@ class ComRadApp:
             n = self.svc.new_count()
             if n:
                 lines.append((f'{n} NEW', C.COLOR_HIGHLIGHT))
-            k = len(self.svc.incoming())
+            k = self.svc.request_count()
             if k:
                 lines.append((f'{k} REQUEST{"S" if k != 1 else ""}', C.COLOR_HIGHLIGHT))
             q = self.svc.outbox_count()
@@ -625,9 +629,7 @@ class ComRadApp:
         if b == 'INVITE':
             self.entry.open('INVITE CALLSIGN', '', self._invite, max_len=10, upper=True, predictive=False)
         elif b.startswith('REQUESTS'):
-            inc = self.svc.incoming()
-            self.ticks = {inc[0]['id']} if len(inc) == 1 else set()
-            self.go('requests', focus=0)
+            self._open_requests()
         elif b.startswith('GROUPS'):
             self.go('groups', focus=0)
         elif b == 'ALERTS':
@@ -682,9 +684,45 @@ class ComRadApp:
 
     # ─── REQUESTS ──────────────────────────────────────────────────────────
 
+    def _open_requests(self):
+        """REQUESTS: everything waiting on me in one place (2026-12-18)."""
+        self.ticks = set()
+        self.go('requests', focus=0)
+        self._bg_quiet(self.svc.load_asking, lambda _: self._one_tick())
+
+    def _bg_quiet(self, work, done):
+        def run():
+            try:
+                r = work()
+            except Exception as ex:
+                print(f'[COMRAD] {ex!r}', flush=True)
+                return
+            self._jobs.put(lambda: done(r))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _one_tick(self):
+        rows = self._rows_requests()
+        if len(rows) == 1 and not self.ticks and self.view == 'requests':
+            self.ticks = {rows[0]['id']}
+
     def _rows_requests(self):
-        return [{'label': c['callsign'], 'value': 'WANTS TO BE A COMRADE', 'tick': c['id'] in self.ticks,
-                 'id': c['id']} for c in self.svc.incoming()]
+        """a) comrade requests, b) invites to a group, c) people asking to join
+        my private groups. Two lines each: the name, then what it is."""
+        rows = [{'label': c['callsign'], 'sub': 'WANTS TO BE COMRADES', 'id': ('c', c['id'], ''),
+                 'name': c['callsign']} for c in self.svc.incoming()]
+        for g in sorted(self.svc.invites(), key=lambda g: g.get('name', '')):
+            rows.append({'label': g.get('name', ''), 'icon': 'group',
+                         'sub': f"INVITE FROM {g.get('creator_callsign', '')}", 'id': ('i', g['id'], ''),
+                         'name': g.get('name', '')})
+        asking = getattr(self.svc, 'asking', None) or {}
+        for g in self.svc.groups:
+            for u in asking.get(g.get('id'), []):
+                rows.append({'label': f"{u.get('callsign', '')} > {g.get('name', '')}", 'icon': 'group',
+                             'sub': 'WANTS TO JOIN', 'id': ('a', g['id'], u.get('id', '')),
+                             'name': u.get('callsign', '')})
+        for r in rows:
+            r['tick'] = r['id'] in self.ticks
+        return rows
 
     def _press_row_requests(self, i, row):
         self.ticks ^= {row['id']}
@@ -693,20 +731,35 @@ class ComRadApp:
         if b == 'COMRADES':
             self.go('comrades')
             return
-        ids = sorted(self.ticks)
-        if not ids:
+        rows = {r['id']: r for r in self._rows_requests()}
+        picked = [k for k in sorted(self.ticks) if k in rows]
+        if not picked:
             return
         accept = b.startswith('CONFIRM')
 
         def work():
-            for uid in ids:
-                self.svc.answer(uid, accept)
-            return len(ids)
+            for kind, rid, uid in picked:
+                if kind == 'c':
+                    self.svc.answer(rid, accept)
+                elif kind == 'i':
+                    self.svc.group_answer(rid, accept)
+                else:
+                    self.svc.group_admin(rid, 'accept' if accept else 'deny', user=uid)
+            if any(k[0] == 'a' for k in picked):
+                self.svc.load_asking()
+            return len(picked)
 
         def done(n):
             self.ticks = set()
-            self.note(f"{n} {'CONFIRMED' if accept else 'DENIED'}")
-            if not self.svc.incoming():
+            if not accept:
+                self.note(f'{n} DENIED')
+            elif n > 1:
+                self.note(f'{n} ACCEPTED')
+            else:
+                kind, rid, uid = picked[0]
+                name = rows[picked[0]]['name']
+                self.note({'c': '1 ADDED', 'i': f"YOU'RE IN {name}", 'a': f'{name} LET IN'}[kind])
+            if not self.svc.request_count():
                 self.go('comrades')
         self._bg('CONFIRMING' if accept else 'DENYING', work, done)
 
@@ -714,8 +767,8 @@ class ComRadApp:
         self._title('REQUESTS')
         rows = self._rows_requests()
         if not rows:
-            self._empty('NO REQUESTS')
-        self._draw_rows(rows)
+            self._empty('NO REQUESTS' if not self.svc.request_count() else 'LOADING...')
+        self._draw_rows(rows, row_h=46)
 
     # ─── ALERTS ────────────────────────────────────────────────────────────
 
@@ -2500,8 +2553,6 @@ class ComRadApp:
             return ['NEW', 'JOIN', '< COMRADES', 'MENU']
         if v == 'gnew':
             return ['CREATE', 'CANCEL']
-        if v == 'ginvite':
-            return ['JOIN', 'DECLINE', '< GROUPS']
         if v == 'group':
             g = self.svc.group_by_id(self.gid) or {}
             split = str(self.settings.get('split_texts', 'on')) == 'on'
@@ -2526,12 +2577,15 @@ class ComRadApp:
     # GROUPS list
     def _rows_groups(self):
         rows = []
-        order = {'invite': 0, 'request': 1, 'member': 2}
-        for g in sorted(self.svc.groups, key=lambda g: (order.get(g.get('state'), 3), g.get('name', ''))):
+        inv = len(self.svc.invites())
+        if inv:     # invites are answered in REQUESTS now (2026-12-18)
+            rows.append({'label': f"{inv} INVITE{'S' if inv > 1 else ''}: SEE REQUESTS", 'value': '',
+                         'lit': True, 'g': None})
+        order = {'request': 1, 'member': 2}
+        for g in sorted((g for g in self.svc.groups if g.get('state') != 'invite'),
+                        key=lambda g: (order.get(g.get('state'), 3), g.get('name', ''))):
             st = g.get('state')
-            if st == 'invite':
-                val, lit = f"FROM {g.get('creator_callsign', '')}", True
-            elif st == 'request':
+            if st == 'request':
                 val, lit = 'WAITING', False
             elif g.get('ended'):
                 val, lit = 'ENDED', False
@@ -2547,11 +2601,11 @@ class ComRadApp:
 
     def _press_row_groups(self, i, row):
         g = row['g']
+        if g is None:
+            self._open_requests()
+            return
         st = g.get('state')
-        if st == 'invite':
-            self.gsel = g
-            self.go('ginvite', focus=0)
-        elif st == 'request':
+        if st == 'request':
             self._ask(f"TAKE BACK YOUR REQUEST TO {g['name']}?",
                       lambda: self._bg('SENDING', lambda: self.svc.group_answer(g['id'], False),
                                        lambda _: self.note('REQUEST TAKEN BACK')))
@@ -2690,33 +2744,6 @@ class ComRadApp:
             self._empty('NO COMRADES TO INVITE')
         self._draw_rows(rows)
 
-    # an invite to me
-    def _press_ginvite(self, b):
-        g = getattr(self, 'gsel', None) or {}
-        if b == '< GROUPS':
-            self.go('groups', focus=0)
-            return
-        accept = b == 'JOIN'
-
-        def done(_):
-            if accept:
-                self.note(f"YOU'RE IN {g.get('name', '')}")
-                self._open_group(g['id'])
-            else:
-                self.note('INVITE DECLINED')
-                self.go('groups', focus=0)
-        self._bg('SENDING', lambda: self.svc.group_answer(g['id'], accept), done)
-
-    def _draw_ginvite(self):
-        g = getattr(self, 'gsel', None) or {}
-        self._title(g.get('name', ''))
-        lines = [f"{g.get('creator_callsign', '')} INVITED YOU", f"ACCESS  {g.get('access', '')}",
-                 f"SENDING  {g.get('mode', '')}", f"IN IT  {g.get('members', 0)}"]
-        y = 130
-        for i, ln in enumerate(lines):
-            self.mt_row.draw(self.screen, ln, CX, y, C.COLOR_HIGHLIGHT if i == 0 else C.COLOR_TEXT, center=True)
-            y += 38
-
     # the group page
     def _open_group(self, gid):
         self.gid = gid
@@ -2818,15 +2845,17 @@ class ComRadApp:
         rows = []
         mem = sorted(d.get('list') or [], key=lambda u: (u.get('id') != g.get('creator'), u.get('callsign', '')))
         for u in mem:
-            val = 'CREATOR' if u.get('id') == g.get('creator') else ('YOU' if u.get('id') == self.me['id'] else
-                                                                     'COMRADE' if u.get('id') in friends else '')
+            # no YOU on my own name (2026-12-18)
+            val = 'CREATOR' if u.get('id') == g.get('creator') else (
+                'COMRADE' if u.get('id') in friends and u.get('id') != self.me['id'] else '')
             rows.append({'label': u.get('callsign', ''), 'value': val, 'u': u, 'st': 'member'})
         if self._i_run(g):
-            for k, st, val in (('asking', 'asking', 'ASKING TO JOIN'), ('invited', 'invited', 'INVITED'),
+            # invited, no answer yet: just the callsign, pulsing (2026-12-18)
+            for k, st, val in (('asking', 'asking', 'ASKING TO JOIN'), ('invited', 'invited', ''),
                                ('banned', 'banned', 'BANNED')):
                 for u in d.get(k) or []:
                     rows.append({'label': u.get('callsign', ''), 'value': val, 'u': u, 'st': st,
-                                 'lit': st == 'asking', 'dim': st == 'banned'})
+                                 'lit': st == 'asking', 'dim': st == 'banned', 'pulse': st == 'invited'})
         return rows
 
     def _press_row_gmembers(self, i, row):
@@ -2991,7 +3020,7 @@ class ComRadApp:
     BACK = {'login': None, 'comrades': 'home', 'comrade': 'comrades', 'requests': 'comrades',
             'alerts': 'comrades', 'inbox': 'home', 'chain': 'inbox', 'chat': 'inbox', 'view': None,
             'settings': 'home', 'albums': 'compose', 'album': 'albums', 'drafts': 'compose',
-            'groups': 'comrades', 'gnew': 'groups', 'ginvite': 'groups', 'group': 'groups',
+            'groups': 'comrades', 'gnew': 'groups', 'group': 'groups',
             'gmembers': 'group', 'ghand': 'group'}
 
     def _back(self):
