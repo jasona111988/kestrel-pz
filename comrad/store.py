@@ -38,6 +38,7 @@ DEFAULTS = {
     'auto_decode': 'off',          # opening a chain with NEW messages decodes the newest
     'sort': 'LATEST',              # INBOX order: LATEST / A-Z
     'split_texts': 'on',           # TEXTS and PHOTOS chains apart
+    'thumbs': 'on',                # small pictures in media chains once decoded
     'auto_clean': 0,               # days (0 = NEVER)
     'photo_mode': 'Robot 36',
     'text_mode': 'CONTESTIA',

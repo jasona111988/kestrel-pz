@@ -981,14 +981,7 @@ class ComRadApp:
             bits.insert(0, e['from_call'] + ' ·')      # who sent it, in a group
         if e['dir'] == 'in' and e.get('fresh'):
             bits.append('NEW')
-        if e['dir'] == 'out':
-            st = CH.sent_state(e, self.svc.sent_rows)
-            if st == 'failed':
-                bits.append('NOT SENT')
-            elif e.get('queued'):
-                bits.append('WAITING')
-            elif st == 'solid' and self._seen(e):
-                bits.append('SEEN')
+        # (no SEEN / WAITING words: a sent row pulses until seen, Jase 2026-12-18)
         text = e.get('text') or (media.item_text(e.get('item')) if e.get('item') else '')
         return '  '.join(b for b in bits if b), text
 
@@ -1004,11 +997,13 @@ class ComRadApp:
         for e in self._chain_entries():
             head, text = self._entry_line(e)
             # small picture once it has been decoded (Jase 2026-12-18)
-            thumb = e.get('item') if e.get('item') and A.kind_of(e.get('item')) in ('pic', 'flick') else None
+            thumb = (e.get('item') if str(self.settings.get('thumbs', 'on')) == 'on' and e.get('item')
+                     and not e.get('fresh') and A.kind_of(e.get('item')) in ('pic', 'flick') else None)
+            st = CH.sent_state(e, self.svc.sent_rows) if e['dir'] == 'out' else ''
             rows.append({'label': head, 'value': '', 'sub': text, 'align': 'left' if e['dir'] == 'in' else 'right',
                          'thumb': thumb,
                          'lit': bool(e.get('fresh')), 'tick': e['key'] == self.pick,
-                         'strike': e['dir'] == 'out' and CH.sent_state(e, []) == 'failed', 'e': e})
+                         'strike': st == 'failed', 'pulse': st == 'pulse', 'e': e})
         return rows
 
     def _press_row_chain(self, i, row):
@@ -1554,9 +1549,12 @@ class ComRadApp:
                 self._transmit_compose()
         elif b == 'CANCEL':
             self.cp = self._blank_compose()
-            if getattr(self, 'cp_under', None):
+            under = getattr(self, 'cp_under', None)
+            if under:
+                # drafting from a chain: CANCEL gives the chain its own band
+                # back, same chain (Jase 2026-12-18)
                 self.cp_under = None
-                self.go('inbox')          # drafting from a chain: CANCEL goes to INBOX (Jase)
+                self.go(under)
                 return
             self.go(self.compose_back if self.compose_back != 'compose' else 'home')
 
@@ -1743,8 +1741,22 @@ class ComRadApp:
         s = self.f_small.render(f'{self.album}  {i + 1}/{len(items)}  {tag}', True, C.COLOR_DIM)
         self.screen.blit(s, s.get_rect(center=(CX, 36)))
 
+    def _blit_thumb(self, th, x, y, path):
+        """Thin dim frame; a video gets a small play mark in the bright colour."""
+        self.screen.blit(th, (x, y))
+        pygame.draw.rect(self.screen, C.COLOR_DIM, (x - 1, y - 1, th.get_width() + 2, th.get_height() + 2), 1,
+                         border_radius=3)
+        if A.kind_of(path) == 'flick':
+            bx, by = x + th.get_width() - 9, y + th.get_height() - 9
+            pygame.draw.polygon(self.screen, C.COLOR_BRIGHT, [(bx, by), (bx, by + 7), (bx + 6, by + 3)])
+
     def _small_thumb(self, path, h):
-        key = ('small', path, h)
+        try:
+            from atlas_mini.common.theme import current as _cur
+            theme = _cur()
+        except Exception:
+            theme = ''
+        key = ('small', path, h, theme)
         t = self._thumbs.get(key)
         if t is None:
             try:
@@ -1752,6 +1764,10 @@ class ComRadApp:
                     arr = media.load_clip(path)[0][0]
                 else:
                     arr = media.load_photo(path)
+                if theme == 'bw':           # B/W theme: the picture in grey
+                    a = np.asarray(arr)[..., :3].astype(np.float32)
+                    g = (0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]).astype(np.uint8)
+                    arr = np.stack((g, g, g), -1)
                 t = self._fit_surface(arr, (int(h * 4 / 3), h), smooth=True)
             except Exception:
                 t = False
@@ -1920,6 +1936,7 @@ class ComRadApp:
         'auto_decode': ['off', 'on'],
         'sort': ['LATEST', 'A-Z'],
         'split_texts': ['on', 'off'],
+        'thumbs': ['on', 'off'],
         'auto_clean': [0, 7, 30, 90],
         'photo_mode': media.PHOTO_MODES,
         'text_mode': media.TEXT_MODES,
@@ -1942,7 +1959,7 @@ class ComRadApp:
                 return 'NEVER' if not v else f'{v} DAYS'
             return str(v).upper()
         for k, lab in (('auto_decode', 'AUTO DECODE'), ('sort', 'SORT'), ('split_texts', 'SPLIT TEXTS'),
-                       ('auto_clean', 'AUTO CLEAN')):
+                       ('thumbs', 'THUMBNAILS'), ('auto_clean', 'AUTO CLEAN')):
             rows.append({'label': lab, 'value': val(k), 'set': k, 'lit': self.mode_edit == k})
         if li:
             rows.append({'label': 'READ MARKS', 'value': 'ON' if self.svc.prefs.get('readMarks', True) else 'OFF',
@@ -2877,16 +2894,15 @@ class ComRadApp:
                 tcol = C.COLOR_FAINT
             else:
                 tcol = C.COLOR_TEXT
+            if r.get('pulse'):          # sent, not seen yet (or still waiting to go out)
+                pk = 0.55 + 0.45 * (0.5 + 0.5 * math.sin(now * 4.0))
+                tcol = tuple(int(c * pk) for c in tcol)
             x = rect.x + 10
             rpad = 0
             th = self._small_thumb(r['thumb'], rect.height - 6) if r.get('thumb') else None
-            if th is not None:
-                if r.get('align') == 'right':
-                    self.screen.blit(th, (rect.right - 6 - th.get_width(), rect.y + 3))
-                    rpad = th.get_width() + 6
-                else:
-                    self.screen.blit(th, (rect.x + 6, rect.y + 3))
-                    x += th.get_width() + 4
+            if th is not None and r.get('align') != 'right':
+                self._blit_thumb(th, rect.x + 6, rect.y + 3, r['thumb'])
+                x += th.get_width() + 6
             icon = r.get('icon')
             if icon:
                 self._icon(icon, x + 8, rect.centery - 1, tcol)
@@ -2908,6 +2924,12 @@ class ComRadApp:
                 label = label[:-2]
             if r.get('align') == 'right':
                 x = rect.right - 10 - rpad - mt.width(label) - (vs.get_width() + 10 if vs else 0)
+                if th is not None:      # sent rows stay right, the picture on their left (Jase)
+                    tx = x - th.get_width() - 6
+                    if sub:
+                        tx = min(tx, rect.right - 10 - self.f_tiny.size(sub.replace('\n', ' '))[0]
+                                 - th.get_width() - 6)
+                    self._blit_thumb(th, tx, rect.y + 3, r['thumb'])
             mt.draw(self.screen, label, x, ly, tcol, line_index=i,
                     t0=self.seen.t0(('row', self.view, label), now), now=now)
             if r.get('strike'):
