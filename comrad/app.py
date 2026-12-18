@@ -16,8 +16,7 @@ Views
   ALERTS    COMRADES · MENU                      (rows ON / MUTED)
   INBOX     COMPOSE · SETTINGS · MENU            (one row per chain)
   CHAIN     < INBOX · DECODE · VIEW · REPLY · DELETE · MENU   (a PHOTOS chain)
-  CHAT      < INBOX · COMPOSE · TRANSMIT · DELETE · MENU      (a TEXTS chain = chat room;
-            + PHOTO · VIDEO when SPLIT TEXTS is off)
+  CHAT      < INBOX · COMPOSE · PHOTO · VIDEO · TRANSMIT · DELETE · MENU  (a TEXTS chain = chat room)
   DECODE    STOP, then < INBOX · REPLY · PLAY AGAIN (< INBOX = back to the chain)
   VIEW      < INBOX · REPLY · PLAY AGAIN, < PREV / NEXT > on the ring above
   COMPOSE   TO · PHOTO · VIDEO · TEXT · MORE · TRANSMIT · CANCEL
@@ -321,7 +320,7 @@ class ComRadApp:
             return ['< INBOX', 'DECODE', 'VIEW', 'REPLY', 'DELETE', self._menu_or_group()]
         if v == 'chat':
             # PHOTO / VIDEO in every chat (2026-12-18)
-            return ['< INBOX', 'COMPOSE', 'TRANSMIT', 'PHOTO', 'VIDEO', 'DELETE', self._menu_or_group()]
+            return ['< INBOX', 'COMPOSE', 'PHOTO', 'VIDEO', 'TRANSMIT', 'DELETE', self._menu_or_group()]
         gb = self._group_buttons(v)
         if gb is not None:
             return gb
@@ -612,7 +611,7 @@ class ComRadApp:
                 rows.append({'label': lab, 'value': seen_label(c.get('seen_ms')),
                              'lit': seen_label(c.get('seen_ms')) == 'ON AIR', 'id': c['id'], 'c': c})
             elif c.get('state') == 'outgoing':
-                rows.append({'label': c['callsign'], 'value': 'INVITED', 'dim': True, 'id': c['id'], 'c': c})
+                rows.append({'label': c['callsign'], 'value': 'NOT CONFIRMED YET', 'dim': True, 'id': c['id'], 'c': c})
         return rows
 
     def _press_row_comrades(self, i, row):
@@ -1063,8 +1062,8 @@ class ComRadApp:
                      and A.kind_of(item) in ('pic', 'flick') else None)
             text = '' if fresh else (e.get('text') or (media.item_text(item) if item else '') or '')
             sender = (e.get('from_call') or '') if (CH.is_group(e.get('peer_id')) and e['dir'] == 'in') else ''
-            st = CH.sent_state(e, self.svc.sent_rows) if e['dir'] == 'out' else ''
-            rows.append({'kind': kind, 'thumb': thumb, 'sender': sender, 'cap': text,
+            st, count = self.svc.sent_state(e)
+            rows.append({'kind': kind, 'count': count, 'thumb': thumb, 'sender': sender, 'cap': text,
                          'time': hhmm(e['at']), 'fresh': fresh,
                          'wrap': kind == 'text' and not fresh,       # a decoded text in a COMBINED chain
                          'align': 'left' if e['dir'] == 'in' else 'right',
@@ -1127,12 +1126,32 @@ class ComRadApp:
     def _draw_chain(self):
         self._title(self._chain_peer().get('callsign', '') + '  MEDIA')
         rows = self._rows_chain()
-        self.svc.want_sent_fast = any(r['pulse'] for r in rows)
+        self.svc.want_sent_fast = self._recheck_sent([r['e'] for r in rows])
         if not rows:
             self._empty('NOTHING HERE')
         self._draw_compact(rows)
 
+    def _recheck_sent(self, es):
+        """Ask the server again every 15 s: a line of mine still pulses, or it
+        is a BROADCAST I run (its count can still go up)."""
+        mine = [e for e in es if e['dir'] == 'out']
+        return bool(mine) and (self.svc.runs_broadcast(mine[0]['peer_id'])
+                               or any(self.svc.sent_state(e)[0] == 'pulse' for e in mine))
+
+    def _count_size(self, n):
+        return max(22, self.f_small.size(str(n))[0] + 10), 18
+
+    def _count_box(self, n, x, y):
+        """Square box: how many members decoded a BROADCAST line (never who)."""
+        w, h = self._count_size(n)
+        rect = pygame.Rect(int(x), int(y), w, h)
+        pygame.draw.rect(self.screen, (0, 0, 0), rect)
+        pygame.draw.rect(self.screen, C.COLOR_DIM, rect, 2)
+        s = self.f_small.render(str(n), True, C.COLOR_BRIGHT)
+        self.screen.blit(s, s.get_rect(center=(rect.centerx, rect.centery + 1)))
+
     # compact media rows ----------------------------------------------------
+    CBOX_HANG = 9               # the count box hangs this far below its row
     CROW_H = 34                 # one row (was about 2 lines)
     CBOX = (36, 27)             # picture / icon box
 
@@ -1155,10 +1174,11 @@ class ComRadApp:
         return lines or ['']
 
     def _crow_h(self, r):
+        hang = self.CBOX_HANG if r['count'] else 0
         if not r['wrap']:
-            return self.CROW_H
+            return self.CROW_H + hang
         n = len(self._crow_lines(r, 250)) + (1 if r['sender'] else 0)
-        return max(self.CROW_H, n * 15 + 10)
+        return max(self.CROW_H, n * 15 + 10) + hang
 
     def _draw_compact(self, rows, top=LIST_TOP, bottom=LIST_BOTTOM):
         """Media chain list. Opens and stays on the NEWEST row while rows
@@ -1208,7 +1228,11 @@ class ComRadApp:
             r, h = rows[i], hs[i]
             if y + h > bottom:
                 break
-            self._draw_crow(r, i, y, h, i == f, pk, now)
+            rh = h - (self.CBOX_HANG if r['count'] else 0)
+            self._draw_crow(r, i, y, rh, i == f, pk, now)
+            if r['count']:
+                right = int(CX + min(175, chord(y + rh / 2, 30)))
+                self._count_box(r['count'], right - 10 - self._count_size(r['count'])[0], y + rh - 9)
             y += h + gap
         if total > span:
             pos = (f + 1) if 0 <= f < n else n
@@ -1262,7 +1286,7 @@ class ComRadApp:
             rx = dr.x - 16
         else:
             ts = self.f_tiny.render(r['time'], True, dimmed(C.COLOR_DIM if not focused else C.COLOR_HIGHLIGHT))
-            tr = ts.get_rect(midright=(rx, rect.centery if not r['wrap'] else rect.bottom - 10))
+            tr = ts.get_rect(midright=(rx, rect.centery if not r['wrap'] else rect.bottom - (17 if r['count'] else 10)))
             self.screen.blit(ts, tr)
             if not r['wrap']:
                 rx = tr.x - 8
@@ -1343,8 +1367,7 @@ class ComRadApp:
                 words = 'NEW · PRESS TO DECODE'
             else:
                 words = e.get('text') or media.item_text(e.get('item')) or 'TEXT'
-        st = CH.sent_state(e, self.svc.sent_rows) if e['dir'] == 'out' else ''
-        return head, words, st
+        return head, words, self.svc.sent_state(e)[0]
 
     def _press_row_chat(self, i, row):
         e = row['e']
@@ -1400,8 +1423,7 @@ class ComRadApp:
     def _draw_chat(self):
         peer = self._chain_peer()
         es = self._chain_entries()
-        self.svc.want_sent_fast = any(e['dir'] == 'out' and CH.sent_state(e, self.svc.sent_rows) == 'pulse'
-                                      for e in es)
+        self.svc.want_sent_fast = self._recheck_sent(es)
         top, bottom = 52, 330
         if self.chat_draft:
             bottom = 286
@@ -1425,7 +1447,9 @@ class ComRadApp:
             head, words, st = self._chat_words(e)
             mid = y - 2 * lh
             half = chord(mid, 26)
-            width = max(120, int(2 * half))
+            count = self.svc.sent_state(e)[1]
+            room = self._count_size(count)[0] + 6 if count else 0      # the box after the last word
+            width = max(120, int(2 * half)) - room
             lines = []
             for para in words.split('\n'):
                 lines.extend(mt.wrap(para, width) or [''])
@@ -1436,7 +1460,7 @@ class ComRadApp:
             if focused:
                 pygame.draw.rect(self.screen, _tc((40, 25, 0)), (CX - half - 4, y0 - 2, 2 * half + 8, h), 0)
             yy = y0
-            for kind, ln in block:
+            for bi, (kind, ln) in enumerate(block):
                 if yy < top - lh:
                     yy += lh
                     continue
@@ -1456,6 +1480,9 @@ class ComRadApp:
                             col = tuple(int(c * p) for c in col)
                     w = mt.width(ln)
                     x = CX - hw if e['dir'] == 'in' else CX + hw - w
+                    if count and bi == len(block) - 1:
+                        x -= room
+                        self._count_box(count, x + w + 6, yy + lh / 2 - 9)
                     if e['dir'] == 'in' and e.get('fresh') and ln == lines[0] and not (self.inline and self.inline['key'] == e['key']):
                         pygame.draw.circle(self.screen, col, (int(x + 3), int(yy + lh / 2)), 4)
                         x += 12

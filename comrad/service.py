@@ -60,6 +60,7 @@ class Service:
         self.inbox = []             # comrade rows + group rows (group rows carry 'grp')
         self.groups = []            # /api/atlas/groups (handoff 4d)
         self.sent_rows = []
+        self.group_sent = {}        # /api/atlas/group-sent: who-less decoded counts
         self.prefs = {'readMarks': True, 'muted': []}
         self.online = None          # None = not tried yet
         self.last_error = ''
@@ -219,6 +220,7 @@ class Service:
             self.me = {'id': rec['id'], 'callsign': rec['callsign'], 'public_key': rec.get('public_key', '')}
             self.chains = _chains.Chains(rec['id'])
             self.comrades, self.inbox, self.sent_rows = [], [], []
+            self.group_sent = {}
             self.groups = []
             self.online = True
             self._t_token = time.time()
@@ -233,6 +235,7 @@ class Service:
             self.chains = None
             self.client.token = None
             self.comrades, self.inbox, self.sent_rows = [], [], []
+            self.group_sent = {}
             self.groups = []
         store.forget_account()
         self._changed()
@@ -478,7 +481,7 @@ class Service:
                     self._send_group(uid[2:], wav, m)
                     sent += 1
                     if self.chains and m.get('key'):
-                        self.chains.update(m['key'], queued=False)
+                        self.chains.update(m['key'], queued=False, sent_at=_chains.now_ms())
                     print(f"[COMRAD] transmitted {m['kind']} to group {m.get('to_call')}", flush=True)
                 except net.NoSignal:
                     self.online = False
@@ -511,7 +514,7 @@ class Service:
                 self.client.upload(self.me['id'], uid, m['kind'], m['mode'], float(m['seconds']), blob)
                 sent += 1
                 if self.chains and m.get('key'):
-                    self.chains.update(m['key'], queued=False)
+                    self.chains.update(m['key'], queued=False, sent_at=_chains.now_ms())
                 print(f"[COMRAD] transmitted {m['kind']} to {m.get('to_call')}", flush=True)
             except net.NoSignal:
                 self.online = False
@@ -567,9 +570,30 @@ class Service:
 
     def refresh_sent(self):
         rows = self.client.sent()
+        gs = self.group_sent
+        if self.groups:
+            try:
+                gs = self.client.group_sent()
+            except net.ServerError as e:
+                print(f'[COMRAD] group-sent: {e.status} {e.message}', flush=True)
+        for r in rows + (gs.get('sends') or []):
+            r['_at'] = _chains.parse_time(r.get('created'))     # parsed once, matched every frame
         with self.lock:
             self.sent_rows = rows
+            self.group_sent = gs
         self._changed()
+
+    def sent_state(self, e):
+        """(state, count) of one of my lines; count > 0 only in a BROADCAST I created."""
+        if e.get('dir') != 'out':
+            return '', 0
+        if _chains.is_group(e['peer_id']):
+            return _chains.group_state(e, self.group_sent, self.runs_broadcast(e['peer_id']))
+        return _chains.sent_state(e, self.sent_rows), 0
+
+    def runs_broadcast(self, gid):
+        g = self.group_by_id(gid) or {}
+        return bool(self.me) and str(g.get('mode', '')).upper() == 'BROADCAST' and g.get('creator') == self.me['id']
 
     def _session_check(self):
         """Tokens last ~7 days: refresh at start and daily; refused = LOGIN again."""

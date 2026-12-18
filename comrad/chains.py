@@ -160,7 +160,7 @@ class Chains:
                 if key in have:
                     continue
                 if any(e['dir'] == 'out' and e['peer_id'] == r['recipient'] and e['kind'] == r['kind']
-                       and abs(e['at'] - at) < 120_000 for e in self.entries):
+                       and abs((e.get('sent_at') or e['at']) - at) < 120_000 for e in self.entries):
                     continue
                 self.entries.append({'key': key, 'dir': 'out', 'peer_id': r['recipient'],
                                      'peer_call': r.get('recipient_callsign', ''), 'kind': r['kind'],
@@ -185,16 +185,46 @@ def chain_of(key):
     return peer, kind
 
 
+MATCH_MS = 120_000
+
+
+def _nearest(e, rows, same):
+    """The server row of one of my lines: nearest in time, within 2 minutes.
+    sent_at = when it really went out (it may have waited for signal)."""
+    t = e.get('sent_at') or e['at']
+    best, gap = None, MATCH_MS
+    for r in rows:
+        if r.get('kind') != e['kind'] or not same(r):
+            continue
+        d = abs((r.get('_at') or parse_time(r.get('created'))) - t)
+        if d < gap:
+            best, gap = r, d
+    return best
+
+
 def sent_state(e, sent_rows):
     """'pulse' (waiting for SEEN or still queued), 'solid', or 'failed' for one of my lines."""
     if e.get('failed'):
         return 'failed'
     if e.get('queued'):
         return 'pulse'
-    for r in sent_rows:
-        if (r.get('recipient') == e['peer_id'] and r.get('kind') == e['kind']
-                and abs(parse_time(r.get('created')) - e['at']) < 120_000):
-            if r.get('marks') and not r.get('seen'):
-                return 'pulse'
-            return 'solid'
-    return 'solid'
+    r = _nearest(e, sent_rows, lambda r: r.get('recipient') == e['peer_id'])
+    return 'pulse' if r and r.get('marks') and not r.get('seen') else 'solid'
+
+
+def group_state(e, gsent, counted):
+    """(state, count) of a line I sent to a group. Pulses until one member has
+    decoded it. counted = a BROADCAST group I created: then the number of
+    members who decoded it (never who); 0 = no box."""
+    if e.get('failed'):
+        return 'failed', 0
+    if e.get('queued'):
+        return 'pulse', 0
+    gid = str(e['peer_id'])[2:]
+    r = _nearest(e, gsent.get('sends') or [], lambda r: r.get('grp') == gid)
+    if not r or not gsent.get('marks'):
+        return 'solid', 0
+    heard = int(r.get('heard') or 0)
+    if not heard:
+        return 'pulse', 0
+    return 'solid', heard if counted else 0

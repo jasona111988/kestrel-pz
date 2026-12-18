@@ -238,6 +238,10 @@ class Client:
         return self.post('/api/atlas/group-send', {'id': gid, 'gfile': gfile, 'kind': kind, 'mode': mode,
                                                    'seconds': seconds, 'keys': keys}) or {}
 
+    def group_sent(self):
+        """{'marks': bool, 'sends': [{grp, kind, created, heard, total}]} (2026-12-18)."""
+        return self.get('/api/atlas/group-sent') or {}
+
     def group_inbox(self):
         return self.get('/api/atlas/group-inbox') or []
 
