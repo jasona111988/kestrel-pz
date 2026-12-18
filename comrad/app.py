@@ -48,6 +48,7 @@ except ImportError:
     def _tc(rgb):
         return rgb
 
+from .notice_menu import NoticeMenu
 from . import chains as CH
 from . import media
 from . import net
@@ -247,7 +248,8 @@ class ComRadApp:
         key = tuple(buttons)
         m = self._menus.get(key)
         if m is None:
-            m = CurvedMenu(W, H, list(buttons), info_segments=2)
+            m = (NoticeMenu(W, H, list(buttons)) if self.view == 'updates'
+                 else CurvedMenu(W, H, list(buttons), info_segments=2))
             self._menus[key] = m
             if len(self._menus) > 24:
                 self._menus.pop(next(iter(self._menus)))
@@ -304,7 +306,7 @@ class ComRadApp:
         if v == 'recovery':
             return ['CHANGE' if self.rec_email else 'ADD', 'REMOVE', 'CANCEL']
         if v == 'updates':
-            return ['< PREV', 'DISMISS', 'NEXT >']     # SHOW ME LATER: the ring above DISMISS
+            return ['< PREV', 'DISMISS', 'NEXT >']     # SHOW ME LATER: inner band, above DISMISS
         if v == 'comrades':
             return ['INVITE', f'REQUESTS {self.svc.request_count()}', 'GROUPS', 'ALERTS', 'MENU']
         if v == 'comrade':
@@ -2441,7 +2443,7 @@ class ComRadApp:
     UPD_ORDER = ['< PREV', 'DISMISS', 'SHOW ME LATER', 'NEXT >']
 
     def _key_updates(self, key):
-        """Knob: PREV, DISMISS, SHOW ME LATER (ring above DISMISS), NEXT."""
+        """Knob: PREV, DISMISS, SHOW ME LATER (inner band, above DISMISS), NEXT."""
         n = len(self.UPD_ORDER)
         if key in (pygame.K_LEFT, pygame.K_RIGHT):
             self.focus = (self.focus + (-1 if key == pygame.K_LEFT else 1)) % n
@@ -2453,20 +2455,6 @@ class ComRadApp:
             self._press_updates(b)
         elif key == pygame.K_ESCAPE:
             self._close_updates()
-
-    def _draw_later_ring(self, menu):
-        """SHOW ME LATER: a curved ring just inside the band, above DISMISS,
-        as wide as DISMISS (Jase 2026-12-17)."""
-        ring = getattr(self, '_later', None)
-        if ring is None:
-            ring = self._later = ArcSubmenu(W, H)
-        a0, a1 = menu.button_boundaries[1]
-        if not ring.levels:
-            ring.open(['SHOW ME LATER'], (a0 + a1) / 2)
-        lvl = ring.levels[0]
-        lvl.widths = [abs(a1 - a0)]
-        lvl.selected = 0 if self.focus == 2 else -1
-        ring.draw(self.screen)
 
     def _press_updates(self, b):
         nt = self.nt
@@ -2482,7 +2470,6 @@ class ComRadApp:
 
     def _close_updates(self):
         nt, self.nt = self.nt, None
-        self._later = None
         self.go(nt['back'] if nt and nt['back'] != 'updates' else 'home')
         if nt:
             self.focus = nt['focus']
@@ -3424,17 +3411,15 @@ class ComRadApp:
         menu = self._menu(buttons)
         self._update_menu(menu, buttons)
         if self.view == 'updates':
-            # only PREV · DISMISS · NEXT on the band, nothing else (Jase)
-            menu.set_info(0, '')
-            menu.set_info(1, '')
+            # two bands: PREV · DISMISS · NEXT, SHOW ME LATER above DISMISS (Jase)
+            menu.set_info(0, menu.LATER)
+            menu.selected_info = 0 if self.focus == 2 else None
             menu.selected_button = {0: 0, 1: 1, 3: 2}.get(self.focus, -1)
         if self.view == 'view':
             order = self._view_order()
             cur = order[self.focus % len(order)]
             menu.selected_button = buttons.index(cur) if cur in buttons else -1
         menu.draw(self.screen, self._states(buttons), self._disabled(buttons))
-        if self.view == 'updates' and self.nt:
-            self._draw_later_ring(menu)
         if self.view == 'view':
             self._draw_view_ring(menu)
         self.sub.draw(self.screen)
@@ -3466,7 +3451,7 @@ class ComRadApp:
             # keep focus inside the current rows + band (lists change under us)
             total = len(self._rows()) + len(self._buttons())
             if self.view == 'updates':
-                total = len(self.UPD_ORDER)          # + the SHOW ME LATER ring
+                total = len(self.UPD_ORDER)          # + SHOW ME LATER
             elif self.view == 'view':
                 total = len(self._view_order())      # + the PREV / NEXT ring
             if self.focus >= total:
