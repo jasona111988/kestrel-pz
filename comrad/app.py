@@ -18,8 +18,8 @@ Views
   CHAIN     < INBOX · DECODE · VIEW · REPLY · DELETE · MENU   (a PHOTOS chain)
   CHAT      < INBOX · COMPOSE · TRANSMIT · DELETE · MENU      (a TEXTS chain = chat room;
             + PHOTO · VIDEO when SPLIT TEXTS is off)
-  DECODE    STOP, then < INBOX · HISTORY · REPLY · PLAY AGAIN
-  VIEW      < PREV · NEXT > · HISTORY · REPLY
+  DECODE    STOP, then < INBOX · REPLY · PLAY AGAIN (< INBOX = back to the chain)
+  VIEW      < INBOX · REPLY · PLAY AGAIN, < PREV / NEXT > on the ring above
   COMPOSE   TO · PHOTO · VIDEO · TEXT · MORE · TRANSMIT · CANCEL
   SETTINGS  INBOX · COMRADES · MENU
 """
@@ -328,9 +328,13 @@ class ComRadApp:
         if v == 'decode':
             if self.dec and not self.dec['rx'].done:
                 return ['STOP']
-            return ['< INBOX', 'HISTORY', 'REPLY', 'PLAY AGAIN']
+            d = self.dec or {}
+            out = ['< INBOX']
+            if self._may_reply(d.get('e')):
+                out.append('REPLY')
+            return out + ['PLAY AGAIN']
         if v == 'view':
-            return ['< PREV', 'NEXT >', 'HISTORY', 'REPLY']
+            return self._view_band()
         if v == 'compose':
             return [self._to_label(), 'PHOTO', 'VIDEO', 'TEXT', 'MORE', 'TRANSMIT', 'CANCEL']
         if v == 'drafts':
@@ -1488,7 +1492,12 @@ class ComRadApp:
         if self.busy or not self._volume_ok():
             return
         tx = self._tx_of(e)
-        back = self.view if self.view in ('chain', 'chat') else 'inbox'
+        if self.view in ('chain', 'chat'):
+            back = self.view
+        elif self.chain_key:            # PLAY AGAIN from VIEW: back to its chain
+            back = 'chain' if self._chain_kind() == 'photos' else 'chat'
+        else:
+            back = 'inbox'
 
         def got(wav):
             samples = media.read_wav(wav)
@@ -1544,16 +1553,15 @@ class ComRadApp:
             self._decode_finished()
             return
         if b == '< INBOX':
-            self._close_decode()
-            self.go('inbox')
-        elif b == 'HISTORY':
+            # back to the chain it came from (its newest row), else INBOX
             back = d['back'] if d else 'inbox'
             self._close_decode()
             self.go(back)
         elif b == 'REPLY':
-            peer = d['tx']['sender']
+            peer = d['e'].get('peer_id') or d['tx']['sender']     # a group's decode replies to the group
+            back = d['back']
             self._close_decode()
-            self._open_compose(back='inbox', to=[peer])
+            self._open_compose(back=back, to=[peer])
         elif b == 'PLAY AGAIN':
             e = d['e']
             self._close_decode()
@@ -1600,18 +1608,91 @@ class ComRadApp:
         vs = self._viewables()
         keys = [x['key'] for x in vs]
         self.view_idx = keys.index(e['key']) if e['key'] in keys else 0
-        self.go('view', focus=1)
+        self.go('view', focus=0)
+        self.focus = self._view_order().index('NEXT >' if self.view_idx < len(vs) - 1 else '< PREV')
+
+    def _view_entry(self):
+        vs = self._viewables()
+        return vs[self.view_idx % len(vs)] if vs else None
+
+    def _may_reply(self, e):
+        if not e or not self.chain_key:
+            return bool(e)
+        return self._may_send_here()
+
+    def _kept(self, e):
+        """PLAY AGAIN only while the transmission is still kept."""
+        return bool(e and e['dir'] == 'in' and e.get('tx_id')
+                    and (store.has_rx(e['tx_id']) or self._inbox_row(e)))
+
+    def _view_band(self):
+        """VIEW band: < INBOX · REPLY · PLAY AGAIN; < PREV / NEXT > sit on the
+        ring above it (like the phone, HISTORY removed 2026-12-18)."""
+        e = self._view_entry()
+        out = ['< INBOX']
+        if self._may_reply(e):
+            out.append('REPLY')
+        if self._kept(e):
+            out.append('PLAY AGAIN')
+        return out
+
+    def _view_order(self):
+        """Knob order: < INBOX, < PREV, NEXT >, then the rest of the band."""
+        band = self._view_band()
+        return band[:1] + ['< PREV', 'NEXT >'] + band[1:]
+
+    def _view_off(self, b):
+        n = len(self._viewables())
+        return (b == '< PREV' and self.view_idx <= 0) or (b == 'NEXT >' and self.view_idx >= n - 1)
+
+    def _key_view(self, key):
+        order = self._view_order()
+        n = len(order)
+        if key in (pygame.K_LEFT, pygame.K_RIGHT):
+            self.focus = (self.focus + (-1 if key == pygame.K_LEFT else 1)) % n
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            b = order[self.focus % n]
+            if not self._view_off(b):
+                self._press_view(b)
+        else:
+            return False
+        return True
+
+    def _draw_view_ring(self, menu):
+        """< PREV / NEXT > on a ring just inside the band, over its middle."""
+        ring = getattr(self, '_vring', None)
+        if ring is None:
+            ring = self._vring = ArcSubmenu(W, H)
+        if not ring.levels:
+            ring.open(['< PREV', 'NEXT >'], 90)
+        lvl = ring.levels[0]
+        b = menu.button_boundaries
+        unit = abs(b[0][1] - b[0][0]) if len(b) > 1 else 40.0
+        w = max(28.0, min(46.0, unit * 0.9))
+        lvl.center = (b[0][0] + b[-1][1]) / 2          # over the middle of the band
+        lvl.widths = [w, w]
+        lvl.disabled = [self._view_off('< PREV'), self._view_off('NEXT >')]
+        order = self._view_order()
+        cur = order[self.focus % len(order)]
+        lvl.selected = {'< PREV': 0, 'NEXT >': 1}.get(cur, -1)
+        ring.draw(self.screen)
 
     def _press_view(self, b):
         vs = self._viewables()
+        e = self._view_entry()
         if b == '< PREV' and vs:
-            self.view_idx = (self.view_idx - 1) % len(vs)
+            self.view_idx = max(0, self.view_idx - 1)
         elif b == 'NEXT >' and vs:
-            self.view_idx = (self.view_idx + 1) % len(vs)
-        elif b == 'HISTORY':
-            self.go('chain' if self._chain_kind() == 'photos' else 'chat')
+            self.view_idx = min(len(vs) - 1, self.view_idx + 1)
+        elif b == '< INBOX':
+            self._vring = None
+            self.go('chain' if self._chain_kind() == 'photos' else 'chat') if self.chain_key else self.go('inbox')
         elif b == 'REPLY':
+            self._vring = None
             self._open_compose(back='view', to=[self._chain_peer()['id']])
+        elif b == 'PLAY AGAIN' and e:
+            self._vring = None
+            self._start_decode(e, again=True)
 
     def _draw_view(self):
         vs = self._viewables()
@@ -2996,6 +3077,8 @@ class ComRadApp:
             if self.view == 'updates' and self.nt:
                 self._key_updates(key)
                 continue
+            if self.view == 'view' and self._key_view(key):
+                continue
             if self.view == 'inbox' and self.inbox_col and self._split():
                 self._key_column(key)
                 continue
@@ -3289,9 +3372,15 @@ class ComRadApp:
             menu.set_info(0, '')
             menu.set_info(1, '')
             menu.selected_button = {0: 0, 1: 1, 3: 2}.get(self.focus, -1)
+        if self.view == 'view':
+            order = self._view_order()
+            cur = order[self.focus % len(order)]
+            menu.selected_button = buttons.index(cur) if cur in buttons else -1
         menu.draw(self.screen, self._states(buttons), self._disabled(buttons))
         if self.view == 'updates' and self.nt:
             self._draw_later_ring(menu)
+        if self.view == 'view':
+            self._draw_view_ring(menu)
         self.sub.draw(self.screen)
         if self.confirm:
             self._draw_confirm()
@@ -3322,6 +3411,8 @@ class ComRadApp:
             total = len(self._rows()) + len(self._buttons())
             if self.view == 'updates':
                 total = len(self.UPD_ORDER)          # + the SHOW ME LATER ring
+            elif self.view == 'view':
+                total = len(self._view_order())      # + the PREV / NEXT ring
             if self.focus >= total:
                 self.focus = max(0, total - 1)
 
