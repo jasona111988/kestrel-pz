@@ -310,9 +310,8 @@ class ComRadApp:
         if v == 'chain':
             return ['< INBOX', 'DECODE', 'VIEW', 'REPLY', 'DELETE', 'MENU']
         if v == 'chat':
-            if self._chain_kind() == 'all':
-                return ['< INBOX', 'COMPOSE', 'TRANSMIT', 'PHOTO', 'VIDEO', 'DELETE', 'MENU']
-            return ['< INBOX', 'COMPOSE', 'TRANSMIT', 'DELETE', 'MENU']
+            # PHOTO / VIDEO in every chat (2026-12-18)
+            return ['< INBOX', 'COMPOSE', 'TRANSMIT', 'PHOTO', 'VIDEO', 'DELETE', 'MENU']
         if v == 'decode':
             if self.dec and not self.dec['rx'].done:
                 return ['STOP']
@@ -969,7 +968,10 @@ class ComRadApp:
         rows = []
         for e in self._chain_entries():
             head, text = self._entry_line(e)
+            # small picture once it has been decoded (Jase 2026-12-18)
+            thumb = e.get('item') if e.get('item') and A.kind_of(e.get('item')) in ('pic', 'flick') else None
             rows.append({'label': head, 'value': '', 'sub': text, 'align': 'left' if e['dir'] == 'in' else 'right',
+                         'thumb': thumb,
                          'lit': bool(e.get('fresh')), 'tick': e['key'] == self.pick,
                          'strike': e['dir'] == 'out' and CH.sent_state(e, []) == 'failed', 'e': e})
         return rows
@@ -995,7 +997,7 @@ class ComRadApp:
         elif b == 'VIEW' and e:
             self._open_view(e)
         elif b == 'REPLY':
-            self._open_compose(back=self.view, to=[self._chain_peer()['id']])
+            self._open_compose(back=self.view, to=[self._chain_peer()['id']], under=True)
         elif b == 'DELETE':
             items = ['THIS ONE', 'ALL PHOTOS'] if self._chain_kind() == 'photos' else ['ALL']
             self.sub.open(items, self._menu(self._buttons()).button_angles[self._buttons().index('DELETE')],
@@ -1099,7 +1101,7 @@ class ComRadApp:
                 return
             self._transmit_text(text, [(peer['id'], peer.get('callsign', ''))], chat=True)
         elif b in ('PHOTO', 'VIDEO'):
-            self._open_compose(back='chat', to=[peer['id']])
+            self._open_compose(back='chat', to=[peer['id']], under=True)
             self._compose_button(b)
         elif b == 'DELETE':
             label = 'ALL TEXTS' if self._chain_kind() == 'texts' else f"ALL WITH {peer.get('callsign', '')}"
@@ -1121,7 +1123,7 @@ class ComRadApp:
         if not es:
             self._empty('NO TEXTS YET. PRESS COMPOSE TO SAY HELLO.', y=190)
         nrows = len(es)
-        focus_row = self.focus if self.focus < nrows else None
+        focus_row = self.focus if (self.focus < nrows and not getattr(self, '_under_draw', False)) else None
         anchor = focus_row if focus_row is not None else nrows - 1
         mt = self.mt_chat
         lh = mt.linesize()
@@ -1301,7 +1303,7 @@ class ComRadApp:
         d['saved'] = True
         store.set_decoded(tx['id'], path)
         self.svc.chains.log_in(tx, path, r.text.strip())
-        self.note(f'KEPT IN {album}' if tx['kind'] != 'text' else 'KEPT IN TEXT ALBUM ' + (self.settings.get('text_album') or 'COMRAD'))
+        # (no note: nothing covers the picture, Jase 2026-12-17)
 
     def _press_decode(self, b):
         d = self.dec
@@ -1341,18 +1343,15 @@ class ComRadApp:
         if d['tx']['kind'] == 'picture':
             if r.picture is not None:
                 self._blit_photo(r.picture.arr, (CX, 172), (336, 252), live=not r.done)
-            else:
-                self.mt_row.draw(self.screen, 'LISTENING...', CX, 160, C.COLOR_DIM, center=True)
             if r.text:
                 self._text_block(r.text, 290, 3)
         elif d['tx']['kind'] == 'video':
             f = r.video_frame()
             if f is not None:
                 self._blit_photo(f, (CX, 172), (320, 240), smooth=False, live=True)
-            else:
-                self.mt_row.draw(self.screen, 'LISTENING...', CX, 160, C.COLOR_DIM, center=True)
         else:
-            self._text_block(r.text or 'LISTENING...', 90, 9)
+            if r.text:
+                self._text_block(r.text, 90, 9)
         if r.no_mic and not r.done:
             self.mt_small.draw(self.screen, 'NO MIC', CX, 60, C.COLOR_HIGHLIGHT, center=True)
         if not r.done:
@@ -1425,11 +1424,15 @@ class ComRadApp:
         return {'to': [], 'to_open': False, 'photo': None, 'photo_path': '', 'video': None,
                 'video_path': '', 'text': ''}
 
-    def _open_compose(self, back='home', to=None):
+    def _open_compose(self, back='home', to=None, under=False):
+        """under: REPLY / a chat's PHOTO / VIDEO (Jase 2026-12-18): the chain
+        stays on screen and only the band turns into the drafting band; the
+        photo / video screen comes once one is picked. CANCEL goes to INBOX."""
         if not self.svc.logged_in:
             self._open_login('login', back=self.view)
             return
         self.compose_back = back
+        self.cp_under = back if under else None
         if to:
             self.cp['to'] = list(dict.fromkeys(to))
         self.cp['to_open'] = False
@@ -1504,6 +1507,10 @@ class ComRadApp:
                 self._transmit_compose()
         elif b == 'CANCEL':
             self.cp = self._blank_compose()
+            if getattr(self, 'cp_under', None):
+                self.cp_under = None
+                self.go('inbox')          # drafting from a chain: CANCEL goes to INBOX (Jase)
+                return
             self.go(self.compose_back if self.compose_back != 'compose' else 'home')
 
     def _transmit_compose(self):
@@ -1552,6 +1559,7 @@ class ComRadApp:
             else:
                 self.note(f'TRANSMITTED TO {calls}')
             self.cp = self._blank_compose()
+            self.cp_under = None
             self.go(self.compose_back if self.compose_back not in ('compose', 'camera', 'album', 'albums') else 'inbox')
         self._bg('ENCODING', work, done)
 
@@ -1585,6 +1593,15 @@ class ComRadApp:
         if cp['to_open']:
             self._title('TO')
             self._draw_rows(self._rows_compose())
+            return
+        under = getattr(self, 'cp_under', None)
+        if under in ('chain', 'chat') and cp['photo'] is None and cp['video'] is None:
+            # the chain stays on screen while drafting
+            self._under_draw = True
+            try:
+                (self._draw_chain if under == 'chain' else self._draw_chat)()
+            finally:
+                self._under_draw = False
             return
         if cp['to']:
             s = self.f_small.render(self._to_label(), True, C.COLOR_DIM)
@@ -1675,6 +1692,23 @@ class ComRadApp:
         tag = 'RECEIVED' if A.is_received(p) else 'SENT' if A.is_sent(p) else ''
         s = self.f_small.render(f'{self.album}  {i + 1}/{len(items)}  {tag}', True, C.COLOR_DIM)
         self.screen.blit(s, s.get_rect(center=(CX, 36)))
+
+    def _small_thumb(self, path, h):
+        key = ('small', path, h)
+        t = self._thumbs.get(key)
+        if t is None:
+            try:
+                if A.kind_of(path) == 'flick':
+                    arr = media.load_clip(path)[0][0]
+                else:
+                    arr = media.load_photo(path)
+                t = self._fit_surface(arr, (int(h * 4 / 3), h), smooth=True)
+            except Exception:
+                t = False
+            if len(self._thumbs) > 40:
+                self._thumbs.pop(next(iter(self._thumbs)))
+            self._thumbs[key] = t
+        return t or None
 
     def _thumb(self, path):
         t = self._thumbs.get(path)
@@ -2169,6 +2203,7 @@ class ComRadApp:
                 self.cp['to_open'] = False
                 self.focus = 0
             else:
+                self.cp_under = None
                 self.go(self.compose_back if self.compose_back not in ('compose',) else 'home')
         elif v == 'decode':
             d = self.dec
@@ -2292,7 +2327,7 @@ class ComRadApp:
         """In-circle list: the focused row highlighted, scrolls with the knob.
         Each row runs as wide as the round screen is at its height."""
         n_vis = max(1, (bottom - top) // row_h)
-        f = self.focus
+        f = -1 if getattr(self, '_under_draw', False) else self.focus
         if f < len(rows):
             if f < self.scroll:
                 self.scroll = f
@@ -2320,6 +2355,15 @@ class ComRadApp:
             else:
                 tcol = C.COLOR_TEXT
             x = rect.x + 10
+            rpad = 0
+            th = self._small_thumb(r['thumb'], rect.height - 6) if r.get('thumb') else None
+            if th is not None:
+                if r.get('align') == 'right':
+                    self.screen.blit(th, (rect.right - 6 - th.get_width(), rect.y + 3))
+                    rpad = th.get_width() + 6
+                else:
+                    self.screen.blit(th, (rect.x + 6, rect.y + 3))
+                    x += th.get_width() + 4
             icon = r.get('icon')
             if icon:
                 self._icon(icon, x + 8, rect.centery - 1, tcol)
@@ -2340,7 +2384,7 @@ class ComRadApp:
             while mt.width(label) > avail and len(label) > 3:
                 label = label[:-2]
             if r.get('align') == 'right':
-                x = rect.right - 10 - mt.width(label) - (vs.get_width() + 10 if vs else 0)
+                x = rect.right - 10 - rpad - mt.width(label) - (vs.get_width() + 10 if vs else 0)
             mt.draw(self.screen, label, x, ly, tcol, line_index=i,
                     t0=self.seen.t0(('row', self.view, label), now), now=now)
             if r.get('strike'):
@@ -2351,7 +2395,7 @@ class ComRadApp:
                 while self.f_tiny.size(s)[0] > rect.width - 24 and len(s) > 4:
                     s = s[:-4] + '...'
                 ss = _glyphs.render(self.f_tiny, s, True, C.COLOR_FAINT)
-                sx = rect.x + 10 if r.get('align') != 'right' else rect.right - 10 - ss.get_width()
+                sx = (x if r.get('align') != 'right' else rect.right - 10 - rpad - ss.get_width())
                 self.screen.blit(ss, (sx, rect.y + 24))
             if vs:
                 self.screen.blit(vs, vs.get_rect(midright=(rect.right - 10, rect.centery)))

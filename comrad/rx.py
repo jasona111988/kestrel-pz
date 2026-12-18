@@ -272,9 +272,14 @@ class Receiver:
             self.level = min(1.0, float(np.max(np.abs(x))) / 16000.0)
             self._feed(x, start)
         self._poll_text()
-        if (self._t_start is not None and not self.done
-                and now >= self._t_start + len(self.samples) / float(FS) + TAIL_S):
-            self._finish()
+        if self._t_start is not None and not self.done:
+            end = self._t_start + len(self.samples) / float(FS) + TAIL_S
+            pic = self.picture
+            if (self.kind == 'picture' and pic is not None and self._txt_from is None
+                    and pic.lines >= 8):
+                end += 6.0          # a photo still coming in: wait for its last lines
+            if now >= end:
+                self._finish()
 
     def _feed(self, x, start):
         if self.kind == 'picture':
@@ -328,8 +333,10 @@ class Receiver:
             pic = self.picture
             if pic is None or pic.mode != r['mode'] or pic.w != w or pic.h != h:
                 if pic is not None and pic.lines > 10:
-                    self._picture_done(start + len(x))
-                    return
+                    # hold the photo's place: a short dropout can make the
+                    # decoder think another picture started (phone fix
+                    # 2026-12-18); a transmission is one photo
+                    continue
                 pic = Picture(r['mode'], w, h)
                 pic.y_offset = self._line_offset(r['mode'])
                 pic.r36_lines = getattr(self._dec, 'r36_lines', None)
