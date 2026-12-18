@@ -278,6 +278,8 @@ class ComRadApp:
             focus = (0 if self.inbox_col != 'photos' else 1) if prev != 'inbox' else self.focus
         self.focus = len(rows) if focus is None else focus
         self.scroll = 0
+        self.chain_pin = True           # chains open (and come back) on the newest row
+        self._cfocus = None
 
     @property
     def me(self):
@@ -851,11 +853,10 @@ class ComRadApp:
                 continue
             n_vis = max(1, (bottom - top_line - 6) // row_h)
             pos = min(self.col_pos.get(col, 0), len(rows) - 1)
-            sc = self.col_scroll.get(col, 0)
-            if pos < sc:
-                sc = pos
-            elif pos >= sc + n_vis:
-                sc = pos - n_vis + 1
+            if len(rows) > n_vis:
+                sc = max(0, min(pos - n_vis // 2, len(rows) - 1 - n_vis // 2))
+            else:
+                sc = 0
             self.col_scroll[col] = sc
             y = top_line + 6
             for i in range(sc, min(len(rows), sc + n_vis)):
@@ -993,16 +994,24 @@ class ComRadApp:
         return False
 
     def _rows_chain(self):
+        """Compact one-line media rows (handoff 2026-12-18):
+        [picture] [SENDER] [caption...] [time]; no type word, no YOU."""
         rows = []
+        thumbs_on = str(self.settings.get('thumbs', 'on')) == 'on'
         for e in self._chain_entries():
-            head, text = self._entry_line(e)
-            # small picture once it has been decoded (Jase 2026-12-18)
-            thumb = (e.get('item') if str(self.settings.get('thumbs', 'on')) == 'on' and e.get('item')
-                     and not e.get('fresh') and A.kind_of(e.get('item')) in ('pic', 'flick') else None)
+            fresh = e['dir'] == 'in' and bool(e.get('fresh'))
+            item = e.get('item')
+            kind = {'picture': 'photo', 'video': 'video'}.get(e['kind'], 'text')
+            thumb = (item if thumbs_on and item and not fresh
+                     and A.kind_of(item) in ('pic', 'flick') else None)
+            text = '' if fresh else (e.get('text') or (media.item_text(item) if item else '') or '')
+            sender = (e.get('from_call') or '') if (CH.is_group(e.get('peer_id')) and e['dir'] == 'in') else ''
             st = CH.sent_state(e, self.svc.sent_rows) if e['dir'] == 'out' else ''
-            rows.append({'label': head, 'value': '', 'sub': text, 'align': 'left' if e['dir'] == 'in' else 'right',
-                         'thumb': thumb,
-                         'lit': bool(e.get('fresh')), 'tick': e['key'] == self.pick,
+            rows.append({'kind': kind, 'thumb': thumb, 'sender': sender, 'cap': text,
+                         'time': hhmm(e['at']), 'fresh': fresh,
+                         'wrap': kind == 'text' and not fresh,       # a decoded text in a COMBINED chain
+                         'align': 'left' if e['dir'] == 'in' else 'right',
+                         'tick': e['key'] == self.pick,
                          'strike': st == 'failed', 'pulse': st == 'pulse', 'e': e})
         return rows
 
@@ -1061,9 +1070,193 @@ class ComRadApp:
     def _draw_chain(self):
         self._title(self._chain_peer().get('callsign', '') + '  MEDIA')
         rows = self._rows_chain()
+        self.svc.want_sent_fast = any(r['pulse'] for r in rows)
         if not rows:
             self._empty('NOTHING HERE')
-        self._draw_rows(rows, row_h=44)
+        self._draw_compact(rows)
+
+    # compact media rows ----------------------------------------------------
+    CROW_H = 34                 # one row (was about 2 lines)
+    CBOX = (36, 27)             # picture / icon box
+
+    def _crow_lines(self, r, width):
+        """Wrapped lines of a decoded text row in a COMBINED chain (max 4)."""
+        f = self.f_small
+        words, lines, cur = r['cap'].replace('\n', ' ').split(' '), [], ''
+        for w in words:
+            t = (cur + ' ' + w).strip()
+            if _glyphs.size(f, t)[0] <= width or not cur:
+                cur = t
+            else:
+                lines.append(cur)
+                cur = w
+        if cur:
+            lines.append(cur)
+        if len(lines) > 4:
+            lines = lines[:4]
+            lines[3] = lines[3][:max(1, len(lines[3]) - 3)] + '...'
+        return lines or ['']
+
+    def _crow_h(self, r):
+        if not r['wrap']:
+            return self.CROW_H
+        n = len(self._crow_lines(r, 250)) + (1 if r['sender'] else 0)
+        return max(self.CROW_H, n * 15 + 10)
+
+    def _draw_compact(self, rows, top=LIST_TOP, bottom=LIST_BOTTOM):
+        """Media chain list. Opens and stays on the NEWEST row while rows
+        redraw (thumbnails, decoded text), until the knob goes up into the
+        list; knobbing back down past the last row pins it again."""
+        n = len(rows)
+        f = -1 if getattr(self, '_under_draw', False) else self.focus
+        hs = [self._crow_h(r) for r in rows]
+        gap = 2
+        span = bottom - top
+        prev = getattr(self, '_cfocus', None)
+        if 0 <= f < n:
+            self.chain_pin = False
+        elif prev is not None and 0 <= prev < n and f >= n:
+            self.chain_pin = prev == n - 1          # left the list from its last row
+        if f >= 0:
+            self._cfocus = f
+        total = sum(hs) + gap * n
+        margin = 20 if total > span else 0          # a little room after the last row
+
+        def first_fitting_end(end):
+            used, i = margin, end
+            while i >= 0 and used + hs[i] + gap <= span:
+                used += hs[i] + gap
+                i -= 1
+            return i + 1
+        if n:
+            if 0 <= f < n:
+                if f < self.scroll:
+                    self.scroll = f
+                else:
+                    lo = first_fitting_end(f) if f == n - 1 else None
+                    if lo is None:
+                        used, i = 0, f
+                        while i >= 0 and used + hs[i] + gap <= span:
+                            used += hs[i] + gap
+                            i -= 1
+                        lo = i + 1
+                    self.scroll = max(self.scroll, lo)
+            elif self.chain_pin:
+                self.scroll = first_fitting_end(n - 1)
+            self.scroll = max(0, min(self.scroll, n - 1))
+        now = time.time()
+        pk = 0.55 + 0.45 * (0.5 + 0.5 * math.sin(now * 4.0))
+        y = top
+        for i in range(self.scroll, n):
+            r, h = rows[i], hs[i]
+            if y + h > bottom:
+                break
+            self._draw_crow(r, i, y, h, i == f, pk, now)
+            y += h + gap
+        if total > span:
+            pos = (f + 1) if 0 <= f < n else n
+            s = self.f_tiny.render(f'{pos}/{n}', True, C.COLOR_DIM)
+            self.screen.blit(s, s.get_rect(center=(CX, bottom + 6)))
+
+    def _dashed_rect(self, col, rect, dash=4):
+        x0, y0, x1, y1 = rect.left, rect.top, rect.right - 1, rect.bottom - 1
+        for x in range(x0, x1 + 1, dash * 2):
+            pygame.draw.line(self.screen, col, (x, y0), (min(x + dash - 1, x1), y0))
+            pygame.draw.line(self.screen, col, (x, y1), (min(x + dash - 1, x1), y1))
+        for y in range(y0, y1 + 1, dash * 2):
+            pygame.draw.line(self.screen, col, (x0, y), (x0, min(y + dash - 1, y1)))
+            pygame.draw.line(self.screen, col, (x1, y), (x1, min(y + dash - 1, y1)))
+
+    def _draw_crow(self, r, i, y, h, focused, pk, now):
+        mine = r['align'] == 'right'
+        half = min(175, chord(y + h / 2, 30))
+        w = int(2 * half * 0.84)
+        x = int(CX - half) if not mine else int(CX + half - w)
+        rect = pygame.Rect(x, y, w, h)
+
+        def dimmed(c):
+            return tuple(int(v * pk) for v in c) if r['pulse'] else c
+        if focused or r['tick']:
+            fill = pygame.Surface(rect.size, pygame.SRCALPHA)
+            fill.fill((*C.COLOR_FAINT, 70))
+            self.screen.blit(fill, rect)
+        bcol = C.COLOR_TEXT if r['fresh'] else C.COLOR_DIM
+        if focused:
+            pygame.draw.rect(self.screen, self._pulse(C.COLOR_HIGHLIGHT), rect, 2)
+        elif mine:
+            self._dashed_rect(dimmed(bcol), rect)
+        else:
+            pygame.draw.rect(self.screen, bcol, rect, 1)
+        tcol = C.COLOR_HIGHLIGHT if (focused or r['fresh']) else C.COLOR_TEXT
+        tcol = dimmed(tcol)
+        lx, rx = rect.x + 6, rect.right - 6
+        # right end: time, or DECODE on a new one, or the pick tick
+        if r['tick']:
+            tx, ty = rx - 16, rect.centery - 8
+            pygame.draw.rect(self.screen, C.COLOR_TEXT, (tx, ty, 16, 16))
+            pygame.draw.lines(self.screen, (0, 0, 0), False,
+                              [(tx + 3, ty + 8), (tx + 7, ty + 12), (tx + 13, ty + 4)], 2)
+            rx = tx - 6
+        elif r['fresh']:
+            ds = self.f_small.render('DECODE', True, C.COLOR_HIGHLIGHT)
+            dr = ds.get_rect(midright=(rx, rect.centery))
+            self.screen.blit(ds, dr)
+            pygame.draw.circle(self.screen, C.COLOR_HIGHLIGHT, (dr.x - 7, rect.centery), 3)
+            rx = dr.x - 16
+        else:
+            ts = self.f_tiny.render(r['time'], True, dimmed(C.COLOR_DIM if not focused else C.COLOR_HIGHLIGHT))
+            tr = ts.get_rect(midright=(rx, rect.centery if not r['wrap'] else rect.bottom - 10))
+            self.screen.blit(ts, tr)
+            if not r['wrap']:
+                rx = tr.x - 8
+        if r['wrap']:                       # a decoded text: the words themselves
+            yy = rect.y + 5
+            if r['sender']:
+                ss = self.f_tiny.render(r['sender'], True, C.COLOR_DIM)
+                self.screen.blit(ss, (lx, yy))
+                yy += 15
+            lines = self._crow_lines(r, rect.width - 12 - 40)
+            for k, ln in enumerate(lines):
+                ls = _glyphs.render(self.f_small, ln, True, tcol)
+                self.screen.blit(ls, (lx, yy))
+                if r['strike']:
+                    pygame.draw.line(self.screen, tcol, (lx, yy + 6), (lx + ls.get_width(), yy + 6), 2)
+                yy += 15
+            return
+        # picture box: the thumbnail, or an icon in a dashed box
+        bw, bh = self.CBOX
+        by = rect.centery - bh // 2
+        th = self._small_thumb(r['thumb'], bh) if r['thumb'] else None
+        if th is not None:
+            self._blit_thumb(th, lx, by, r['thumb'])
+            bw = th.get_width()
+        else:
+            icol = C.COLOR_TEXT if r['fresh'] else C.COLOR_DIM
+            self._dashed_rect(dimmed(icol), pygame.Rect(lx, by, bw, bh), 3)
+            cx, cy = lx + bw // 2, by + bh // 2
+            if r['kind'] == 'video':
+                pygame.draw.polygon(self.screen, dimmed(icol), [(cx - 4, cy - 6), (cx - 4, cy + 6), (cx + 6, cy)])
+            else:
+                self._icon('photo' if r['kind'] == 'photo' else 'speech', cx, cy + 1, dimmed(icol))
+        lx += bw + 8
+        if r['sender']:
+            ss = self.f_small.render(r['sender'], True, C.COLOR_DIM if not focused else C.COLOR_HIGHLIGHT)
+            self.screen.blit(ss, ss.get_rect(midleft=(lx, rect.centery)))
+            lx += ss.get_width() + 8
+        cap = r['cap'].replace('\n', ' ')
+        if cap and rx - lx > 20:
+            if _glyphs.size(self.f_small, cap)[0] > rx - lx:
+                cut = len(cap)
+                while cut > 1 and _glyphs.size(self.f_small, cap[:cut].rstrip() + '...')[0] > rx - lx:
+                    cut = _glyphs.safe_cut(cap, cut - 1)
+                cap = cap[:cut].rstrip() + '...'
+            cs = _glyphs.render(self.f_small, cap, True, tcol)
+            cr = cs.get_rect(midleft=(lx, rect.centery))
+            self.screen.blit(cs, cr)
+            if r['strike']:
+                pygame.draw.line(self.screen, tcol, (cr.x, cr.centery), (cr.right, cr.centery), 2)
+        elif r['strike']:
+            pygame.draw.line(self.screen, tcol, (lx, rect.centery), (rx, rect.centery), 2)
 
     # ─── CHAT (a TEXTS chain, or the mixed chain) ──────────────────────────
 
@@ -2868,12 +3061,15 @@ class ComRadApp:
         Each row runs as wide as the round screen is at its height."""
         n_vis = max(1, (bottom - top) // row_h)
         f = -1 if getattr(self, '_under_draw', False) else self.focus
+        over = len(rows) > n_vis           # a little room after the last row
         if f < len(rows):
             if f < self.scroll:
                 self.scroll = f
             elif f >= self.scroll + n_vis:
                 self.scroll = f - n_vis + 1
-        self.scroll = max(0, min(self.scroll, max(0, len(rows) - n_vis)))
+            if over and f == len(rows) - 1:
+                self.scroll = f - n_vis + 2
+        self.scroll = max(0, min(self.scroll, max(0, len(rows) - n_vis + (1 if over else 0))))
         now = time.time()
         y = top
         for i in range(self.scroll, min(len(rows), self.scroll + n_vis)):
@@ -3078,6 +3274,7 @@ class ComRadApp:
 
     def _draw_view_content(self):
         fn = getattr(self, '_draw_' + self.view, None)
+        self.svc.want_sent_fast = False
         if fn:
             fn()
 
