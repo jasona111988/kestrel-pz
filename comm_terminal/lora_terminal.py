@@ -909,6 +909,11 @@ class LoRaTerminal:
                 self._save_message('rx', display_text, mesh_msg)
                 if conv_id != self.active_chat:
                     self.unread[conv_id] = self.unread.get(conv_id, 0) + 1
+                    try:
+                        from atlas_mini.common import notify
+                        notify.play('lora')
+                    except Exception:
+                        pass
             self._last_rx_count = current_count
 
     def _check_send_result_timeout(self):

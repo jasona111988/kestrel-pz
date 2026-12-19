@@ -34,6 +34,11 @@ def _make_bg_callback(shared_state):
     def _on_bg_message(msg):
         # Increment unread counter
         shared_state['lora_unread'] = shared_state.get('lora_unread', 0) + 1
+        try:
+            from atlas_mini.common import notify
+            notify.play('lora')
+        except Exception:
+            pass
 
         # Track per-conversation unread for conv menu pulse
         is_broadcast = getattr(msg, 'is_broadcast', False)

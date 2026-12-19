@@ -607,7 +607,13 @@ def main():
             while True:
                 state_mgr.shared_state.pop('next_module', None)
                 launcher = MODULE_LAUNCHERS[target]
-                should_quit = launcher(screen, state_mgr.shared_state)
+                # no notification sound anywhere in SSTV / TELETYPE (Jase, 2026-12-19)
+                from atlas_mini.common import notify
+                notify.hold('program', target in (config.STATE_MODULE_SSTV, config.STATE_MODULE_TELETYPE))
+                try:
+                    should_quit = launcher(screen, state_mgr.shared_state)
+                finally:
+                    notify.hold('program', False)
                 _memory.release()   # free the closed program now, give the memory back
                 if should_quit:
                     break

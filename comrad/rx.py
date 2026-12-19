@@ -54,6 +54,11 @@ class Speaker:
 
     def play(self, samples):
         self.stop()
+        try:
+            from atlas_mini.common import notify
+            notify.stop()               # a notification sound gives the card up
+        except Exception:
+            pass
         card = _card()
         self.t0 = time.time()
         if card is None or not shutil.which('aplay'):

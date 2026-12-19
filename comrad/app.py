@@ -2293,6 +2293,7 @@ class ComRadApp:
         'sort': ['LATEST', 'A-Z'],
         'split_texts': ['on', 'off'],
         'thumbs': ['on', 'off'],
+        'notify_sound': ['on', 'off'],
         'auto_clean': [0, 7, 30, 90],
         'photo_mode': media.PHOTO_MODES,
         'text_mode': media.TEXT_MODES,
@@ -2315,7 +2316,8 @@ class ComRadApp:
                 return 'NEVER' if not v else f'{v} DAYS'
             return str(v).upper()
         for k, lab in (('auto_decode', 'AUTO DECODE'), ('sort', 'SORT'), ('split_texts', 'SPLIT TEXTS'),
-                       ('thumbs', 'THUMBNAILS'), ('auto_clean', 'AUTO CLEAN')):
+                       ('thumbs', 'THUMBNAILS'), ('notify_sound', 'NOTIFY SOUND'),
+                       ('auto_clean', 'AUTO CLEAN')):
             rows.append({'label': lab, 'value': val(k), 'set': k, 'lit': self.mode_edit == k})
         if li:
             rows.append({'label': 'READ MARKS', 'value': 'ON' if self.svc.prefs.get('readMarks', True) else 'OFF',
@@ -3443,6 +3445,7 @@ class ComRadApp:
             self._handle_events()
             if not self.running:
                 break
+            self._hold_sound(bool(self.dec and not self.dec['rx'].done or self.inline))
             if self.view == 'decode':
                 self._decode_update()
             self._inline_update()
@@ -3499,7 +3502,15 @@ class ComRadApp:
             except Exception:
                 pass
 
+    def _hold_sound(self, on):
+        """No notification sound while a transmission plays / decodes here."""
+        if on != getattr(self, '_held', False):
+            self._held = on
+            from atlas_mini.common import notify
+            notify.hold('comrad', on)
+
     def close(self):
+        self._hold_sound(False)
         self._stop_inline()
         self._close_decode()
         self._close_camera()

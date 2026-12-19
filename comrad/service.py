@@ -74,6 +74,8 @@ class Service:
         self._t_token = 0.0
         self.want_sent_fast = False     # a chat with pulsing lines is open
         self.on_change = None
+        self._rung = None               # what was already waiting (None = first look, no sound)
+        self._rung_notice = None
         self._load_saved()
         self._thread = threading.Thread(target=self._run, daemon=True, name='comrad-service')
 
@@ -163,7 +165,12 @@ class Service:
         n = net.Client(self.client.base).notice()
         store.save_notice(n if isinstance(n, dict) else {})
         self._changed()
-        return self.notice()
+        cur = self.notice()
+        nid = cur.get('id') if cur else ''
+        if self._rung_notice is not None and nid and nid != self._rung_notice:
+            self._sound()
+        self._rung_notice = nid or self._rung_notice or ''
+        return cur
 
     def dismiss_notice(self, nid):
         store.set_notice_seen(nid)
@@ -567,6 +574,36 @@ class Service:
                 self.prefs.update(prefs)
             self.online = True
         self._changed()
+        self._ring()
+
+    def _ring(self):
+        """Notification sound when something NEW lights the dot (not from muted
+        comrades / groups). The first look after start or login is silent."""
+        me = (self.me or {}).get('id')
+        muted = set(self.prefs.get('muted') or [])
+        msgs = {t['id'] for t in self.inbox if not t.get('heard') and t.get('file')
+                and not self._decoded(t['id'])}
+        loud = {t['id'] for t in self.inbox if (t.get('grp') or t.get('sender')) not in muted}
+        asks = {('c', c['id']) for c in self.incoming()}
+        for g in self.groups:
+            if g.get('state') == 'invite':
+                asks.add(('i', g.get('id')))
+            elif g.get('creator') == me and not g.get('ended'):
+                asks |= {('a', g.get('id'), i) for i in range(int(g.get('requests') or 0))}
+        old = self._rung
+        if old is None or old[0] != me:
+            self._rung = (me, msgs, asks)
+            return
+        self._rung = (me, old[1] | msgs, asks)
+        if (msgs - old[1]) & loud or asks - old[2]:
+            self._sound()
+
+    def _sound(self):
+        try:
+            from atlas_mini.common import notify
+            notify.play('comrad')
+        except Exception as e:
+            print(f'[COMRAD] notify: {e!r}', flush=True)
 
     def refresh_sent(self):
         rows = self.client.sent()

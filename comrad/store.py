@@ -39,6 +39,7 @@ DEFAULTS = {
     'sort': 'LATEST',              # INBOX order: LATEST / A-Z
     'split_texts': 'on',           # TEXTS and PHOTOS chains apart
     'thumbs': 'on',                # small pictures in media chains once decoded
+    'notify_sound': 'on',          # sound for a new ComRad or LoRa notification (common/notify.py)
     'auto_clean': 0,               # days (0 = NEVER)
     'photo_mode': 'Robot 36',
     'text_mode': 'CONTESTIA',
