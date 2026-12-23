@@ -150,6 +150,8 @@ RX_MISSED_SYNC_LIMIT = 5  # Mismatched sync pulses before aborting decode
 RX_SILENCE_TIMEOUT = 3.0  # s without a new line -> picture closed as PARTIAL
 RX_MAX_IMAGES = 40        # received pictures kept in memory (oldest dropped)
 RX_TEXT_WAIT = 12.0       # s to listen for a text after each picture
+RX_HOLD_LINES = 24        # in that time, a picture with no VIS header shows after this many lines...
+RX_HOLD_S = 8.0           # ...or this many s (slow modes)
 
 # Text attached to a TX picture
 TX_TEXT_GAP = 1.0         # s of silence between the picture and its text

@@ -436,6 +436,7 @@ class SSTVApp:
         self._dec_base = 0          # _abs_samples when the decoder was last reset
         self._vis_base = 0          # _abs_samples when the VIS detector started counting
         self._vis_line0_abs = None
+        self._held = []             # lines of a picture not believed yet (_hold_back)
         self.audio_out = AudioOutput(config.SAMPLE_RATE)
         self.audio_level = 0.0
 
@@ -1528,6 +1529,7 @@ class SSTVApp:
 
     def _reset_decoder(self):
         self.decoder.reset()
+        self._held = []
         self._apply_rx_sharpness()
         self._apply_rx_timing()
         self._dec_base = self._abs_samples
@@ -1726,14 +1728,18 @@ class SSTVApp:
 
         # PERF: decode the whole chunk at once (vectorized front end)
         result = self.decoder.process_block(samples)
+        # (_vis_line0_abs is set while a header's picture hasn't started yet)
         suppress = (self._text_window_open() and self._text_busy()
-                    and now - self._last_vis > 10)
+                    and (self._vis_line0_abs is None or now - self._last_vis > 10))
         if suppress and result:
             # text tones can look like SSTV sync pulses; while a text is being
             # decoded, only a real VIS header may start a new picture
-            if self.decoder.image_in_progress:
+            if self.decoder.image_in_progress or self._held:
                 self._reset_decoder()
             result = []
+        elif self._held or (self._rx_cur is None and self._vis_line0_abs is None
+                            and self._text_window_open()):
+            result = self._hold_back(result)
         for r in result:
             if r['complete']:
                 print(f"[RX] Decoder says image complete")
@@ -1786,6 +1792,33 @@ class SSTVApp:
                 if y_in_image % 50 == 0:
                     print(f"[RX] line={y_in_image}")
         self._check_rx_timeout(now)
+
+    def _hold_back(self, result):
+        """The tones of a text can look like a picture before the text decoder
+        has recognised the text (2026-12-23). While a text may follow a
+        picture, a new one with no VIS header is held back until RX_HOLD_LINES
+        lines (slow modes: RX_HOLD_S seconds) are in and its sync pulses are
+        still there; then all its lines are shown. If it turns out to be a
+        text, nothing of it was shown and the text window stays open.
+        Returns the results to use now."""
+        for i, r in enumerate(result):
+            if r['complete']:
+                self._held = []         # stopped before it was believed
+                return self._hold_back(result[i + 1:])
+            self._held.append(r)
+        if not self._held:
+            return []
+        waiting = self._text_window_open() and self._vis_line0_abs is None
+        held_s = (self.decoder.sample_number - self.decoder.confirmed_sync_sample) / config.SAMPLE_RATE
+        if waiting and len(self._held) < config.RX_HOLD_LINES and held_s < config.RX_HOLD_S:
+            return []
+        spl = self.decoder.mean_samples_per_line / float(self.decoder.scale)
+        if self.decoder.sample_number - self.decoder.last_good_sync > 1.5 * spl:
+            if not waiting:
+                self._reset_decoder()   # no sync pulses: it was no picture
+            return []
+        held, self._held = self._held, []
+        return held
 
     def _check_rx_timeout(self, now):
         """Close a picture whose audio stopped early (tagged PARTIAL)."""
