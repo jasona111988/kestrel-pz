@@ -28,7 +28,9 @@ class Mode(IntEnum):
     ROBOT72 = 14
     BW8 = 15
     BW12 = 16
-    NUM_MODES = 17
+    BW24 = 17
+    BW36 = 18
+    NUM_MODES = 19
 
 
 class SyncState(IntEnum):
@@ -60,7 +62,14 @@ MODE_NAMES = {
     Mode.ROBOT72: "Robot 72",
     Mode.BW8: "B&W 8",
     Mode.BW12: "B&W 12",
+    Mode.BW24: "B&W 24",
+    Mode.BW36: "B&W 36",
 }
+
+# Lines as long as another mode's (B&W 24 as B&W 12, B&W 36 as Robot 36): the
+# line length can't tell them apart, so they are picked only when the VIS
+# header says so (hint_mode) or RX MODE forces them.
+BY_HEADER = (Mode.BW24, Mode.BW36)
 
 MODE_FROM_NAME = {v: k for k, v in MODE_NAMES.items()}
 
@@ -253,6 +262,7 @@ class SSTVDecoder:
         self.auto_slant_correction = True
         self.timeout = int(self.Fs * 30)
         self.force_mode = None  # None=auto-detect, Mode enum=forced
+        self.hint_mode = None   # BY_HEADER mode the VIS named (reset() keeps it)
         self.missed_sync_count = 0
         self.missed_sync_limit = 5  # Overridden by config.RX_MISSED_SYNC_LIMIT
         # Per-line sync lock (0 = off). On every good sync pulse the decoder's
@@ -427,6 +437,16 @@ class SSTVDecoder:
         m.samples_per_pixel = int(s * Fs * 93 / (1000.0 * 160))
         m.samples_per_hsync = int(s * Fs * 7 / 1000.0)
         m.mode_string = "B&W 12"
+        # BW 24 / BW 36 (12 ms sync + scan, as sstv_encoder.py sends them)
+        for mode, scan_ms, name in ((Mode.BW24, 88, "B&W 24"), (Mode.BW36, 138, "B&W 36")):
+            m = self.modes[mode]
+            m.width = 320; m.max_height = 240
+            m.samples_per_line = int(s * Fs * (scan_ms + 12) / 1000.0)
+            m.samples_per_colour_line = int(s * Fs * scan_ms / 1000.0)
+            m.samples_per_colour_gap = 0
+            m.samples_per_pixel = int(s * Fs * scan_ms / (1000.0 * 320))
+            m.samples_per_hsync = int(s * Fs * 12 / 1000.0)
+            m.mode_string = name
     
     def reset(self):
         """Reset decoder to idle state."""
@@ -477,7 +497,9 @@ class SSTVDecoder:
             else:
                 self._cand = None; self._cand_n = 0
         if self._pend is not None:
-            if n - self._pend > int(0.008 * self.Fs):
+            # the 12 ms syncs of B&W 24 / 36 end later than the others'
+            window = 0.012 if self.decode_mode in BY_HEADER else 0.008
+            if n - self._pend > int(window * self.Fs):
                 self._pend = None; self._cand = None
                 return
             last = self._last_px
@@ -632,6 +654,21 @@ class SSTVDecoder:
                 return 0, 0, 4
             return x, y, colour
         
+        elif dm in BY_HEADER:
+            # the line starts where the sync ends
+            ms = self.scale * self.Fs / 1000.0
+            if self.sync_ref == 'end':
+                img_sample -= int(ms * self.sync_end_ms)
+            else:
+                img_sample -= m.samples_per_hsync - int(ms * 4.0)
+            if img_sample < 0:
+                return 0, 0, 4
+            y = img_sample // self.mean_samples_per_line
+            img_sample -= y * self.mean_samples_per_line
+            if img_sample >= m.samples_per_colour_line:
+                return 0, 0, 4
+            return self._pixel_x(img_sample, m.samples_per_colour_line), y, 0
+
         elif dm in (Mode.SCOTTIE_S1, Mode.SCOTTIE_S2, Mode.SCOTTIE_DX):
             img_sample += int(self.scale * self.Fs * 1.0 / 1000.0)
             img_sample -= m.samples_per_colour_line + m.samples_per_hsync
@@ -742,7 +779,7 @@ class SSTVDecoder:
                 )
             return [(line, pixel_y, w, h)]
         
-        elif dm in (Mode.BW8, Mode.BW12):
+        elif dm in (Mode.BW8, Mode.BW12, Mode.BW24, Mode.BW36):
             h = m.max_height
             line = np.zeros((w, 3), dtype=np.uint8)
             for x in range(w):
@@ -923,7 +960,17 @@ class SSTVDecoder:
                 else:
                     # Auto-detect - original logic
                     least_error = 0xFFFFFFFF
-                    for mode_idx in range(Mode.NUM_MODES):
+                    # the header named a mode the line length can't tell: it wins
+                    if self.hint_mode is not None:
+                        candidates = (int(self.hint_mode),)
+                        expected = self.modes[candidates[0]].samples_per_line // self.scale
+                        if not (98 * expected) // 100 < line_length < (102 * expected) // 100:
+                            candidates = None
+                    else:
+                        candidates = None
+                    if candidates is None:
+                        candidates = [i for i in range(Mode.NUM_MODES) if i not in BY_HEADER]
+                    for mode_idx in candidates:
                         expected = self.modes[mode_idx].samples_per_line // self.scale
                         if expected > 0:
                             lo = (98 * expected) // 100

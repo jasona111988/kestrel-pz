@@ -317,10 +317,13 @@ class Receiver:
     # ── photo ──
     def _feed_picture(self, x, start):
         if self._dec is None:
-            from sstv_decoder import SSTVDecoder
+            from sstv_decoder import SSTVDecoder, BY_HEADER, MODE_FROM_NAME
             from atlas_mini.teletype.vis_detect import VISDetector
             self._dec = SSTVDecoder(FS)
             self._dec.missed_sync_limit = sstv_config.RX_MISSED_SYNC_LIMIT
+            # B&W 24 / 36 can't be told apart by line length: the message names the mode
+            named = MODE_FROM_NAME.get(self.mode)
+            self._dec.hint_mode = named if named in BY_HEADER else None
             self._vis = VISDetector(FS)
         if self._txt_from is not None and self.picture is None:
             return

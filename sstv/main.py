@@ -31,7 +31,9 @@ from datetime import datetime
 from pathlib import Path
 
 import config
-from sstv_decoder import SSTVDecoder, MODE_FROM_NAME as RX_MODE_FROM_NAME
+from sstv_decoder import SSTVDecoder, BY_HEADER, MODE_FROM_NAME as RX_MODE_FROM_NAME
+from sstv_encoder import VIS_CODES, TX_MODE_NAMES
+MODE_NAME_FROM_VIS = {code: TX_MODE_NAMES[m] for m, code in VIS_CODES.items()}
 try:  # Robot 36 colour cleanup (Settings > RX COLOR), 2026-11-29
     from sstv_decoder import robot36_color_cleanup
 except ImportError:
@@ -428,6 +430,8 @@ class SSTVApp:
         self.audio_in = handoff if handoff is not None else AudioInput(config.SAMPLE_RATE)
         self.vis = VISDetector(config.SAMPLE_RATE) if VISDetector is not None else None
         self._last_vis = 0.0
+        self._std_pending = None    # line 0 of a header whose mode is not read yet
+        self._hint_until = 0.0
         self._abs_samples = 0       # samples received this session (decoder + VIS)
         self._dec_base = 0          # _abs_samples when the decoder was last reset
         self._vis_base = 0          # _abs_samples when the VIS detector started counting
@@ -1506,6 +1510,9 @@ class SSTVApp:
         if self.vis is not None:
             self.vis.reset()
             self._vis_base = self._abs_samples - self.vis.frames * self.vis.n
+        self._std_pending = None
+        self._hint_until = 0.0
+        self.decoder.hint_mode = None
 
         if self.audio_in.running or self.audio_in.start():
             self.state = AppState.RECEIVING
@@ -1643,6 +1650,9 @@ class SSTVApp:
             rec.arr[keep:] = 0
             rec.lines = keep
         rec.partial = rec.lines < rec.h * 0.97
+        if not rec.partial:
+            self._hint_until = 0.0          # whole: its header is used up
+            self.decoder.hint_mode = None
         if rec.lines >= 8:
             self._apply_rx_color(rec)
         if rec.lines < 8:
@@ -1660,12 +1670,21 @@ class SSTVApp:
         self._open_text_window(rec)
 
     def _process_rx_audio(self):
-        samples = self.audio_in.get_samples()
-        raw = self.audio_in.last_raw          # unfiltered, only while a clip with SOUND comes in
         pre = getattr(self, '_prebuf', None)
         if pre is not None:
+            # Audio Teletype heard before it switched over: several seconds, fed
+            # in small pieces like live audio. In one piece the VIS header is
+            # further back than the header detector and the 2 s ring look
+            # (2026-12-23).
             self._prebuf = None
-            samples = pre if samples is None else np.concatenate((pre, samples))
+            step = config.SAMPLE_RATE // 10
+            for i in range(0, len(pre), step):
+                self._process_rx_samples(pre[i:i + step], None)
+        samples = self.audio_in.get_samples()
+        self._process_rx_samples(samples, self.audio_in.last_raw)
+
+    def _process_rx_samples(self, samples, raw):
+        """raw: unfiltered samples, only while a clip with SOUND comes in."""
         if raw is not None and samples is not None and len(raw) != len(samples):
             raw = np.concatenate((np.zeros(len(samples) - len(raw), np.int16), raw))
         now = time.time()
@@ -1679,12 +1698,14 @@ class SSTVApp:
             self._last_vis = now
             self._vis_line0_abs = self._vis_base + self.vis.line0_sample
             self._fs_pending = self._vis_line0_abs
+            self._std_pending = self._vis_line0_abs
             print("[RX] VIS header heard")
         self._abs_samples += len(samples)
 
         # FAST SCAN: an ID tone with our code takes over until the clip is in
         was_on = self._fs_rx is not None
         self._fs_check_vis(samples)
+        self._read_header_mode(now)
         if self._fs_rx is None:
             if getattr(self.decoder, 'image_in_progress', False):
                 # a standard SSTV picture is coming in: no clip can be (saves CPU)
@@ -2424,6 +2445,23 @@ class SSTVApp:
         threading.Thread(target=run, daemon=True).start()
 
     # ── receive: the ID tone (VIS code) starts a clip ──
+
+    def _read_header_mode(self, now):
+        """The VIS names the mode: read it before the first lines are in.
+        (_fs_check_vis has just put these samples in the 2 s ring.)"""
+        if self._std_pending is not None and self._abs_samples >= self._std_pending:
+            start_bit = (self._std_pending - int(0.300 * fsx.FS)
+                         - (self._abs_samples - len(self._fs_ring)))
+            self._std_pending = None
+            code = fsx.read_vis_code(self._fs_ring, start_bit) if start_bit >= 0 else None
+            name = MODE_NAME_FROM_VIS.get(code)
+            if name is not None:
+                mode = RX_MODE_FROM_NAME.get(name)
+                self.decoder.hint_mode = mode if mode in BY_HEADER else None
+                self._hint_until = now + 40.0   # longest of these photos is 37 s
+        elif self._hint_until and now > self._hint_until:
+            self._hint_until = 0.0
+            self.decoder.hint_mode = None
 
     def _fs_check_vis(self, samples):
         """Keep 2 s of audio; once a VIS header's bits are in, read its code."""
