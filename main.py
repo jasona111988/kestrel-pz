@@ -351,6 +351,13 @@ def main():
     # Rotary phone dial (GPIO 23 pulses, 24 off-normal): digits as key presses
     from .common import rotary_dial
     rotary_dial.start()
+    # PTT button (GPIO25): radio, or the shutter on the camera screen. Here too,
+    # so it also takes photos with BLUETOOTH off (Jase, 2026-12-24)
+    try:
+        from .common import radio_modem
+        radio_modem.start_button()
+    except Exception as e:
+        print(f"PTT button unavailable: {e}")
     # Settings > HAPTIC: coin motor on GPIO12 buzzes per knob click / dialled
     # digit (Jase, 2026-12-15). After the input handler, whose setup failure
     # path runs GPIO.cleanup(). No motor fitted = no effect, no error.

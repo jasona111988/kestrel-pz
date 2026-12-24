@@ -26,7 +26,9 @@ Atlas side:
     card speaker (walkie-talkie monitor) while audio flows;
   - TX from SSTV / Teletype: audio_io AudioOutput uses ptt() + play device;
   - PTT button on GPIO25 (physical pin 22) + GND (pin 20): held = radio keyed
-    with the sound card mic, like the walkie's own PTT.
+    with the sound card mic, like the walkie's own PTT. While the SSTV camera
+    screen is open the same button is the shutter instead: it takes the photo
+    and never keys the radio (claim_shutter(), Jase 2026-12-24).
 Atlas's address only changes when the radio modem is set up or removed;
 other Bluetooth devices (cassette player, keyboard) then pair again once,
 because they know Atlas by its address.
@@ -832,6 +834,22 @@ def _ptt_down():
         return False
 
 
+# PTT button as the camera shutter (Jase 2026-12-24). A program claims the
+# button while its camera screen is open; a press then belongs to the shutter
+# from first contact until it is let go, even if the screen closes meanwhile,
+# so holding the button down can't end up keying the radio.
+PRESS_S = 0.06          # button down this long = a press (debounce)
+RELEASE_S = 0.15        # after a photo: up this long = let go (contact bounce)
+_shutter = None
+
+
+def claim_shutter(callback):
+    """callback() is called (button thread) for each press instead of PTT;
+    None gives the button back to the radio."""
+    global _shutter
+    _shutter = callback
+
+
 def _button_loop():
     try:
         import RPi.GPIO as GPIO
@@ -843,17 +861,47 @@ def _button_loop():
         print(f"no PTT button ({e})", flush=True)
         return
     down_t = None
+    shutter = None          # this press is the shutter's
     while True:
         time.sleep(0.03)
         if _ptt_down():
             down_t = down_t or time.monotonic()
-            if time.monotonic() - down_t >= 0.06 and connected():   # debounce
+            shutter = shutter or _shutter
+            if time.monotonic() - down_t < PRESS_S:                 # debounce
+                continue
+            if shutter is not None:
+                print("PTT button: shutter", flush=True)
+                try:
+                    shutter()
+                except Exception as e:
+                    print(f"shutter: {e}", flush=True)
+                _wait_release()
+                down_t = shutter = None
+            elif connected():
                 print("PTT button down", flush=True)
                 _walkie_tx()
                 print("PTT button up", flush=True)
                 down_t = None
         else:
-            down_t = None
+            down_t = shutter = None
+
+
+def _wait_release():
+    """Until the button has been up for RELEASE_S without a break."""
+    up_t = None
+    while up_t is None or time.monotonic() - up_t < RELEASE_S:
+        time.sleep(0.03)
+        up_t = None if _ptt_down() else (up_t or time.monotonic())
+
+
+_button_started = threading.Lock()
+
+
+def start_button():
+    """PTT button watcher (once per run). On its own, so the button also
+    works as the shutter with BLUETOOTH off or no radio modem set up."""
+    if _button_started.acquire(blocking=False):
+        threading.Thread(target=_button_loop, daemon=True, name='radio-ptt').start()
 
 
 def start():
@@ -862,7 +910,7 @@ def start():
         return
     _state['started'] = True
     threading.Thread(target=_rx_loop, daemon=True, name='radio-rx').start()
-    threading.Thread(target=_button_loop, daemon=True, name='radio-ptt').start()
+    start_button()
 
 
 # ─── SET UP: find the earpiece ────────────────────────────────────────────────

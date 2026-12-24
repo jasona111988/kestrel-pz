@@ -39,6 +39,12 @@ def run_sstv(screen, shared_state=None):
         return getattr(app, '_quit_app', False)
 
     finally:
+        # the PTT button always goes back to the radio (sstv/main.py _sync_shutter)
+        try:
+            from ..common import radio_modem
+            radio_modem.claim_shutter(None)
+        except Exception:
+            pass
         # Clean up sys.path
         if path_added and SSTV_DIR in sys.path:
             sys.path.remove(SSTV_DIR)

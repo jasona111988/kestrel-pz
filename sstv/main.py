@@ -341,6 +341,27 @@ FILTER_ROW_Y = 70
 IMAGE_SHIFT_UP = 12   # px the full-screen picture sits higher (~1/16 in)
 IMAGE_EXTRA_FILL = 12 # px extra stretch so it reaches the bottom too (Jase)
 
+try:  # PTT button as the camera shutter (common/radio_modem.py, Jase 2026-12-24)
+    from atlas_mini.common import radio_modem as _radio
+except Exception:
+    _radio = None
+SHUTTER_EVENT = pygame.event.custom_type()
+
+
+def _post_shutter():
+    """Button thread: pass the press to the main loop. A press that wakes a
+    sleeping screen only wakes it, like the knob."""
+    try:
+        from atlas_mini.common import screen_power
+        if screen_power.gpio_input():
+            return
+    except ImportError:
+        pass
+    if _lock is not None:
+        _lock.activity()
+    pygame.event.post(pygame.event.Event(SHUTTER_EVENT))
+
+
 # Camera curved menu button indices
 CAM_BTN_CAPTURE = 0
 CAM_BTN_SAVE = 1
@@ -2143,6 +2164,7 @@ class SSTVApp:
         self.nav_mode = NavMode.MENU
         self.view = 'tx'
         self.curved_menu.replay_plotter()
+        self._sync_shutter(opening=True)    # (the camera takes a moment to start)
         if self.camera.available and self.camera.start_preview():
             self.camera.bw_mode = self.cam_bw
             self.cam_live = True
@@ -2316,6 +2338,24 @@ class SSTVApp:
         # user's choice (Jase, 2026-12-06). HDE'd: stays on the picture.
         self.focus_index = FOCUS_CANVAS if self.menu_hidden else FOCUS_BTN_START + BTN_TX
         print(f"[CAMERA] still {rgb.shape[1]}x{rgb.shape[0]}{' B/W' if self.cam_bw else ''}")
+
+    # PTT button = shutter while the live camera is open in a picture mode
+    # (Jase, 2026-12-24): takes the photo, never keys the radio. Everywhere
+    # else, FAST SCAN's camera included, the button stays PTT.
+
+    def _sync_shutter(self, opening=False):
+        if _radio is not None:
+            on = (self.cam_live or opening) and not self._fs_mode()
+            _radio.claim_shutter(_post_shutter if on else None)
+
+    def _shutter_press(self):
+        if (not self.cam_live or self._fs_mode() or self._confirm_active
+                or self.camera.preview_frame is None):     # nothing on screen yet
+            return
+        self._end_set_pick(False)
+        self._end_mode_pick(False)
+        self.submenu.close()
+        self._cam_select()
 
     def _bw_label(self):
         return "B/W" if self.cam_bw else "COLOR"
@@ -4772,6 +4812,9 @@ class SSTVApp:
 
     def _handle_events(self):
         for event in pygame.event.get():
+            if event.type == SHUTTER_EVENT:
+                self._shutter_press()
+                continue
             raw = event
             event = _remap_arrows(event, vertical=False)
             if event.type == pygame.QUIT:
@@ -4929,6 +4972,7 @@ class SSTVApp:
         while self.running:
             self.pulse_time += 1.0 / config.FPS
             self._handle_events()
+            self._sync_shutter()
 
             if self.state == AppState.RECEIVING and self.audio_in.running:
                 self._process_rx_audio()
@@ -5071,6 +5115,8 @@ class SSTVApp:
             pygame.display.flip()
             self.clock.tick(config.FPS)
 
+        if _radio is not None:
+            _radio.claim_shutter(None)      # button = PTT again
         self._fs_finish()
         if self.state == AppState.CLIP_REC:
             self._end_record(cancel=True)
