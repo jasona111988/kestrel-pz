@@ -37,6 +37,8 @@ def main():
     theme.load_from_settings(ms)
     theme.apply_crt(ms)
     theme.install_flip_hook()
+    from atlas_mini.common import screen_rotate   # screen mounted on its side
+    screen_rotate.install(ms)
     pygame.init()
     try:
         pygame.mixer.quit()               # Atlas plays sound with aplay; free the card

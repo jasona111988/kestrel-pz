@@ -12,9 +12,10 @@ import time
 
 FPS = 16
 try:
-    theme = json.load(open('/home/atlasmini/atlas_mini/config/master.json')).get('color_scheme', 'amber')
+    settings = json.load(open('/home/atlasmini/atlas_mini/config/master.json'))
+    theme = settings.get('color_scheme', 'amber')
 except Exception:
-    theme = 'amber'
+    settings, theme = {}, 'amber'
 if theme not in ('amber', 'green', 'bw'):
     theme = 'amber'
 d = '/usr/share/atlas-boot-static/' + theme
@@ -25,6 +26,11 @@ for i in range(64):
         break
     with open(p, 'rb') as f:
         frames.append(f.read())
+try:                      # the screen is mounted on its side
+    from rotate_frame import angle, turn   # (same folder)
+    degrees = angle(settings)
+except Exception:
+    degrees, turn = 0, None
 if frames:
     t = time.monotonic()
     i = 0
@@ -36,6 +42,8 @@ if frames:
     sound_started = False
     next_try = 0.0
     while time.monotonic() < end:
+        if degrees and i < len(frames):      # first time round: turn each frame as
+            frames[i] = turn(frames[i], degrees)   # it comes up, so nothing waits
         os.pwrite(3, frames[i % len(frames)], 0)
         # static sound as soon as the sound card is visible here (/proc and
         # /dev arrive in this root a moment after we start)

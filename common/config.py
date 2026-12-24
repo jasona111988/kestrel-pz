@@ -92,6 +92,7 @@ DEFAULT_MASTER_SETTINGS = {
     'crt_scanline_alpha': 40,
     'volume': 100,                   # sound card output % (Settings > VOLUME)
     'screen_sleep': '5 min',         # Settings > SCREEN SLEEP: off, 30 sec, 1/2/5/10/30 min (common/screen_power.py)
+    'screen_rotate': 90,             # picture turned clockwise on the panel: 0/90/180/270 (common/screen_rotate.py)
     'crt_scanline_height': 6,        # scan bar width in pixels (all programs)
     'crt_scan_style': 'scan line',   # Settings > SCAN EFFECT: 'scan line' or 'hum bar' (common/scan_bar.py)
     'crt_snow_intensity': 0.02,
@@ -146,6 +147,12 @@ settings_listeners = []
 def save_master_settings(settings):
     """Save master settings to disk"""
     os.makedirs(CONFIG_DIR, exist_ok=True)
+    try:                             # changed live, so older copies of the settings don't have it
+        from . import screen_rotate
+        if screen_rotate.installed():
+            settings['screen_rotate'] = screen_rotate.angle()
+    except Exception as e:
+        print(f"Warning: screen rotation not saved: {e}")
     try:
         with open(MASTER_SETTINGS_FILE, 'w') as f:
             json.dump(settings, f, indent=2)

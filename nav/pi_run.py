@@ -44,6 +44,11 @@ def run():
         pass
     from . import config
     try:
+        from ..common import config as atlas_cfg, screen_rotate   # screen mounted on its side
+        screen_rotate.install(atlas_cfg.load_master_settings())
+    except Exception as e:
+        print(f"[nav-test] screen turn off: {e}", flush=True)
+    try:
         screen = pygame.display.set_mode((config.SCREEN_WIDTH, config.SCREEN_HEIGHT),
                                          pygame.FULLSCREEN)
     except Exception:

@@ -188,6 +188,10 @@ def main():
     theme.load_from_settings(master_settings)
     theme.apply_crt(master_settings)
     theme.install_flip_hook()
+    # The screen is mounted on its side: turn the picture (before any other hook
+    # on pygame.display, Jase 2026-12-23)
+    from .common import screen_rotate
+    screen_rotate.install(master_settings)
 
     # Same static frames the boot screen shows; loaded before taking over the
     # screen so the static carries on without a pause

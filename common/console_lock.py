@@ -9,7 +9,8 @@ Ctrl+Alt+F1..F12 / Alt+arrow console switching and Ctrl+Alt+Del, and no
 keystrokes reach a login prompt. Atlas still gets every key.
 `unlock` puts it back to normal (atlas.service runs it when Atlas closes,
 before the console login starts, so the 13 s hold-Back door still gives a
-working keyboard at the login prompt).
+working keyboard at the login prompt). It also turns the console text to match
+the turned screen ('screen_rotate' in master.json, common/screen_rotate.py).
 
 Needs root:  sudo -n python3 -I console_lock.py lock|unlock
 SysRq, Ctrl+Alt+Del and keyboard power/sleep keys are also switched off at
@@ -63,11 +64,30 @@ def set_mode(mode):
     return done
 
 
+def rotate_console():
+    """Turn the text console like Atlas's picture (0-3 quarter turns clockwise)."""
+    import json
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        'config', 'master.json')
+    try:
+        with open(path) as f:
+            angle = int(json.load(f).get('screen_rotate', 90))
+    except Exception:
+        angle = 90
+    try:
+        with open('/sys/class/graphics/fbcon/rotate_all', 'w') as f:
+            f.write(str(angle // 90 % 4))
+    except OSError as e:
+        print(f"console not turned: {e}")
+
+
 def main(argv):
     if len(argv) != 2 or argv[1] not in ('lock', 'unlock'):
         print("usage: console_lock.py lock|unlock")
         return 2
     done = set_mode(K_OFF if argv[1] == 'lock' else K_UNICODE)
+    if argv[1] == 'unlock':
+        rotate_console()
     print(f"{argv[1]}ed: {' '.join(done) or 'nothing'}")
     return 0 if done else 1
 

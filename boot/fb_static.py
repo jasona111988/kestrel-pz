@@ -25,14 +25,21 @@ STOP = '/run/atlas/stop'          # Atlas creates this to stop us
 FPS = 16
 
 try:
-    theme = json.load(open(SETTINGS)).get('color_scheme', 'amber')
+    settings = json.load(open(SETTINGS))
+    theme = settings.get('color_scheme', 'amber')
 except Exception:
-    theme = 'amber'
+    settings, theme = {}, 'amber'
 if theme not in ('amber', 'green', 'bw'):
     theme = 'amber'
 frames = [open(f, 'rb').read() for f in sorted(glob.glob(os.path.join(FRAMES, theme, 'static-*.rgb565')))]
 if not frames:
     raise SystemExit('no boot static frames')
+try:                              # the screen is mounted on its side
+    from rotate_frame import angle, turn
+    degrees = angle(settings)
+except Exception as e:
+    print(f"static not turned: {e}", flush=True)
+    degrees, turn = 0, None
 
 pids = {'player': os.getpid(), 'sound': None}
 
@@ -128,6 +135,8 @@ for pid in os.listdir('/proc'):
 i = 0
 t = time.monotonic()
 while not os.path.exists(STOP):
+    if degrees and i < len(frames):      # first time round: turn each frame as it
+        frames[i] = turn(frames[i], degrees)   # comes up, so nothing waits (20 ms each)
     os.pwrite(fd, frames[i % len(frames)], 0)
     i += 1
     t += 1.0 / FPS

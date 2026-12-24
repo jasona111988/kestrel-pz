@@ -11,6 +11,7 @@ pygame as if they were typed on a keyboard. From an SSH session:
 Key names: up down left right enter esc space backspace tab, single
 characters (a-z, 0-9, punctuation), or type:<text>.
 `shot` saves the next frame shown on screen to ~/atlas_shot.png.
+`rotate:0` / `rotate:90` / 180 / 270 turns the picture (common/screen_rotate.py).
 `mem` / `memwhy` log live program objects / what keeps them alive.
 `smack` / `fault:<name>` test the CRT malfunction (common/malfunction.py).
 """
@@ -186,6 +187,17 @@ def _handle_line(line):
                 screen_power.request_sleep()
             else:
                 screen_power.request_wake()
+        except Exception as e:
+            print(f"[remote_keys] {e}")
+        return
+    if line.lower().startswith('rotate:'):     # picture turned to match how the screen is mounted
+        try:
+            from . import screen_rotate
+            want = line[7:].strip()
+            if want in ('0', '90', '180', '270'):
+                screen_rotate.set_angle(want)
+            else:
+                print(f"[remote_keys] rotate: 0, 90, 180 or 270, not {want!r}")
         except Exception as e:
             print(f"[remote_keys] {e}")
         return
